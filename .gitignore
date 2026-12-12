@@ -1,0 +1,8 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+apps/server/data/
+# Echte Projektdateien (Kundendaten) niemals committen:
+testdata/private/
