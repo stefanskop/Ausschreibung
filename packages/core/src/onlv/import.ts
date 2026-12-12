@@ -1,0 +1,239 @@
+/**
+ * Import von ONLV-Dateien (ÖNORM A 2063, Ausschreibungs-LV).
+ *
+ * Getestet mit Dateien der Schema-Version 2015-07-15. Das Namespace wird
+ * nicht hart geprüft, damit auch neuere Versionen (A 2063-1:2021) gelesen
+ * werden können; unbekannte Elemente bleiben in `extra` erhalten.
+ */
+import {
+  child,
+  childElements,
+  childText,
+  parseXml,
+  textOf,
+  type XmlChild,
+  type XmlElement,
+} from '../xml/tree.js';
+import {
+  newId,
+  type GruppenEigenschaften,
+  type Grundtextnummer,
+  type Kenndaten,
+  type Leistungsgruppe,
+  type Leistungsverzeichnis,
+  type Position,
+  type RichNode,
+  type RichText,
+  type Unterleistungsgruppe,
+} from '../model.js';
+
+export class OnlvImportError extends Error {}
+
+export function importOnlv(text: string, dateiname?: string): Leistungsverzeichnis {
+  const { root, namespace, rootDeclarations } = parseXml(text);
+  if (root.name !== 'onlv') {
+    throw new OnlvImportError(`Keine ONLV-Datei: Wurzelelement ist <${root.name}>, erwartet <onlv>`);
+  }
+
+  const meta = child(root, 'metadaten');
+  const lvEl = child(root, 'ausschreibungs-lv') ?? child(root, 'angebots-lv');
+  if (!lvEl) throw new OnlvImportError('ONLV-Datei enthält kein Ausschreibungs- oder Angebots-LV');
+
+  const kopfbereiche = childElements(root).filter((e) => e !== meta && e !== lvEl);
+
+  const kenndatenEl = child(lvEl, 'kenndaten');
+  const gliederung = child(lvEl, 'gliederung-lg');
+  const lvExtra = childElements(lvEl).filter((e) => e !== kenndatenEl && e !== gliederung);
+  if (lvExtra.length) {
+    // z.B. andere Gliederungsarten – vorerst als Kopfbereich mitführen
+    kopfbereiche.push({ name: `__lv__`, attrs: {}, children: lvExtra });
+  }
+
+  const lv: Leistungsverzeichnis = {
+    id: newId('lv'),
+    art: lvEl.name === 'angebots-lv' ? 'angebots-lv' : 'ausschreibungs-lv',
+    quelle: {
+      format: 'ONLV',
+      dateiname: dateiname ?? (meta && childText(meta, 'dateiname')),
+      namespace,
+      rootDeclarations,
+      programmsystem: meta && childText(meta, 'programmsystem'),
+      programmversion: meta && childText(meta, 'programmversion'),
+      erstelltAm: meta && childText(meta, 'erstelltam'),
+    },
+    kenndaten: kenndatenEl ? readKenndaten(kenndatenEl) : {},
+    leistungsbuecher: [],
+    leistungsgruppen: [],
+    kopfbereiche,
+  };
+
+  if (gliederung) {
+    const extra: XmlElement[] = [];
+    for (const c of childElements(gliederung)) {
+      switch (c.name) {
+        case 'preiserstellungsverfahren':
+          lv.preiserstellungsverfahren = textOf(c);
+          break;
+        case 'lb':
+        case 'erglb':
+          lv.leistungsbuecher.push(c);
+          break;
+        case 'lg-liste':
+          lv.leistungsgruppen = childElements(c, 'lg').map(readLg);
+          break;
+        default:
+          extra.push(c);
+      }
+    }
+    if (extra.length) lv.gliederungExtra = extra;
+  }
+  return lv;
+}
+
+function readKenndaten(e: XmlElement): Kenndaten {
+  const k: Kenndaten = {};
+  const extra: XmlElement[] = [];
+  for (const c of childElements(e)) {
+    switch (c.name) {
+      case 'lvcode': k.lvCode = textOf(c); break;
+      case 'vorhaben': k.vorhaben = textOf(c); break;
+      case 'lvbezeichnung': k.lvBezeichnung = textOf(c); break;
+      case 'auftraggeber': k.auftraggeber = c; break;
+      case 'vergebendestelle': k.vergebendeStelle = c; break;
+      case 'lversteller': k.lvErsteller = c; break;
+      case 'bearbeitungsstand': k.bearbeitungsstand = textOf(c); break;
+      case 'preisanteilmodell': k.preisanteilmodell = c; break;
+      case 'wkz': k.waehrung = textOf(c); break;
+      case 'preisbasis': k.preisbasis = textOf(c); break;
+      default: extra.push(c);
+    }
+  }
+  if (extra.length) k.extra = extra;
+  k.order = childElements(e).map((c) => c.name);
+  return k;
+}
+
+function readEigenschaften(e: XmlElement | undefined): GruppenEigenschaften {
+  const g: GruppenEigenschaften = {};
+  if (!e) return g;
+  const extra: XmlElement[] = [];
+  for (const c of childElements(e)) {
+    switch (c.name) {
+      case 'ueberschrift': g.ueberschrift = textOf(c); break;
+      case 'vorbemerkung': g.vorbemerkung = toRich(c.children); break;
+      case 'vorbemerkungskennzeichen': g.vorbemerkungskennzeichen = textOf(c); break;
+      case 'herkunftskennzeichen': g.herkunftskennzeichen = textOf(c); break;
+      default: extra.push(c);
+    }
+  }
+  if (extra.length) g.extra = extra;
+  g.order = childElements(e).map((c) => c.name);
+  return g;
+}
+
+function readLg(e: XmlElement): Leistungsgruppe {
+  const eig = child(e, 'lg-eigenschaften');
+  const liste = child(e, 'ulg-liste');
+  const extraOuter = childElements(e).filter((c) => c !== eig && c !== liste);
+  return {
+    id: newId('lg'),
+    nr: e.attrs.nr ?? '',
+    ...readEigenschaften(eig),
+    ulgs: liste ? childElements(liste, 'ulg').map(readUlg) : [],
+    ...(extraOuter.length ? { extraOuter } : {}),
+  };
+}
+
+function readUlg(e: XmlElement): Unterleistungsgruppe {
+  const eig = child(e, 'ulg-eigenschaften');
+  const pos = child(e, 'positionen');
+  const extraOuter = childElements(e).filter((c) => c !== eig && c !== pos);
+  return {
+    id: newId('ulg'),
+    nr: e.attrs.nr ?? '',
+    ...readEigenschaften(eig),
+    grundtexte: pos ? childElements(pos, 'grundtextnr').map(readGrundtext) : [],
+    ...(extraOuter.length ? { extraOuter } : {}),
+  };
+}
+
+function readGrundtext(e: XmlElement): Grundtextnummer {
+  const gt: Grundtextnummer = { id: newId('gt'), nr: e.attrs.nr ?? '', positionen: [] };
+  const extra: XmlElement[] = [];
+  for (const c of childElements(e)) {
+    if (c.name === 'grundtext') {
+      const g: NonNullable<Grundtextnummer['grundtext']> = {};
+      const gExtra: XmlElement[] = [];
+      for (const gc of childElements(c)) {
+        if (gc.name === 'langtext') g.langtext = toRich(gc.children);
+        else if (gc.name === 'herkunftskennzeichen') g.herkunftskennzeichen = textOf(gc);
+        else gExtra.push(gc);
+      }
+      if (gExtra.length) g.extra = gExtra;
+      g.order = childElements(c).map((x) => x.name);
+      gt.grundtext = g;
+    } else if (c.name === 'folgeposition' || c.name === 'ungeteilteposition') {
+      gt.positionen.push(readPosition(c));
+    } else {
+      extra.push(c);
+    }
+  }
+  if (extra.length) gt.extra = extra;
+  return gt;
+}
+
+function readPosition(e: XmlElement): Position {
+  const p: Position = { id: newId('pos'), typ: e.name as Position['typ'] };
+  if (e.attrs.ftnr !== undefined) p.ftnr = e.attrs.ftnr;
+  if (e.attrs.mfv !== undefined) p.mfv = e.attrs.mfv;
+  const eig = child(e, 'pos-eigenschaften');
+  const outer = childElements(e).filter((c) => c !== eig);
+  if (outer.length) p.extraOuter = outer;
+  if (!eig) return p;
+  const extra: XmlElement[] = [];
+  for (const c of childElements(eig)) {
+    switch (c.name) {
+      case 'stichwort': p.stichwort = textOf(c); break;
+      case 'stichwort-kurz': p.stichwortKurz = textOf(c); break;
+      case 'stichwort-luecke': p.stichwortLuecke = textOf(c); break;
+      case 'langtext': p.langtext = toRich(c.children); break;
+      case 'herkunftskennzeichen': p.herkunftskennzeichen = textOf(c); break;
+      case 'vorbemerkungskennzeichen': p.vorbemerkungskennzeichen = textOf(c); break;
+      case 'einheit': p.einheit = textOf(c); break;
+      case 'pzzv': {
+        const art = childElements(c)[0];
+        p.positionsart = art?.name ?? 'normalposition';
+        // Komplexe Positionszusätze (z.B. Wahlpositions-Gruppen) unverändert mitführen
+        if (art && (art.children.length || Object.keys(art.attrs).length)) extra.push(c);
+        break;
+      }
+      case 'leistungsteil': p.leistungsteil = textOf(c); break;
+      case 'lvmenge': p.menge = textOf(c); break;
+      case 'nichtangeboten': p.nichtAngeboten = textOf(c) || true; break;
+      default: extra.push(c);
+    }
+  }
+  if (extra.length) p.extra = extra;
+  p.order = childElements(eig).map((c) => c.name);
+  return p;
+}
+
+export function toRich(children: XmlChild[]): RichText {
+  const out: RichNode[] = [];
+  for (const c of children) {
+    if (typeof c === 'string') {
+      out.push(c);
+    } else {
+      const node: RichNode = { tag: c.name, children: toRich(c.children) };
+      if (Object.keys(c.attrs).length) node.attrs = { ...c.attrs };
+      out.push(node);
+    }
+  }
+  // Einrückungs-Whitespace auf Blockebene (zwischen <p>-Elementen) verwerfen
+  return out.filter((n) => typeof n !== 'string' || n.trim() !== '' || !out.some((o) => typeof o !== 'string' && isBlock(o.tag)));
+}
+
+const BLOCK_TAGS = new Set(['p', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'table']);
+export function isBlock(tag: string): boolean {
+  return BLOCK_TAGS.has(tag);
+}

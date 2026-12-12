@@ -1,0 +1,19 @@
+{
+  "name": "ausschreibung",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Ausschreibungsprogramm für Bauleistungen (ÖNORM A 2063 / B 2063)",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm --filter @ausschreibung/web build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "dev:server": "pnpm --filter @ausschreibung/server dev",
+    "dev:web": "pnpm --filter @ausschreibung/web dev",
+    "dev": "pnpm -r --parallel dev",
+    "start": "pnpm --filter @ausschreibung/web build && pnpm --filter @ausschreibung/server start"
+  }
+}

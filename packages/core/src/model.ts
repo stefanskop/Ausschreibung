@@ -1,0 +1,160 @@
+/**
+ * Fachliches Datenmodell eines Leistungsverzeichnisses (LV).
+ *
+ * Angelehnt an die Struktur der ÖNORM A 2063 (ONLV/ONLB), aber formatneutral,
+ * damit später auch GAEB, Excel usw. darauf abgebildet werden können.
+ *
+ * Grundsätze:
+ * - Mengen und Preise werden als Dezimal-Strings gespeichert ("12.50"), damit
+ *   beim Import/Export keine Rundungsfehler entstehen. Gerechnet wird in
+ *   `calc.ts` mit Ganzzahlen.
+ * - Unbekannte Elemente aus Importdateien landen in `extra` und werden beim
+ *   Export unverändert wieder ausgegeben (verlustfreier Round-Trip).
+ */
+import type { XmlElement } from './xml/tree.js';
+
+/** Formatierter Text (Langtext, Vorbemerkung). Spiegelt das ÖNORM-Textmodell. */
+export type RichText = RichNode[];
+export type RichNode = string | RichElement;
+export interface RichElement {
+  /**
+   * p = Absatz, br = Zeilenumbruch, b/i/u/sup/sub = Auszeichnung,
+   * ul/li = Aufzählung, h3 = Überschrift,
+   * al = Ausschreiberlücke, bl = Bieterlücke, blo = Bieterlücke (optional)
+   */
+  tag: string;
+  attrs?: Record<string, string>;
+  children: RichNode[];
+}
+
+/** Positionsart (ÖNORM: Positionszusatz / "pzzv"). */
+export type Positionsart =
+  | 'normalposition'
+  | 'eventualposition'
+  | 'wahlposition'
+  | 'grundposition'
+  | 'wesentlicheposition'
+  | string;
+
+export type PositionsTyp = 'folgeposition' | 'ungeteilteposition';
+
+export interface Position {
+  id: string;
+  typ: PositionsTyp;
+  /** Folgetextnummer (A, B, …) – nur bei Folgepositionen */
+  ftnr?: string;
+  /** Mehrfachverwendungs-Kennzeichen (ÖNORM "mfv") */
+  mfv?: string;
+  stichwort?: string;
+  stichwortKurz?: string;
+  stichwortLuecke?: string;
+  langtext?: RichText;
+  /** Z = frei formuliert (Zusatzposition), sonst Standard-LB */
+  herkunftskennzeichen?: string;
+  /** V = Vorbemerkung beachten */
+  vorbemerkungskennzeichen?: string;
+  einheit?: string;
+  positionsart?: Positionsart;
+  leistungsteil?: string;
+  menge?: string;
+  /** Bieter: Einheitspreis gesamt */
+  einheitspreis?: string;
+  /** Bieter: Preisanteile */
+  preisanteilLohn?: string;
+  preisanteilSonstiges?: string;
+  /** Element "nichtangeboten" vorhanden (Bieter kann Position als nicht angeboten kennzeichnen) */
+  nichtAngeboten?: boolean | string;
+  /** Unbekannte Unterelemente von pos-eigenschaften */
+  extra?: XmlElement[];
+  /** Reihenfolge der Unterelemente in der Quelldatei (für verlustfreien Export) */
+  order?: string[];
+  /** Unbekannte Unterelemente der Position selbst (außerhalb pos-eigenschaften) */
+  extraOuter?: XmlElement[];
+}
+
+export interface Grundtextnummer {
+  id: string;
+  nr: string;
+  grundtext?: {
+    langtext?: RichText;
+    herkunftskennzeichen?: string;
+    extra?: XmlElement[];
+    order?: string[];
+  };
+  positionen: Position[];
+  extra?: XmlElement[];
+}
+
+export interface GruppenEigenschaften {
+  ueberschrift?: string;
+  vorbemerkung?: RichText;
+  vorbemerkungskennzeichen?: string;
+  herkunftskennzeichen?: string;
+  extra?: XmlElement[];
+  order?: string[];
+}
+
+export interface Unterleistungsgruppe extends GruppenEigenschaften {
+  id: string;
+  nr: string;
+  grundtexte: Grundtextnummer[];
+  extraOuter?: XmlElement[];
+}
+
+export interface Leistungsgruppe extends GruppenEigenschaften {
+  id: string;
+  nr: string;
+  ulgs: Unterleistungsgruppe[];
+  extraOuter?: XmlElement[];
+}
+
+export interface Kenndaten {
+  lvCode?: string;
+  vorhaben?: string;
+  lvBezeichnung?: string;
+  /** Beteiligte bleiben vorerst als XML-Teilbaum erhalten (typisierter Editor folgt). */
+  auftraggeber?: XmlElement;
+  vergebendeStelle?: XmlElement;
+  lvErsteller?: XmlElement;
+  bearbeitungsstand?: string;
+  preisanteilmodell?: XmlElement;
+  waehrung?: string;
+  preisbasis?: string;
+  extra?: XmlElement[];
+  order?: string[];
+}
+
+export interface Leistungsverzeichnis {
+  id: string;
+  /** Dateityp/Phase, aus dem das LV stammt */
+  art: 'ausschreibungs-lv' | 'angebots-lv' | 'leistungsbuch';
+  quelle?: {
+    format: 'ONLV' | 'ONLB' | 'GAEB' | 'XLSX' | 'NEU';
+    dateiname?: string;
+    namespace?: string;
+    rootDeclarations?: Record<string, string>;
+    programmsystem?: string;
+    programmversion?: string;
+    erstelltAm?: string;
+  };
+  kenndaten: Kenndaten;
+  preiserstellungsverfahren?: string;
+  /** Verwendete Leistungsbeschreibungen (LB-HB, frei formuliert, …) als XML */
+  leistungsbuecher: XmlElement[];
+  leistungsgruppen: Leistungsgruppe[];
+  /** Sonstige Kopfbereiche der Datei (grafiktabelle, leistungsteiltabelle, nachlässe, …) */
+  kopfbereiche: XmlElement[];
+  /** Unbekannte Elemente innerhalb der Gliederung (vor lg-liste) */
+  gliederungExtra?: XmlElement[];
+}
+
+/** Positionsnummer nach ÖNORM: LG(2) + ULG(2) + Grundtext(2) + Folgetext(1) */
+export function positionsnummer(lg: Leistungsgruppe, ulg: Unterleistungsgruppe, gt: Grundtextnummer, pos: Position): string {
+  return `${lg.nr}${ulg.nr}${gt.nr}${pos.ftnr ?? ''}`;
+}
+
+let counter = 0;
+export function newId(prefix = 'n'): string {
+  counter = (counter + 1) % 1_000_000;
+  return `${prefix}${Date.now().toString(36)}${counter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
