@@ -92,6 +92,19 @@ describe('Mandanten (getrennte Datenbereiche)', async () => {
     expect((await get('/api/mandanten', aAdmin)).json()).toEqual([{ id: mA, name: 'Büro A' }]);
   });
 
+  it('schützt abgeschlossene Bautagebuch-Einträge vor Änderungen durch Bearbeiter', async () => {
+    const put = (cookie: string, tb: unknown) => app.inject({ method: 'PUT', url: `/api/projekte/${projA}/modul/bautagebuch`, headers: { cookie }, payload: tb as object });
+    const tag = { id: 't1', datum: '2027-03-01', personal: [], leistungen: 'Aushub', abgeschlossenAm: '2027-03-01T18:00:00Z' };
+    expect((await put(a, { eintraege: [tag] })).statusCode).toBe(200);
+    expect((await put(a, { eintraege: [tag, { id: 't2', datum: '2027-03-02', personal: [] }] })).statusCode).toBe(200);
+    expect((await put(a, { eintraege: [{ ...tag, leistungen: 'geändert' }] })).statusCode).toBe(409);
+    expect((await put(a, { eintraege: [] })).statusCode).toBe(409);
+    expect((await put(b, { eintraege: [] })).statusCode).toBe(404);
+    expect((await put(aAdmin, { eintraege: [{ ...tag, leistungen: 'korrigiert' }] })).statusCode).toBe(200);
+    const pdf = await app.inject({ url: `/api/projekte/${projA}/bautagebuch.pdf`, headers: { cookie: a } });
+    expect(pdf.rawPayload.subarray(0, 4).toString()).toBe('%PDF');
+  });
+
   it('Systemadministrator verschiebt ein Projekt samt LVs in einen anderen Mandanten', async () => {
     expect((await app.inject({ method: 'PATCH', url: `/api/projekte/${projA}`, headers: { cookie: a }, payload: { mandantId: mB } })).statusCode).toBe(403);
     const r = await app.inject({ method: 'PATCH', url: `/api/projekte/${projA}`, headers: { cookie: sys }, payload: { mandantId: mB } });

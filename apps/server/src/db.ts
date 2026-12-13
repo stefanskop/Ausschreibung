@@ -133,6 +133,7 @@ const MIGRATIONS: string[] = [
    ALTER TABLE projekte ADD COLUMN mandant_id TEXT REFERENCES mandanten(id) ON DELETE RESTRICT;
    ALTER TABLE lvs ADD COLUMN mandant_id TEXT REFERENCES mandanten(id) ON DELETE RESTRICT;
    CREATE INDEX lvs_mandant ON lvs (mandant_id);`,
+  `ALTER TABLE projekte ADD COLUMN module JSONB;`,
 ];
 
 async function migrate(db: Db): Promise<void> {

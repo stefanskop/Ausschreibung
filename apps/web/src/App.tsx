@@ -4,18 +4,23 @@ import { LvEditor } from './LvEditor';
 import { Anmeldung } from './Anmeldung';
 import { Benutzerverwaltung } from './Benutzerverwaltung';
 import { Kosten } from './Kosten';
+import { TerminplanSeite } from './Terminplan';
+import { BautagebuchSeite } from './Bautagebuch';
 
 export const BenutzerContext = createContext<Benutzer | null>(null);
 export const useBenutzer = () => useContext(BenutzerContext);
 export const darfBearbeiten = (b: Benutzer | null) => !b || b.rolle !== 'leser';
 
-type Seite = { typ: 'start'; tab: 'lv' | 'lb' } | { typ: 'lv'; id: string } | { typ: 'benutzer' } | { typ: 'kosten'; projektId: string };
+export type ProjektModulSeite = 'kosten' | 'terminplan' | 'bautagebuch';
+export const PROJEKT_MODUL_TITEL: Record<ProjektModulSeite, string> = { kosten: 'Kosten & Budget', terminplan: 'Terminplan', bautagebuch: 'Bautagebuch' };
+type Seite = { typ: 'start'; tab: 'lv' | 'lb' } | { typ: 'lv'; id: string } | { typ: 'benutzer' } | { typ: 'projekt'; projektId: string; modul: ProjektModulSeite };
 
 function seiteAusUrl(): Seite {
   const q = new URLSearchParams(location.search);
   if (q.get('lv')) return { typ: 'lv', id: q.get('lv')! };
   if (q.get('seite') === 'benutzer') return { typ: 'benutzer' };
-  if (q.get('kosten')) return { typ: 'kosten', projektId: q.get('kosten')! };
+  if (q.get('kosten')) return { typ: 'projekt', projektId: q.get('kosten')!, modul: 'kosten' };
+  if (q.get('projekt')) return { typ: 'projekt', projektId: q.get('projekt')!, modul: (q.get('modul') as ProjektModulSeite) ?? 'kosten' };
   return { typ: 'start', tab: q.get('seite') === 'lb' ? 'lb' : 'lv' };
 }
 
@@ -28,7 +33,7 @@ export function App() {
 
   const setSeite = (s: Seite) => {
     setSeiteState(s);
-    const q = s.typ === 'lv' ? `?lv=${s.id}` : s.typ === 'kosten' ? `?kosten=${s.projektId}` : s.typ === 'benutzer' ? '?seite=benutzer' : s.tab === 'lb' ? '?seite=lb' : location.pathname;
+    const q = s.typ === 'lv' ? `?lv=${s.id}` : s.typ === 'projekt' ? `?projekt=${s.projektId}&modul=${s.modul}` : s.typ === 'benutzer' ? '?seite=benutzer' : s.tab === 'lb' ? '?seite=lb' : location.pathname;
     history.replaceState(null, '', q);
   };
 
@@ -61,10 +66,19 @@ export function App() {
           </header>
           {seite.typ === 'benutzer' ? (
             <Benutzerverwaltung />
-          ) : seite.typ === 'kosten' ? (
-            <Kosten projektId={seite.projektId} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} onOpen={(id) => setSeite({ typ: 'lv', id })} />
+          ) : seite.typ === 'projekt' ? (
+            <>
+              <nav className="projekt-tabs">
+                {(Object.keys(PROJEKT_MODUL_TITEL) as ProjektModulSeite[]).map((m) => (
+                  <button key={m} className={seite.modul === m ? 'active' : ''} onClick={() => setSeite({ ...seite, modul: m })}>{PROJEKT_MODUL_TITEL[m]}</button>
+                ))}
+              </nav>
+              {seite.modul === 'kosten' && <Kosten projektId={seite.projektId} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} onOpen={(id) => setSeite({ typ: 'lv', id })} />}
+              {seite.modul === 'bautagebuch' && <BautagebuchSeite key={seite.projektId} projektId={seite.projektId} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} />}
+              {seite.modul === 'terminplan' && <TerminplanSeite key={seite.projektId} projektId={seite.projektId} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} />}
+            </>
           ) : (
-            <Startseite key={seite.tab} tab={seite.tab} onOpen={(id) => setSeite({ typ: 'lv', id })} onKosten={(projektId) => setSeite({ typ: 'kosten', projektId })} />
+            <Startseite key={seite.tab} tab={seite.tab} onOpen={(id) => setSeite({ typ: 'lv', id })} onModul={(projektId, modul) => setSeite({ typ: 'projekt', projektId, modul })} />
           )}
         </div>
       )}
@@ -77,7 +91,7 @@ export const ROLLEN_TEXT = { admin: 'Administrator', bearbeiter: 'Bearbeiter', l
 /** '' = alle, '-' = ohne Projekt, sonst Projekt-ID */
 type ProjektFilter = string;
 
-function Startseite({ tab, onOpen, onKosten }: { tab: 'lv' | 'lb'; onOpen: (id: string) => void; onKosten: (projektId: string) => void }) {
+function Startseite({ tab, onOpen, onModul }: { tab: 'lv' | 'lb'; onOpen: (id: string) => void; onModul: (projektId: string, modul: ProjektModulSeite) => void }) {
   const benutzer = useBenutzer();
   const [lvs, setLvs] = useState<LvSummary[] | null>(null);
   const [projekte, setProjekte] = useState<Projekt[]>([]);
@@ -185,7 +199,7 @@ function Startseite({ tab, onOpen, onKosten }: { tab: 'lv' | 'lb'; onOpen: (id: 
           </div>
         ))}
         {projektAktiv && !lb && (
-          <div className="row pad-s"><button className="btn small" onClick={() => onKosten(projektAktiv.id)}>Kosten &amp; Budget</button></div>
+          <div className="row pad-s">{(Object.keys(PROJEKT_MODUL_TITEL) as ProjektModulSeite[]).map((m) => <button key={m} className="btn small" onClick={() => onModul(projektAktiv.id, m)}>{PROJEKT_MODUL_TITEL[m]}</button>)}</div>
         )}
         {darf && (
           <div className="row pad-s">
@@ -213,7 +227,7 @@ function ProjektDialog({ projekt, onClose, onSaved }: { projekt?: Projekt; onClo
   const [mandanten, setMandanten] = useState<Mandant[]>([]);
   const system = ich?.rolle === 'admin' && ich.mandantId === null;
   useEffect(() => { if (system) api.mandanten().then(setMandanten).catch(() => setMandanten([])); }, [system]);
-  const feld = (k: keyof ProjektDaten, label: string, ph?: string) => (
+  const feld = (k: 'nummer' | 'name' | 'bauherr' | 'ort', label: string, ph?: string) => (
     <label>{label}<input value={d[k] ?? ''} placeholder={ph} onChange={(e) => setD({ ...d, [k]: e.target.value })} /></label>
   );
   const speichern = async () => {

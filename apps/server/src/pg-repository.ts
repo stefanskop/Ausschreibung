@@ -5,6 +5,7 @@
 import type { Kostenplan, Leistungsverzeichnis } from '@ausschreibung/core';
 import type { Db } from './db.js';
 import {
+  PROJEKT_MODULE,
   VersionConflictError,
   type Bearbeiter,
   type ListFilter,
@@ -133,7 +134,13 @@ interface ProjektRow {
   erstellt_am: Date | string;
   kostenplan: Kostenplan | string | null;
   mandant_id?: string | null;
+  module?: Record<string, unknown> | string | null;
 }
+
+const moduleJson = (p: Projekt) => {
+  const m = Object.fromEntries(PROJEKT_MODULE.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
+  return Object.keys(m).length ? JSON.stringify(m) : null;
+};
 
 const projekt = (r: ProjektRow): Projekt => ({
   id: r.id,
@@ -144,6 +151,7 @@ const projekt = (r: ProjektRow): Projekt => ({
   beschreibung: r.beschreibung ?? undefined,
   erstelltAm: iso(r.erstellt_am),
   mandantId: r.mandant_id ?? undefined,
+  ...(r.module == null ? {} : typeof r.module === 'string' ? JSON.parse(r.module) : r.module),
   kostenplan: r.kostenplan == null ? undefined : typeof r.kostenplan === 'string' ? JSON.parse(r.kostenplan) : r.kostenplan,
 });
 
@@ -161,10 +169,10 @@ export class PgProjektRepository implements ProjektRepository {
 
   async save(p: Projekt) {
     const [r] = await this.db.query<ProjektRow>(
-      `INSERT INTO projekte (id, nummer, name, bauherr, ort, beschreibung, kostenplan, mandant_id) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
-       ON CONFLICT (id) DO UPDATE SET nummer = $2, name = $3, bauherr = $4, ort = $5, beschreibung = $6, kostenplan = $7::jsonb, mandant_id = $8
+      `INSERT INTO projekte (id, nummer, name, bauherr, ort, beschreibung, kostenplan, mandant_id, module) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb)
+       ON CONFLICT (id) DO UPDATE SET nummer = $2, name = $3, bauherr = $4, ort = $5, beschreibung = $6, kostenplan = $7::jsonb, mandant_id = $8, module = $9::jsonb
        RETURNING *`,
-      [p.id, p.nummer ?? null, p.name, p.bauherr ?? null, p.ort ?? null, p.beschreibung ?? null, p.kostenplan ? JSON.stringify(p.kostenplan) : null, p.mandantId ?? null],
+      [p.id, p.nummer ?? null, p.name, p.bauherr ?? null, p.ort ?? null, p.beschreibung ?? null, p.kostenplan ? JSON.stringify(p.kostenplan) : null, p.mandantId ?? null, moduleJson(p)],
     );
     return projekt(r!);
   }

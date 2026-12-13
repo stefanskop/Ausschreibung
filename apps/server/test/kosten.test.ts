@@ -46,6 +46,13 @@ describe('Kosten, Abrechnung und Preisdatenbank (API)', async () => {
     const vd = await app.inject(`/api/lvs/${lv.id}/export/vergabevermerk-docx`);
     expect(vd.rawPayload.subarray(0, 2).toString()).toBe('PK');
     expect(vd.headers['content-disposition']).toContain('Vergabevermerk');
+    expect((await app.inject(`/api/lvs/${lv.id}/export/kalkulation-xlsx`)).statusCode).toBe(404);
+    const mitKalk = (await app.inject(`/api/lvs/${a.id}`)).json();
+    mitKalk.lv.kalkulation = { grundlagen: { arbeitskraefte: [{ id: 'k1', bezeichnung: 'FA', anzahl: '1', stundenlohn: '20' }], zuschlagLohn: {}, zuschlagSonstiges: {} }, positionen: {} };
+    expect((await app.inject({ method: 'PUT', url: `/api/lvs/${a.id}`, payload: mitKalk })).statusCode).toBe(200);
+    const kx = await app.inject(`/api/lvs/${a.id}/export/kalkulation-xlsx`);
+    expect(kx.statusCode).toBe(200);
+    expect(kx.headers['content-disposition']).toContain('Kalkulation');
 
     const plan = { stufe: 'Kostenschätzung', eintraege: [{ id: 'k1', kg: '2', bezeichnung: 'Rohbau', betrag: '10000' }] };
     expect((await app.inject({ method: 'PUT', url: `/api/projekte/${p.id}/kostenplan`, payload: plan })).statusCode).toBe(200);
