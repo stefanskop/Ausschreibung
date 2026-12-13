@@ -7,7 +7,7 @@
  */
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Kostenplan, Leistungsverzeichnis } from '@ausschreibung/core';
+import type { Kostenplan, Leistungsverzeichnis, Terminplan } from '@ausschreibung/core';
 
 export interface LvSummary {
   id: string;
@@ -53,7 +53,16 @@ export interface Projekt {
   mandantId?: string;
   /** Kostenplan nach ÖNORM B 1801-1 */
   kostenplan?: Kostenplan;
+  /** Projektmodule (Terminplan, Bautagebuch, …), in der DB gemeinsam gespeichert */
+  terminplan?: Terminplan;
+  bautagebuch?: unknown;
+  partner?: unknown;
+  konto?: unknown;
 }
+
+/** Namen der Projektmodule, die über /api/projekte/:id/modul/:name gespeichert werden */
+export const PROJEKT_MODULE = ['terminplan', 'bautagebuch', 'partner', 'konto'] as const;
+export type ProjektModul = (typeof PROJEKT_MODULE)[number];
 
 export interface ProjektRepository {
   list(): Promise<Projekt[]>;

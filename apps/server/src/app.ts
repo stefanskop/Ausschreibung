@@ -53,8 +53,9 @@ import { exportRechnungPdf } from '@ausschreibung/core/export/rechnung';
 import { exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibung/core/export/vergabevermerk';
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
 import { exportKalkulationXlsx } from '@ausschreibung/core/export/kalkulation';
+import { exportTerminplanPdf } from '@ausschreibung/core/export/terminplan';
 import { tabelleAusXlsx } from '@ausschreibung/core/angebot-xlsx';
-import { VersionConflictError, type Bearbeiter, type LvRepository, type Projekt, type ProjektRepository } from './repository.js';
+import { VersionConflictError, PROJEKT_MODULE, type Bearbeiter, type LvRepository, type ProjektModul, type Projekt, type ProjektRepository } from './repository.js';
 import { BenutzerService, darf, EingabeFehler, SESSION_COOKIE, SESSION_MAX_AGE, type Benutzer, type Rolle } from './auth.js';
 import { EventHub } from './events.js';
 
@@ -287,7 +288,12 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
 
   app.get('/api/projekte', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
-    return projekte ? (await projekte.list()).filter((p) => sieht(req, p)) : [];
+    // Projektmodule (Terminplan, Bautagebuch …) nicht in der Liste mitschicken
+    return projekte ? (await projekte.list()).filter((p) => sieht(req, p)).map((p) => {
+      const kurz: Record<string, unknown> = { ...p };
+      for (const m of PROJEKT_MODULE) delete kurz[m];
+      return kurz;
+    }) : [];
   });
 
   app.post<{ Body: ProjektDaten }>('/api/projekte', async (req, reply) => {
@@ -318,7 +324,39 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
         if (s) { s.lv.mandantId = mandantId; await repo.save(s.lv, undefined, bearbeiter(req)); }
       }
     }
-    return projekte.save({ id: p.id, erstelltAm: p.erstelltAm, kostenplan: p.kostenplan, ...sauber(merged), ...(mandantId ? { mandantId } : {}) });
+    const module = Object.fromEntries(PROJEKT_MODULE.filter((m) => p[m] !== undefined).map((m) => [m, p[m]]));
+    return projekte.save({ ...module, id: p.id, erstelltAm: p.erstelltAm, kostenplan: p.kostenplan, ...sauber(merged), ...(mandantId ? { mandantId } : {}) });
+  });
+
+  app.get<{ Params: { id: string } }>('/api/projekte/:id', async (req, reply) => {
+    if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'leser')) return;
+    return projektLaden(req, reply, req.params.id);
+  });
+
+  /** Speichert ein Projektmodul (Terminplan, Bautagebuch, Projektpartner, Projektkonto) */
+  app.put<{ Params: { id: string; name: string }; Body: unknown }>('/api/projekte/:id/modul/:name', async (req, reply) => {
+    if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    const name = req.params.name as ProjektModul;
+    if (!PROJEKT_MODULE.includes(name)) return reply.code(404).send({ fehler: 'Unbekanntes Modul' });
+    if (req.body == null || typeof req.body !== 'object') return reply.code(400).send({ fehler: 'Ungültige Daten' });
+    const p = await projektLaden(req, reply, req.params.id, true);
+    if (!p) return;
+    return projekte.save({ ...p, [name]: req.body });
+  });
+
+  app.get<{ Params: { id: string } }>('/api/projekte/:id/terminplan.pdf', async (req, reply) => {
+    if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'leser')) return;
+    const p = await projektLaden(req, reply, req.params.id);
+    if (!p) return;
+    if (!p.terminplan?.vorgaenge) return reply.code(404).send({ fehler: 'Für dieses Projekt gibt es keinen Terminplan.' });
+    const titel = [p.nummer, p.name].filter(Boolean).join(' ');
+    const name = safeFilename(`Terminplan ${titel}`);
+    return reply.header('Content-Type', 'application/pdf')
+      .header('Content-Disposition', `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_')}.pdf"; filename*=UTF-8''${encodeURIComponent(name)}.pdf`)
+      .send(await exportTerminplanPdf(p.terminplan, titel));
   });
 
   app.delete<{ Params: { id: string } }>('/api/projekte/:id', async (req, reply) => {

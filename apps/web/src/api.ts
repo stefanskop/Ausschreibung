@@ -1,4 +1,4 @@
-import type { Kostenplan, Kostenverfolgung, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht } from '@ausschreibung/core';
+import type { Kostenplan, Kostenverfolgung, Terminplan, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht } from '@ausschreibung/core';
 
 export interface LvSummary {
   id: string;
@@ -22,8 +22,10 @@ export interface Projekt {
   erstelltAm: string;
   /** Mandant (nur Mehrbenutzer-Server mit Mandanten) */
   mandantId?: string;
+  /** Projektmodule – nur bei api.projekt(id), nicht in der Liste */
+  terminplan?: Terminplan;
 }
-export type ProjektDaten = Partial<Omit<Projekt, 'id' | 'erstelltAm' | 'mandantId'>> & { mandantId?: string | null };
+export type ProjektDaten = Partial<Omit<Projekt, 'id' | 'erstelltAm' | 'mandantId' | 'terminplan'>> & { mandantId?: string | null };
 export interface StoredLv {
   lv: Leistungsverzeichnis;
   version: number;
@@ -130,6 +132,8 @@ export const api = {
       body: file,
     }).then(json<StoredLv & { bericht: Pruefbericht }>),
   preise: (id: string) => fetch(`/api/lvs/${id}/preise`).then(json<Record<string, Preisstatistik>>),
+  projekt: (id: string) => fetch(`/api/projekte/${id}`).then(json<Projekt>),
+  modulSpeichern: (id: string, modul: 'terminplan' | 'bautagebuch' | 'partner' | 'konto', daten: unknown) => post(`/api/projekte/${id}/modul/${modul}`, daten, 'PUT').then(json<Projekt>),
   kosten: (projektId: string) => fetch(`/api/projekte/${projektId}/kosten`).then(json<{ projekt: Projekt; plan: Kostenplan; verfolgung: Kostenverfolgung }>),
   kostenplanSpeichern: (projektId: string, plan: Kostenplan) => post(`/api/projekte/${projektId}/kostenplan`, plan, 'PUT').then(json<Projekt>),
   auftrag: (id: string, bieterId: string) => post(`/api/lvs/${id}/auftrag`, { bieterId }).then(json<StoredLv>),
