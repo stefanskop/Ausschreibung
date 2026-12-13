@@ -169,3 +169,10 @@ a.btn { text-decoration: none; color: inherit; }
 .balken > span { display: block; height: 100%; background: var(--accent); }
 .balken > span.ueber { background: var(--danger); }
 @media (max-width: 1100px) { .rechnung-grid { grid-template-columns: 1fr; } }
+
+/* Vergabevermerk */
+.formgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 16px; margin-bottom: 10px; }
+.formgrid label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.formgrid label.breit { grid-column: 1 / -1; width: auto; }
+.formgrid textarea { font: inherit; resize: vertical; }
+input.w12 { width: 160px; display: block; margin-top: 3px; }

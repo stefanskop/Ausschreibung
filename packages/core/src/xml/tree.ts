@@ -18,6 +18,8 @@ export type XmlChild = XmlElement | string;
 export const MIXED_CONTENT = new Set([
   'p', 'li', 'h1', 'h2', 'h3', 'al', 'bl', 'blo', 'b', 'i', 'u', 'sup', 'sub',
   'stichwort', 'stichwort-kurz', 'stichwort-luecke', 'ueberschrift',
+  // GAEB
+  'span', 'ComplBody', 'ComplCaption', 'ComplTail',
 ]);
 
 const BLOCK_CHILDREN = new Set(['p', 'ul', 'ol', 'li', 'h1', 'h2', 'h3']);

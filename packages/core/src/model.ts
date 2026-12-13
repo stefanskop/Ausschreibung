@@ -110,6 +110,8 @@ export interface GruppenEigenschaften {
 
 export interface Unterleistungsgruppe extends GruppenEigenschaften {
   id: string;
+  /** Nur interne Ebene (GAEB-LV mit weniger Gliederungsebenen als ÖNORM); wird beim GAEB-Export weggelassen */
+  ohneEbene?: boolean;
   nr: string;
   grundtexte: Grundtextnummer[];
   extraOuter?: XmlElement[];
@@ -117,6 +119,8 @@ export interface Unterleistungsgruppe extends GruppenEigenschaften {
 
 export interface Leistungsgruppe extends GruppenEigenschaften {
   id: string;
+  /** Nur interne Ebene (GAEB-LV ohne Gliederung) */
+  ohneEbene?: boolean;
   nr: string;
   ulgs: Unterleistungsgruppe[];
   extraOuter?: XmlElement[];
@@ -144,16 +148,21 @@ export interface Leistungsverzeichnis {
   id: string;
   /** Zuordnung zu einem Projekt (Verwaltung am Server) */
   projektId?: string;
+  /** Mandant (Mehrbenutzer-Server mit getrennten Datenbereichen) */
+  mandantId?: string;
   /** Dateityp/Phase, aus dem das LV stammt */
   art: 'ausschreibungs-lv' | 'angebots-lv' | 'leistungsbuch';
   quelle?: {
-    format: 'ONLV' | 'ONLB' | 'GAEB' | 'XLSX' | 'NEU';
+    format: 'ONLV' | 'ONLB' | 'GAEB' | 'GAEB90' | 'XLSX' | 'NEU';
     dateiname?: string;
     namespace?: string;
     rootDeclarations?: Record<string, string>;
     programmsystem?: string;
     programmversion?: string;
     erstelltAm?: string;
+    /** GAEB: Datenaustauschphase (81, 83, 84, 86, …) und DA-XML-Version */
+    gaebPhase?: string;
+    gaebVersion?: string;
   };
   kenndaten: Kenndaten;
   preiserstellungsverfahren?: string;

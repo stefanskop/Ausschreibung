@@ -1,0 +1,26 @@
+00 83L 12P                                                    112PP 90    000001
+01Rohbau Kindergarten                                                     000002
+02Neubau Kindergarten Musterort                                           000003
+08EUR Euro                                                                000004
+1101                                                                      000005
+12Erdarbeiten                                                             000006
+110101                                                                    000007
+12Aushub                                                                  000008
+210101001  NN  00000250000m3                                              000009
+25Baugrube ausheben und Boden laden, Tiefe bis                            000010
+252,0 m                                                                   000011
+26Baugrube ausheben, Bodenklasse 3-5, einschlieálich                      000012
+26B”schungen herstellen und sta-                                          000013
+26bil halten.                                                             000014
+26                                                                        000015
+26Abrechnung nach Aushubprofil.                                           000016
+210101002  NE  00000020000m3                                              000017
+25Felsaushub (Bedarfsposition)                                            000018
+310101                                                                    000019
+3101                                                                      000020
+1102                                                                      000021
+12Betonarbeiten                                                           000022
+2102001    NN  00000001000psch                                            000023
+25Baustelleneinrichtung Beton                                             000024
+3102                                                                      000025
+99                                                                        000026

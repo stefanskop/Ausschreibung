@@ -45,14 +45,16 @@ Einheit, Eventualposition).
 - ✅ Wahlpositionen/Varianten und Aufzahlungen anlegen, Variantenzusammenstellung
 - ✅ Beteiligte (Auftraggeber, vergebende Stelle, LV-Ersteller) als Formular
 - ✅ ONLV/ONLB-Schemaversionen 2009, 2015 und 2021 lesen und schreiben (Umwandlung zwischen Versionen folgt, sobald eine echte 2021-ONLV als Testdatei vorliegt)
-- Mandanten (getrennte Firmen auf einem Server)
+- ✅ **Mandanten** (getrennte Büros/Firmen auf einem Server): Benutzer, Projekte und LVs je Mandant,
+  gemeinsame Leistungsbücher nur lesend, Projekte samt LVs zwischen Mandanten verschieben
 
 ### Phase 3 – Ausschreibung und Vergabe ✅
 - ✅ Bieterverwaltung, Unterlagen für Bieter (ONLV-Datenträger, Excel, PDF)
 - ✅ Import der Angebote (ONLV Angebots-LV, Excel), Rechen- und Vollständigkeitsprüfung
 - ✅ **Preisspiegel** und Angebotsprüfung (Abweichung vom Median, Spekulationsprüfung, Nachlässe), Ausdruck Excel/PDF
 - ✅ Vergabevorschlag, Auftrags-LV
-- Teilangebote, Variantenwertung im Preisspiegel, Vergabevermerk als Dokument
+- ✅ **Teilangebote** (Wertung je Leistungsgruppe mit LG-Rang), **Variantenwertung** (Wahlpositionen je ZZ/Variante, Nachlass anteilig)
+- ✅ **Vergabevermerk** als PDF und Word (Verfahren, Bieter, Öffnung, Prüfung, Reihung, Varianten, Zuschlag)
 
 ### Phase 4 – Kosten und Abrechnung ✅
 - ✅ Kostenplan je Projekt nach ÖNORM B 1801-1 (Kostengruppen 0–9, Kostenstufen, Kennwerte je m² BGF)
@@ -62,14 +64,21 @@ Einheit, Eventualposition).
   (eingereicht/geprüft), Deckungs- und Haftrücklass, Nachlass, USt., Rechnungs-PDF
 - ✅ Regieleistungen und Nachträge (Zusatzangebote, zählen erst nach Beauftragung)
 - ✅ Kostenverfolgung: Budget, Kostenberechnung, Auftrag, Abgerechnet, Prognose, Abweichung je Kostengruppe
-- Ausmaßblätter als eigener Ausdruck, Abrechnung als ONLV-Datenaustausch (Abrechnungs-LV), Bauzeitplan
+- ✅ **Ausmaßblätter** als PDF (Mengenermittlung des LV und Ausmaß je Rechnung)
+- Abrechnung als ONLV-Datenaustausch (Abrechnungs-LV), Bauzeitplan
 
 ### Phase 5 – Weitere Formate und Desktop
-- GAEB DA XML (X81–X86) und GAEB 90, ÖNORM B 2063 (Altformat), Word/DOCX-Export
-- Desktop-App (Tauri) mit Offline-Betrieb und Abgleich mit dem Server
+- ✅ **GAEB DA XML 3.3**: Import X80–X86 (auch 3.1/3.2 mit englischen Elementnamen), Export X81, X83, X84, X86;
+  Angebote als X84 in der Vergabe einlesen; verlustfreier Weg ÖNORM → GAEB → Programm mit echten LVs geprüft
+- ✅ **GAEB 90** (D8x/P8x) lesen, IBM-850-Zeichensatz – *vorläufig*: noch ohne echte Beispieldatei geprüft
+- ✅ **Word-Export** (DOCX) mit Deckblatt, Inhaltsverzeichnis, Langtexten, Lücken und Zusammenstellung
+- ✅ **Fertiges Programmpaket** (nur Node.js nötig, ohne Installation) als Einzelplatz- oder Netzwerkversion;
+  wird nach jedem Merge automatisch als Testversion veröffentlicht
+- GAEB DA XML 2.x (deutsche Elementnamen), ÖNORM B 2063 (Altformat) – benötigen Beispieldateien bzw. Spezifikation
+- Desktop-App mit eigenem Fenster und Abgleich mit dem Server (Tauri) – erfordert signierte Windows-Builds
 
 ## Offene Punkte
 - **XSD-Schemas der ÖNORM A 2063**: liegen nicht öffentlich vor. Mit den Schemadateien kann
   der Export zusätzlich formal validiert werden. Angebots-LVs mit Preisen werden bereits geschrieben
   und mit echten Angebotsdateien verlustfrei geprüft.
-- Weitere Beispieldateien (Abrechnungsdaten, GAEB) für die nächsten Phasen.
+- Weitere Beispieldateien: echte GAEB-90-Dateien (D83/D84), GAEB DA XML von anderen Programmen, Abrechnungsdaten.

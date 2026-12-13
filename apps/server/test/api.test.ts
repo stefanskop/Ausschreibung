@@ -49,7 +49,7 @@ describe('REST-API', async () => {
   }, 20000);
 
   it('meldet nicht unterstützte Formate', async () => {
-    const res = await app.inject({ method: 'POST', url: '/api/lvs/import?dateiname=lv.d83', payload: Buffer.from('xx'), headers: { 'content-type': 'application/octet-stream' } });
+    const res = await app.inject({ method: 'POST', url: '/api/lvs/import?dateiname=lv.xls', payload: Buffer.from('xx'), headers: { 'content-type': 'application/octet-stream' } });
     expect(res.statusCode).toBe(415);
   });
 

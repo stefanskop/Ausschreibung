@@ -10,7 +10,7 @@
 import { positionsbetrag, zaehltZurSumme } from './calc.js';
 import { allePositionen } from './lv-ops.js';
 import { newId, type Leistungsverzeichnis, type Position } from './model.js';
-import { betrag, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
+import { betrag, divRound, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
 import { beteiligterSchreiben } from './beteiligte.js';
 import { child, childElements, childText, type XmlElement } from './xml/tree.js';
 
@@ -65,6 +65,8 @@ export interface Angebot {
   summeBieter?: string;
   /** Angebot ausgeschieden (z.B. formale Mängel) */
   ausgeschieden?: boolean;
+  /** Teilangebot: nur diese Leistungsgruppen angeboten (sonst vollständiges Angebot) */
+  teilangebotLgs?: string[];
   anmerkung?: string;
   preise: Record<string, AngebotsPreis>;
 }
@@ -76,7 +78,43 @@ export interface Vergabe {
   spekulationsgrenzeProzent?: string;
   /** Gewählter Bieter für den Vergabevorschlag */
   vorschlagBieterId?: string;
+  vermerk?: Vergabevermerk;
 }
+
+/** Angaben für den Vergabevermerk (Dokumentation nach BVergG 2018) */
+export interface Vergabevermerk {
+  /** z.B. „Offenes Verfahren“, „Nicht offenes Verfahren ohne vorherige Bekanntmachung“, „Direktvergabe“ */
+  verfahren?: string;
+  /** Begründung der Verfahrenswahl */
+  verfahrensbegruendung?: string;
+  /** Geschätzter Auftragswert netto */
+  geschaetzterWert?: string;
+  bekanntmachungAm?: string;
+  angebotsfristBis?: string;
+  oeffnungAm?: string;
+  /** Teilnehmer der Angebotsöffnung */
+  oeffnungTeilnehmer?: string;
+  zuschlagsprinzip?: 'billigst' | 'bestbieter';
+  /** Zuschlagskriterien und Gewichtung (Bestbieterprinzip) */
+  kriterien?: string;
+  /** Begründung der Zuschlagsentscheidung */
+  begruendung?: string;
+  zuschlagsentscheidungAm?: string;
+  zuschlagAm?: string;
+  /** Verfasser, Ort */
+  verfasser?: string;
+  ort?: string;
+}
+
+export const VERFAHRENSARTEN = [
+  'Offenes Verfahren',
+  'Nicht offenes Verfahren mit vorheriger Bekanntmachung',
+  'Nicht offenes Verfahren ohne vorherige Bekanntmachung',
+  'Verhandlungsverfahren mit vorheriger Bekanntmachung',
+  'Verhandlungsverfahren ohne vorherige Bekanntmachung',
+  'Direktvergabe mit vorheriger Bekanntmachung',
+  'Direktvergabe',
+] as const;
 
 export const leereVergabe = (): Vergabe => ({ bieter: [], angebote: [] });
 
@@ -115,7 +153,15 @@ export interface Pruefbericht {
 export function angebotAusLv(ausschreibung: Leistungsverzeichnis, datei: Leistungsverzeichnis, bieterId: string, quelle?: string): { angebot: Angebot; bericht: Pruefbericht } {
   const preise: Record<string, AngebotsPreis> = {};
   const bieterPos = new Map<string, Position>();
-  for (const k of allePositionen(datei)) bieterPos.set(positionsSchluessel(k.nr, k.pos.mfv), k.pos);
+  // Formate ohne Mehrfachverwendungskennzeichen (GAEB): Position über die Nummer zuordnen, wenn eindeutig
+  const nachNr = new Map<string, string[]>();
+  for (const k of allePositionen(ausschreibung)) nachNr.set(k.nr, [...(nachNr.get(k.nr) ?? []), positionsSchluessel(k.nr, k.pos.mfv)]);
+  for (const k of allePositionen(datei)) {
+    let key = positionsSchluessel(k.nr, k.pos.mfv);
+    const kandidaten = nachNr.get(k.nr);
+    if (!k.pos.mfv && kandidaten?.length === 1 && !kandidaten.includes(key)) key = kandidaten[0]!;
+    bieterPos.set(key, k.pos);
+  }
   for (const [key, p] of bieterPos) {
     if (p.einheit === undefined) continue;
     const ep = normalizeDecimal(p.einheitspreis);
@@ -227,6 +273,20 @@ export interface PreisspiegelBieter {
   ausgeschieden: boolean;
   /** Anzahl auffälliger Einheitspreise */
   auffaellig: number;
+  /** Teilangebot: angebotene Leistungsgruppen */
+  teilangebot?: string[];
+}
+
+/** Wertung einer Variante (Wahlpositionen statt der zugehörigen Normalpositionen) je Bieter */
+export interface PreisspiegelVariante {
+  zz: string;
+  variantennummer: string;
+  positionen: string[];
+  /** Mehr-/Minderkosten gegenüber der Normalausführung je Bieter (vor Nachlass); undefined = nicht vollständig angeboten */
+  differenz: (string | undefined)[];
+  /** Gesamtpreis netto mit dieser Variante (Nachlass anteilig) */
+  netto: (string | undefined)[];
+  rang: (number | undefined)[];
 }
 
 export interface PreisspiegelZelle {
@@ -258,7 +318,8 @@ export interface Preisspiegel {
   zeilen: PreisspiegelZeile[];
   /** Summen je LG und Bieter */
   /** Summen je LG und Bieter (vor Nachlass), LG-Nachlässe sowie Lohn/Sonstiges-Anteile */
-  lgSummen: { nr: string; ueberschrift: string; summen: string[]; nachlaesse: string[]; lohn: string[]; sonstiges: string[] }[];
+  lgSummen: { nr: string; ueberschrift: string; summen: string[]; nachlaesse: string[]; lohn: string[]; sonstiges: string[]; vollstaendig: boolean[]; rang: (number | undefined)[] }[];
+  varianten: PreisspiegelVariante[];
   grenzeProzent: string;
   /** Vergleichsangebot für Differenzen (Vergabevorschlag, sonst Billigstbieter); Index in `bieter` */
   referenz?: number;
@@ -285,12 +346,16 @@ export function preisspiegel(lv: Leistungsverzeichnis): Preisspiegel {
   const wertungen = angebote.map((a) => angebotsWertung(lv, a));
   const vollstaendig = angebote.map(() => true);
   const auffaellig = angebote.map(() => 0);
-  const lgSummenMap = new Map<string, { nr: string; ueberschrift: string; summen: bigint[] }>();
+  const lgSummenMap = new Map<string, { nr: string; ueberschrift: string; summen: bigint[]; voll: boolean[] }>();
+  const imAngebot = (a: Angebot, lg: string) => !a.teilangebotLgs?.length || a.teilangebotLgs.includes(lg);
+  // Variantengruppen: Normalpositionen je ZZ, Wahlpositionen je ZZ|Variante (Beträge je Bieter)
+  const normalGruppe = new Map<string, { gb: (bigint | undefined)[] }>();
+  const wahlGruppe = new Map<string, { positionen: string[]; gb: (bigint | undefined)[] }>();
 
   const zeilen: PreisspiegelZeile[] = positionen.map((k) => {
     const key = positionsSchluessel(k.nr, k.pos.mfv);
     const zaehlt = zaehltZurSumme(k.pos);
-    const lgS = lgSummenMap.get(k.lg.id) ?? { nr: k.lg.nr, ueberschrift: k.lg.ueberschrift ?? '', summen: angebote.map(() => 0n) };
+    const lgS = lgSummenMap.get(k.lg.id) ?? { nr: k.lg.nr, ueberschrift: k.lg.ueberschrift ?? '', summen: angebote.map(() => 0n), voll: angebote.map((a) => imAngebot(a, k.lg.nr)) };
     lgSummenMap.set(k.lg.id, lgS);
     const eps: (bigint | undefined)[] = angebote.map((a) => {
       const p = a.preise[key];
@@ -304,7 +369,8 @@ export function preisspiegel(lv: Leistungsverzeichnis): Preisspiegel {
       const ep = eps[i];
       if (ep === undefined) {
         // Fehlender Preis = unvollständig; „nicht angeboten“ ist eine Erklärung des Bieters und wird nur angezeigt
-        if (zaehlt && !p?.nichtAngeboten) vollstaendig[i] = false;
+        if (zaehlt && !p?.nichtAngeboten && imAngebot(a, k.lg.nr)) vollstaendig[i] = false;
+        if (zaehlt && !p?.nichtAngeboten) lgS.voll[i] = false;
         return { nichtAngeboten: p?.nichtAngeboten };
       }
       const gb = betrag(k.pos.menge, fromScaled(ep, 2));
@@ -323,6 +389,16 @@ export function preisspiegel(lv: Leistungsverzeichnis): Preisspiegel {
       if (z.auffaellig && !a.ausgeschieden) auffaellig[i]!++;
       return z;
     });
+    const gbJe = angebote.map((_, i) => (eps[i] !== undefined ? toScaled(betrag(k.pos.menge, fromScaled(eps[i]!, 2)), 2) : undefined));
+    const addiere = (ziel: (bigint | undefined)[]) => gbJe.forEach((g, i) => { ziel[i] = g === undefined || ziel[i] === undefined ? undefined : ziel[i]! + g; });
+    if (k.pos.zz && zaehlt) {
+      const g = normalGruppe.get(k.pos.zz) ?? { gb: angebote.map(() => 0n) };
+      addiere(g.gb); normalGruppe.set(k.pos.zz, g);
+    } else if (k.pos.zz && k.pos.positionsart === 'wahlposition') {
+      const id = `${k.pos.zz}|${k.pos.variantennummer ?? ''}`;
+      const g = wahlGruppe.get(id) ?? { positionen: [], gb: angebote.map(() => 0n) };
+      g.positionen.push(key); addiere(g.gb); wahlGruppe.set(id, g);
+    }
     const mittel = gueltig.length ? gueltig.reduce((a, b) => a + b, 0n) / BigInt(gueltig.length) : undefined;
     return {
       schluessel: key, lg: k.lg.nr,
@@ -340,9 +416,16 @@ export function preisspiegel(lv: Leistungsverzeichnis): Preisspiegel {
       bieterId: a.bieterId, angebotId: a.id, name: name(a),
       summe: w.summe, nachlassProzent: w.nachlassText, nachlass: w.nachlass, netto: w.netto,
       vollstaendig: vollstaendig[i]!, ausgeschieden: !!a.ausgeschieden, auffaellig: auffaellig[i]!,
+      ...(a.teilangebotLgs?.length ? { teilangebot: [...a.teilangebotLgs] } : {}),
     };
   });
-  const wertbar = bieter.filter((b) => !b.ausgeschieden && b.vollstaendig).sort((a, b) => Number(toScaled(a.netto, 2) - toScaled(b.netto, 2)));
+  const rangFolge = (werte: (bigint | undefined)[]) => {
+    const idx = werte.map((w, i) => ({ w, i })).filter((x): x is { w: bigint; i: number } => x.w !== undefined).sort((a, b) => (a.w < b.w ? -1 : a.w > b.w ? 1 : 0));
+    const r: (number | undefined)[] = werte.map(() => undefined);
+    idx.forEach((x, n) => { r[x.i] = n + 1; });
+    return r;
+  };
+  const wertbar = bieter.filter((b) => !b.ausgeschieden && b.vollstaendig && !b.teilangebot).sort((a, b) => Number(toScaled(a.netto, 2) - toScaled(b.netto, 2)));
   const bester = wertbar[0];
   wertbar.forEach((b, i) => {
     b.rang = i + 1;
@@ -362,7 +445,26 @@ export function preisspiegel(lv: Leistungsverzeichnis): Preisspiegel {
       nachlaesse: angebote.map((_, i) => wertungen[i]!.lg[l.nr]?.nachlass ?? '0.00'),
       lohn: angebote.map((_, i) => wertungen[i]!.lg[l.nr]?.lohn ?? '0.00'),
       sonstiges: angebote.map((_, i) => wertungen[i]!.lg[l.nr]?.sonstiges ?? '0.00'),
+      vollstaendig: l.voll,
+      rang: rangFolge(angebote.map((a, i) => (l.voll[i] && !a.ausgeschieden && imAngebot(a, l.nr) ? l.summen[i]! + toScaled(wertungen[i]!.lg[l.nr]?.nachlass ?? '0', 2) : undefined))),
     })),
+    varianten: [...wahlGruppe.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([id, w]) => {
+      const [zz, variantennummer] = id.split('|') as [string, string];
+      const n = normalGruppe.get(zz)?.gb ?? angebote.map(() => 0n);
+      const diff = angebote.map((a, i) => (w.gb[i] === undefined || n[i] === undefined || a.ausgeschieden || !vollstaendig[i] || bieter[i]!.teilangebot ? undefined : w.gb[i]! - n[i]!));
+      const netto = diff.map((d, i) => {
+        if (d === undefined) return undefined;
+        const s = toScaled(wertungen[i]!.summe, 2), nt = toScaled(wertungen[i]!.netto, 2);
+        const anteil = s === 0n ? d : divRound(d * nt, s);
+        return nt + anteil;
+      });
+      return {
+        zz, variantennummer, positionen: w.positionen,
+        differenz: diff.map((d) => (d === undefined ? undefined : fromScaled(d, 2))),
+        netto: netto.map((x) => (x === undefined ? undefined : fromScaled(x, 2))),
+        rang: rangFolge(netto),
+      };
+    }),
     grenzeProzent: fromScaled(grenze, 2),
     referenz: (() => {
       const id = v.vorschlagBieterId ?? bester?.bieterId;

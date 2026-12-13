@@ -100,6 +100,7 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
               <label className="inline">Betrag netto lt. AN<input className="num w8" disabled={!schreibrecht} defaultValue={r.betragAn?.replace('.', ',') ?? ''} key={r.id} onBlur={(e) => rAendern((t) => { t.betragAn = zahlFeld(e.target.value); })} /></label>
               <span className="spacer" />
               <a className="btn small" href={api.exportUrl(lv.id, 'rechnung-pdf', `?nr=${r.nr}`)} target="_blank" rel="noreferrer">PDF</a>
+              <a className="btn small" href={api.exportUrl(lv.id, 'ausmass-pdf', `?nr=${r.nr}`)} target="_blank" rel="noreferrer" title="Ausmaßblätter des Auftragnehmers zu dieser Rechnung">Ausmaßblätter</a>
               {schreibrecht && r.id === sortiert.at(-1)?.id && (
                 <button className="btn small danger" onClick={() => { if (confirm('Diese Rechnung löschen?')) { aendern((x) => { x.rechnungen = x.rechnungen.filter((y) => y.id !== r.id); }); setRechnungId(null); } }}>Löschen</button>
               )}

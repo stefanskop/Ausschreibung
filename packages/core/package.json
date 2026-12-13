@@ -11,7 +11,10 @@
     "./export/pdf": "./src/export/pdf.ts",
     "./export/preisspiegel": "./src/export/preisspiegel.ts",
     "./export/rechnung": "./src/export/rechnung.ts",
-    "./angebot-xlsx": "./src/angebot-xlsx.ts"
+    "./angebot-xlsx": "./src/angebot-xlsx.ts",
+    "./export/docx": "./src/export/docx.ts",
+    "./export/vergabevermerk": "./src/export/vergabevermerk.ts",
+    "./export/ausmass": "./src/export/ausmass.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -19,12 +22,14 @@
   },
   "dependencies": {
     "@xmldom/xmldom": "^0.9.12",
+    "docx": "^9.16.2",
     "exceljs": "^4.4.0",
     "pdfmake": "^0.3.16"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/pdfmake": "^0.3.6",
+    "fflate": "0.8.4",
     "tsx": "^4.23.16",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

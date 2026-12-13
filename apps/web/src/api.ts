@@ -20,8 +20,10 @@ export interface Projekt {
   ort?: string;
   beschreibung?: string;
   erstelltAm: string;
+  /** Mandant (nur Mehrbenutzer-Server mit Mandanten) */
+  mandantId?: string;
 }
-export type ProjektDaten = Partial<Omit<Projekt, 'id' | 'erstelltAm'>>;
+export type ProjektDaten = Partial<Omit<Projekt, 'id' | 'erstelltAm' | 'mandantId'>> & { mandantId?: string | null };
 export interface StoredLv {
   lv: Leistungsverzeichnis;
   version: number;
@@ -35,6 +37,12 @@ export interface Benutzer {
   name: string;
   rolle: Rolle;
   aktiv: boolean;
+  /** null = Systembenutzer (alle Mandanten) */
+  mandantId: string | null;
+}
+export interface Mandant {
+  id: string;
+  name: string;
 }
 export interface AuthStatus {
   anmeldungAktiv: boolean;
@@ -77,8 +85,12 @@ export const api = {
   abmelden: () => post('/api/auth/abmelden').then(json),
 
   benutzer: () => fetch('/api/benutzer').then(json<Benutzer[]>),
-  benutzerAnlegen: (d: { email: string; name: string; rolle: Rolle; passwort: string }) => post('/api/benutzer', d).then(json<Benutzer>),
-  benutzerAendern: (id: string, d: Partial<{ name: string; rolle: Rolle; aktiv: boolean; passwort: string }>) =>
+  mandanten: () => fetch('/api/mandanten').then(json<Mandant[]>),
+  mandantAnlegen: (name: string) => post('/api/mandanten', { name }).then(json<Mandant>),
+  mandantAendern: (id: string, name: string) => post(`/api/mandanten/${id}`, { name }, 'PATCH').then(json<Mandant>),
+  mandantEntfernen: (id: string) => fetch(`/api/mandanten/${id}`, { method: 'DELETE' }).then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).fehler ?? `Fehler ${r.status}`); }),
+  benutzerAnlegen: (d: { email: string; name: string; rolle: Rolle; passwort: string; mandantId?: string | null }) => post('/api/benutzer', d).then(json<Benutzer>),
+  benutzerAendern: (id: string, d: Partial<{ name: string; rolle: Rolle; aktiv: boolean; passwort: string; mandantId: string | null }>) =>
     post(`/api/benutzer/${id}`, d, 'PATCH').then(json<Benutzer>),
 
   list: (art?: 'leistungsbuch', projekt?: string) => {
@@ -121,5 +133,5 @@ export const api = {
   kosten: (projektId: string) => fetch(`/api/projekte/${projektId}/kosten`).then(json<{ projekt: Projekt; plan: Kostenplan; verfolgung: Kostenverfolgung }>),
   kostenplanSpeichern: (projektId: string, plan: Kostenplan) => post(`/api/projekte/${projektId}/kostenplan`, plan, 'PUT').then(json<Projekt>),
   auftrag: (id: string, bieterId: string) => post(`/api/lvs/${id}/auftrag`, { bieterId }).then(json<StoredLv>),
-  exportUrl: (id: string, format: 'onlv' | 'onlb' | 'xlsx' | 'pdf' | 'preisspiegel-xlsx' | 'preisspiegel-pdf' | 'preisspiegel-lg-pdf' | 'rechnung-pdf', query = '') => `/api/lvs/${id}/export/${format}${query}`,
+  exportUrl: (id: string, format: 'onlv' | 'onlb' | 'xlsx' | 'pdf' | 'docx' | 'x81' | 'x83' | 'x84' | 'x86' | 'preisspiegel-xlsx' | 'preisspiegel-pdf' | 'preisspiegel-lg-pdf' | 'rechnung-pdf' | 'vergabevermerk-pdf' | 'vergabevermerk-docx' | 'ausmass-pdf', query = '') => `/api/lvs/${id}/export/${format}${query}`,
 };
