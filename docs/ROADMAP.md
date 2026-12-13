@@ -77,6 +77,15 @@ Einheit, Eventualposition).
 - GAEB DA XML 2.x (deutsche Elementnamen), ÖNORM B 2063 (Altformat) – benötigen Beispieldateien bzw. Spezifikation
 - Desktop-App mit eigenem Fenster und Abgleich mit dem Server (Tauri) – erfordert signierte Windows-Builds
 
+### Phase 6 – Abgleich mit dem Auer-Funktionsumfang
+- ✅ **Kalkulation nach ÖNORM B 2061**: Mittellohnpreis (K3), Gesamtzuschlag (K6), Positionskalkulation (K7) mit Lohn,
+  Material, Gerät, Fremdleistung; Übernahme der Einheitspreise mit Preisanteilen Lohn/Sonstiges; K-Blätter als Excel
+- Terminplan (Balkenplan mit Abhängigkeiten)
+- Bautagebuch
+- Adressbuch (Projektpartner) und Projektkonto mit Zahlungen
+- Aufmaß mit Variablen und Mengenverweisen
+- Später: ÖNORM B 2062/B 2063 (Altformate), Datenaustausch ÖNORM B 2114, BIM/IFC, Desktop-App (benötigt signierte Windows-Builds)
+
 ## Offene Punkte
 - **XSD-Schemas der ÖNORM A 2063**: liegen nicht öffentlich vor. Mit den Schemadateien kann
   der Export zusätzlich formal validiert werden. Angebots-LVs mit Preisen werden bereits geschrieben

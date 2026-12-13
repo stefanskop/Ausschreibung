@@ -176,3 +176,14 @@ a.btn { text-decoration: none; color: inherit; }
 .formgrid label.breit { grid-column: 1 / -1; width: auto; }
 .formgrid textarea { font: inherit; resize: vertical; }
 input.w12 { width: 160px; display: block; margin-top: 3px; }
+
+/* Kalkulation */
+.kalk-grundlagen { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; margin: 12px 0 20px; }
+.kalk-grundlagen h4, .kalkulation h4 { margin: 0 0 8px; }
+.formgrid.kompakt { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 10px; }
+.formgrid.kompakt input { width: 100%; box-sizing: border-box; }
+.kalk-tabelle tbody tr { cursor: pointer; }
+.kalk-tabelle tr.selected td { background: #eef2ff; }
+.kalk-tabelle td.warn { color: #b45309; }
+.kalk-detail { margin-top: 16px; padding: 12px; border: 1px solid #e5e7eb; border-radius: 6px; background: #fff; }
+input.w4 { width: 52px; }

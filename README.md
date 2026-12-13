@@ -10,6 +10,11 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 
 > **Zum Ausprobieren unter Windows** (ohne Programmierkenntnisse): siehe [ANLEITUNG-TEST.md](ANLEITUNG-TEST.md).
 
+**Phase 6 (Abgleich mit dem Auer-Funktionsumfang)**
+
+- **Kalkulation nach ÖNORM B 2061**: Mittellohnpreis (K3), Gesamtzuschlag (K6), Positionskalkulation (K7),
+  Einheitspreise mit Preisanteilen Lohn/Sonstiges ins LV übernehmen, K-Blätter als Excel
+
 **Phase 5 (Weitere Formate)**
 
 - **GAEB DA XML 3.3** einlesen (X80–X86) und ausgeben (X81, X83, X84, X86), Angebote als X84 in der Vergabe

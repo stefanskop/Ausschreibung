@@ -15,6 +15,7 @@ import type { XmlElement } from './xml/tree.js';
 import type { Vergabe } from './vergabe.js';
 import type { Abrechnung } from './abrechnung.js';
 import type { AusmassZeile } from './mengenermittlung.js';
+import type { Kalkulation } from './kalkulation.js';
 
 /** Formatierter Text (Langtext, Vorbemerkung). Spiegelt das ÖNORM-Textmodell. */
 export type RichText = RichNode[];
@@ -179,6 +180,8 @@ export interface Leistungsverzeichnis {
   vergabe?: Vergabe;
   /** Rechnungen, Regie und Nachträge (Auftrags-LV) */
   abrechnung?: Abrechnung;
+  /** Kalkulation nach ÖNORM B 2061 (K3/K6/K7) */
+  kalkulation?: Kalkulation;
   /** Auftrags-LV: ID des Ausschreibungs-LV, aus dem es erstellt wurde */
   ausschreibungId?: string;
   /** Kostengruppe nach ÖNORM B 1801-1 für die Kostenverfolgung (z.B. „2“ oder „2C“) */

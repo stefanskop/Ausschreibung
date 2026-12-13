@@ -52,6 +52,7 @@ import { exportPreisspiegelLgPdf, exportPreisspiegelPdf, exportPreisspiegelXlsx 
 import { exportRechnungPdf } from '@ausschreibung/core/export/rechnung';
 import { exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibung/core/export/vergabevermerk';
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
+import { exportKalkulationXlsx } from '@ausschreibung/core/export/kalkulation';
 import { tabelleAusXlsx } from '@ausschreibung/core/angebot-xlsx';
 import { VersionConflictError, type Bearbeiter, type LvRepository, type Projekt, type ProjektRepository } from './repository.js';
 import { BenutzerService, darf, EingabeFehler, SESSION_COOKIE, SESSION_MAX_AGE, type Benutzer, type Rolle } from './auth.js';
@@ -663,6 +664,9 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
           return send(await exportVergabevermerkPdf(lv), 'application/pdf', 'pdf', 'Vergabevermerk');
         case 'vergabevermerk-docx':
           return send(await exportVergabevermerkDocx(lv), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx', 'Vergabevermerk');
+        case 'kalkulation-xlsx':
+          if (!lv.kalkulation) return reply.code(404).send({ fehler: 'Für dieses LV gibt es keine Kalkulation.' });
+          return send(await exportKalkulationXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Kalkulation');
         case 'ausmass-pdf':
           try {
             return send(await exportAusmassPdf(lv, req.query.nr ? Number(req.query.nr) : undefined), 'application/pdf', 'pdf', 'Ausmass');
