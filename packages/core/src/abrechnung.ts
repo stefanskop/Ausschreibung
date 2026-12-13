@@ -15,7 +15,7 @@ import { zaehltZurSumme } from './calc.js';
 import { allePositionen } from './lv-ops.js';
 import { newId, type Leistungsverzeichnis, type Position } from './model.js';
 import { betrag, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
-import { ausmassSumme, type AusmassZeile } from './mengenermittlung.js';
+import { ausmassAuswerten, FormelFehler, type AusmassZeile, type RechenUmgebung } from './mengenermittlung.js';
 import { positionsSchluessel } from './vergabe.js';
 
 export interface RechnungsMenge {
@@ -101,11 +101,47 @@ export function abrechenbar(lv: Leistungsverzeichnis, p: Position): boolean {
   return lv.abrechnung?.nachtraege.some((n) => n.nr === p.nachtrag && n.status === 'beauftragt') ?? false;
 }
 
-/** Menge einer Rechnungsposition (geprüft vor eingereicht vor Ausmaß) */
-export function rechnungsMenge(r: Rechnung, key: string): string | undefined {
+/**
+ * Rechenumgebung für das Ausmaß einer Rechnung: LV-weite Variablen und
+ * Mengenverweise auf die eingereichten Mengen anderer Positionen derselben Rechnung.
+ */
+export function rechnungsUmgebung(r: Rechnung, lv?: Leistungsverzeichnis): RechenUmgebung {
+  const laufend = new Set<string>();
+  const cache = new Map<string, string | undefined>();
+  const umg: RechenUmgebung = {
+    variablen: lv?.ausmassVariablen,
+    menge: (key) => {
+      const m = r.mengen[key];
+      if (!m) return undefined;
+      if (m.eingereicht !== undefined || !m.ausmass?.length) return m.eingereicht;
+      if (cache.has(key)) return cache.get(key);
+      if (laufend.has(key)) throw new FormelFehler(`Zirkelbezug über Position [${key}]`);
+      laufend.add(key);
+      try {
+        const a = ausmassAuswerten(m.ausmass, umg);
+        if (a.fehlerhaft) throw new FormelFehler(`Ausmaß von [${key}] ist fehlerhaft`);
+        cache.set(key, a.summe);
+        return a.summe;
+      } finally {
+        laufend.delete(key);
+      }
+    },
+  };
+  return umg;
+}
+
+/** Eingereichte Menge (Angabe des AN oder Summe seines Ausmaßes) */
+export function eingereichteMenge(r: Rechnung, key: string, lv?: Leistungsverzeichnis): string | undefined {
   const m = r.mengen[key];
   if (!m) return undefined;
-  const eingereicht = m.eingereicht ?? (m.ausmass?.length ? ausmassSumme(m.ausmass) : undefined);
+  return m.eingereicht ?? (m.ausmass?.length ? ausmassAuswerten(m.ausmass, rechnungsUmgebung(r, lv)).summe : undefined);
+}
+
+/** Menge einer Rechnungsposition (geprüft vor eingereicht vor Ausmaß) */
+export function rechnungsMenge(r: Rechnung, key: string, lv?: Leistungsverzeichnis): string | undefined {
+  const m = r.mengen[key];
+  if (!m) return undefined;
+  const eingereicht = eingereichteMenge(r, key, lv);
   return r.status === 'geprueft' ? m.geprueft ?? eingereicht : eingereicht;
 }
 
@@ -178,12 +214,12 @@ export function abrechnungsstand(lv: Leistungsverzeichnis): Abrechnungsstand {
     const korrigiert: RechnungsErgebnis['korrigiert'] = [];
     for (const k of pos) {
       const key = positionsSchluessel(k.nr, k.pos.mfv);
-      const m = rechnungsMenge(r, key);
+      const m = rechnungsMenge(r, key, lv);
       if (m === undefined) continue;
       if (abrechenbar(lv, k.pos)) lp += toScaled(betrag(m, k.pos.einheitspreis ?? '0'), 2);
       if (k.pos.menge !== undefined && toScaled(m, 3) > toScaled(k.pos.menge, 3)) mehrmengen.push({ pos: key, auftrag: normalizeDecimal(k.pos.menge)!, menge: m });
       const rm = r.mengen[key];
-      const ein = rm?.eingereicht ?? (rm?.ausmass?.length ? ausmassSumme(rm.ausmass) : undefined);
+      const ein = eingereichteMenge(r, key, lv);
       if (rm?.geprueft !== undefined && ein !== undefined && toScaled(rm.geprueft, 3) !== toScaled(ein, 3)) korrigiert.push({ pos: key, eingereicht: ein, geprueft: rm.geprueft });
     }
     let regie = 0n;
@@ -231,7 +267,7 @@ export function abrechnungsstand(lv: Leistungsverzeichnis): Abrechnungsstand {
       return {
         key, nr: k.nr + (k.pos.mfv ?? ''), stichwort: k.pos.stichwort ?? [k.pos.stichwortKurz, k.pos.stichwortLuecke].filter(Boolean).join(' '),
         einheit: k.pos.einheit, ep: k.pos.einheitspreis, auftragsmenge: k.pos.menge, nachtrag: k.pos.nachtrag, positionsart: k.pos.positionsart,
-        mengen: rechnungen.map((r) => rechnungsMenge(r, key)),
+        mengen: rechnungen.map((r) => rechnungsMenge(r, key, lv)),
       };
     }),
   };
@@ -246,7 +282,7 @@ export function rechnungAnlegen(lv: Leistungsverzeichnis, art: Rechnung['art'] =
   const mengen: Record<string, RechnungsMenge> = {};
   if (vorige) {
     for (const [k, m] of Object.entries(vorige.mengen)) {
-      const v = rechnungsMenge(vorige, k);
+      const v = rechnungsMenge(vorige, k, lv);
       if (v !== undefined) mengen[k] = { eingereicht: v };
     }
   }

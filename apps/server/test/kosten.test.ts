@@ -54,6 +54,20 @@ describe('Kosten, Abrechnung und Preisdatenbank (API)', async () => {
     expect(kx.statusCode).toBe(200);
     expect(kx.headers['content-disposition']).toContain('Kalkulation');
 
+    // Projektkonto und Partner
+    const k0 = (await app.inject(`/api/projekte/${p.id}/konto`)).json();
+    expect(k0.auswertung.zeilen).toHaveLength(1);
+    expect(k0.auswertung.zeilen[0]).toMatchObject({ auftragnehmer: 'Alpha', ungeprueft: 0 });
+    expect(k0.partnerVorschlaege[0]).toMatchObject({ rolle: 'Auftragnehmer', firma: 'Alpha' });
+    const zahl = { zahlungen: [{ id: 'z1', datum: '2027-04-01', lvId: a.id, rechnungNr: 1, betrag: '1000', art: 'zahlung' }] };
+    expect((await app.inject({ method: 'PUT', url: `/api/projekte/${p.id}/modul/konto`, payload: zahl })).statusCode).toBe(200);
+    const k1 = (await app.inject(`/api/projekte/${p.id}/konto`)).json();
+    expect(k1.auswertung.zeilen[0].gezahlt).toBe('1000.00');
+    await app.inject({ method: 'PUT', url: `/api/projekte/${p.id}/modul/partner`, payload: { partner: k0.partnerVorschlaege } });
+    const adressen = (await app.inject('/api/partner')).json();
+    expect(adressen.map((x: { firma: string }) => x.firma)).toEqual(['Alpha']);
+    expect((await app.inject(`/api/projekte/${p.id}/konto`)).json().partnerVorschlaege).toEqual([]);
+
     const plan = { stufe: 'Kostenschätzung', eintraege: [{ id: 'k1', kg: '2', bezeichnung: 'Rohbau', betrag: '10000' }] };
     expect((await app.inject({ method: 'PUT', url: `/api/projekte/${p.id}/kostenplan`, payload: plan })).statusCode).toBe(200);
     // Projektdaten ändern lässt den Kostenplan unberührt

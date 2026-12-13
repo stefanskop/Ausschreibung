@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   abrechnungsstand,
   ausmassSumme,
+  rechnungsUmgebung,
   formatDecimal,
   leereAbrechnung,
   nachtragAnlegen,
@@ -36,6 +37,7 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
   const [ausmassPos, setAusmassPos] = useState<string | null>(null);
   const [nurBelegt, setNurBelegt] = useState(false);
   const r = sortiert.find((x) => x.id === rechnungId) ?? sortiert.at(-1);
+  const umgebung = useMemo(() => (r ? rechnungsUmgebung(r, lv) : undefined), [r, lv]);
   const idx = r ? sortiert.indexOf(r) : -1;
   const erg = r ? stand.rechnungen.find((x) => x.rechnungId === r.id) : undefined;
 
@@ -116,7 +118,7 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
                     <tbody>
                       {positionen.map((p) => {
                         const m = r.mengen[p.key];
-                        const ausmass = m?.ausmass?.length ? ausmassSumme(m.ausmass) : undefined;
+                        const ausmass = m?.ausmass?.length ? ausmassSumme(m.ausmass, umgebung) : undefined;
                         const menge = p.mengen[idx];
                         const ueber = menge !== undefined && p.auftragsmenge !== undefined && Number(menge) > Number(p.auftragsmenge);
                         return (
@@ -233,6 +235,7 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
               zeilen={r.mengen[ausmassFuer.key]?.ausmass ?? []}
               einheit={ausmassFuer.einheit}
               readOnly={!schreibrecht}
+              umgebung={umgebung}
               onChange={(z: AusmassZeile[]) => rAendern((t) => {
                 const m = (t.mengen[ausmassFuer.key] ??= {});
                 m.ausmass = z.length ? z : undefined;

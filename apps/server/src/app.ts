@@ -17,6 +17,10 @@ import {
   allePositionen,
   kostenverfolgung,
   leererKostenplan,
+  leeresProjektkonto,
+  projektkonto,
+  auftragnehmerAusLvs,
+  partnerName,
   lvKennzahlen,
   preisdatenbank,
   preisSchluessel,
@@ -43,6 +47,7 @@ import {
   uebernehmeAusLeistungsbuch,
   zusammenstellung,
   type Bautagebuch,
+  type Partner,
   type LbAuswahl,
   type Leistungsverzeichnis,
 } from '@ausschreibung/core';
@@ -54,7 +59,6 @@ import { exportRechnungPdf } from '@ausschreibung/core/export/rechnung';
 import { exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibung/core/export/vergabevermerk';
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
 import { exportKalkulationXlsx } from '@ausschreibung/core/export/kalkulation';
-import { exportTerminplanPdf } from '@ausschreibung/core/export/terminplan';
 import { exportBautagebuchPdf } from '@ausschreibung/core/export/bautagebuch';
 import { tabelleAusXlsx } from '@ausschreibung/core/angebot-xlsx';
 import { VersionConflictError, PROJEKT_MODULE, type Bearbeiter, type LvRepository, type ProjektModul, type Projekt, type ProjektRepository } from './repository.js';
@@ -290,7 +294,7 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
 
   app.get('/api/projekte', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
-    // Projektmodule (Terminplan, Bautagebuch …) nicht in der Liste mitschicken
+    // Projektmodule (Bautagebuch, Partner, Konto) nicht in der Liste mitschicken
     return projekte ? (await projekte.list()).filter((p) => sieht(req, p)).map((p) => {
       const kurz: Record<string, unknown> = { ...p };
       for (const m of PROJEKT_MODULE) delete kurz[m];
@@ -336,7 +340,7 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
     return projektLaden(req, reply, req.params.id);
   });
 
-  /** Speichert ein Projektmodul (Terminplan, Bautagebuch, Projektpartner, Projektkonto) */
+  /** Speichert ein Projektmodul (Bautagebuch, Projektpartner, Projektkonto) */
   app.put<{ Params: { id: string; name: string }; Body: unknown }>('/api/projekte/:id/modul/:name', async (req, reply) => {
     if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
     if (!erlaubt(req, reply, 'bearbeiter')) return;
@@ -362,6 +366,32 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
     return projekte.save({ ...p, [name]: req.body });
   });
 
+  /** Projektkonto: Aufträge, geprüfte Rechnungen, Zahlungen und offene Beträge */
+  app.get<{ Params: { id: string } }>('/api/projekte/:id/konto', async (req, reply) => {
+    if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'leser')) return;
+    const p = await projektLaden(req, reply, req.params.id);
+    if (!p) return;
+    const konto = p.konto?.zahlungen ? p.konto : leeresProjektkonto();
+    const lvs = await lvsLaden(p.id);
+    return { konto, auswertung: projektkonto(lvs, konto), partnerVorschlaege: auftragnehmerAusLvs(p.partner?.partner ? p.partner : { partner: [] }, lvs) };
+  });
+
+  /** Alle Projektpartner der sichtbaren Projekte (Adressbuch zum Übernehmen), ohne Doppelte */
+  app.get('/api/partner', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    if (!projekte) return [];
+    const gesehen = new Map<string, Partner & { projekt: string }>();
+    for (const kurz of (await projekte.list()).filter((x) => sieht(req, x))) {
+      const p = await projekte.get(kurz.id);
+      for (const pa of p?.partner?.partner ?? []) {
+        const key = `${(pa.firma ?? '').trim().toLowerCase()}|${(pa.ansprechpartner ?? '').trim().toLowerCase()}|${(pa.email ?? '').trim().toLowerCase()}`;
+        if (key !== '||') gesehen.set(key, { ...pa, projekt: p!.name });
+      }
+    }
+    return [...gesehen.values()].sort((a, b) => partnerName(a).localeCompare(partnerName(b)));
+  });
+
   app.get<{ Params: { id: string }; Querystring: { von?: string; bis?: string } }>('/api/projekte/:id/bautagebuch.pdf', async (req, reply) => {
     if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
     if (!erlaubt(req, reply, 'leser')) return;
@@ -374,19 +404,6 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
     return reply.header('Content-Type', 'application/pdf')
       .header('Content-Disposition', `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_')}.pdf"; filename*=UTF-8''${encodeURIComponent(name)}.pdf`)
       .send(await exportBautagebuchPdf(tb, titel, { von: req.query.von, bis: req.query.bis }));
-  });
-
-  app.get<{ Params: { id: string } }>('/api/projekte/:id/terminplan.pdf', async (req, reply) => {
-    if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
-    if (!erlaubt(req, reply, 'leser')) return;
-    const p = await projektLaden(req, reply, req.params.id);
-    if (!p) return;
-    if (!p.terminplan?.vorgaenge) return reply.code(404).send({ fehler: 'Für dieses Projekt gibt es keinen Terminplan.' });
-    const titel = [p.nummer, p.name].filter(Boolean).join(' ');
-    const name = safeFilename(`Terminplan ${titel}`);
-    return reply.header('Content-Type', 'application/pdf')
-      .header('Content-Disposition', `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_')}.pdf"; filename*=UTF-8''${encodeURIComponent(name)}.pdf`)
-      .send(await exportTerminplanPdf(p.terminplan, titel));
   });
 
   app.delete<{ Params: { id: string } }>('/api/projekte/:id', async (req, reply) => {

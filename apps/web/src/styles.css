@@ -188,32 +188,10 @@ input.w12 { width: 160px; display: block; margin-top: 3px; }
 .kalk-detail { margin-top: 16px; padding: 12px; border: 1px solid #e5e7eb; border-radius: 6px; background: #fff; }
 input.w4 { width: 52px; }
 
-/* Terminplan */
+/* Projektseiten */
 .projekt-tabs { display: flex; gap: 4px; padding: 8px 16px 0; border-bottom: 1px solid #e5e7eb; background: #fff; }
 .projekt-tabs button { border: 0; background: none; padding: 6px 12px; border-radius: 6px 6px 0 0; cursor: pointer; font: inherit; color: #374151; }
 .projekt-tabs button.active { background: #eef2ff; color: #1d4ed8; font-weight: 600; }
-.tp-wrap { overflow-x: auto; margin: 10px 0; border: 1px solid #e5e7eb; background: #fff; }
-.tp-tabelle { border-collapse: collapse; }
-.tp-tabelle td, .tp-tabelle th { white-space: nowrap; }
-.tp-tabelle td.tp-balkenzelle { padding: 0; }
-.tp-name { width: 220px; }
-.tp-gruppe td { background: #f9fafb; font-weight: 600; }
-.tp-gruppe .tp-name { font-weight: 600; }
-.tp-kritisch .tp-name { color: #b91c1c; }
-.tp-zeitachse { position: relative; height: 18px; }
-.tp-zeitachse span { position: absolute; top: 0; font-size: 11px; font-weight: 400; color: #6b7280; border-left: 1px solid #d1d5db; padding-left: 3px; overflow: hidden; box-sizing: border-box; }
-.tp-balkenfeld { position: relative; height: 28px; }
-.tp-raster { position: absolute; top: 0; bottom: 0; border-left: 1px solid #f1f5f9; }
-.tp-heute { position: absolute; top: 0; bottom: 0; border-left: 2px solid #f59e0b; }
-.tp-balken { position: absolute; top: 7px; height: 14px; background: #bfdbfe; border: 1px solid #2563eb; border-radius: 3px; box-sizing: border-box; overflow: hidden; }
-.tp-balken.kritisch { background: #fecaca; border-color: #dc2626; }
-.tp-fortschritt { height: 100%; background: #2563eb; opacity: .7; }
-.tp-balken.kritisch .tp-fortschritt { background: #dc2626; }
-.tp-gruppenbalken { position: absolute; top: 10px; height: 7px; background: #111827; border-radius: 1px; }
-.tp-meilenstein { position: absolute; top: 8px; width: 12px; height: 12px; background: #111827; transform: rotate(45deg); }
-.btn.tiny { padding: 0 5px; font-size: 12px; line-height: 18px; }
-.error-text { color: #b91c1c; }
-
 /* Bautagebuch */
 .bt-layout { display: grid; grid-template-columns: 280px 1fr; gap: 16px; margin-top: 12px; align-items: start; }
 .bt-liste { background: #fff; border: 1px solid #e5e7eb; border-radius: 6px; padding: 8px; }
@@ -230,3 +208,26 @@ input.w4 { width: 52px; }
 .bt-eintrag .formgrid { margin-top: 12px; }
 .formgrid label.inline { flex-direction: row; align-items: center; gap: 6px; }
 .bt-liste li > span:first-child { white-space: nowrap; }
+
+/* Projektpartner, Projektkonto */
+.partner-tabelle input { width: 100%; box-sizing: border-box; min-width: 90px; }
+.partner-tabelle input.w4 { width: 60px; min-width: 0; }
+.partner-tabelle input.w8 { width: calc(100% - 66px); min-width: 0; }
+.ab-suche { position: relative; }
+.ab-suche input { width: 340px; }
+.ab-suche ul { position: absolute; right: 0; top: 100%; z-index: 20; list-style: none; margin: 2px 0 0; padding: 4px; background: #fff; border: 1px solid #d1d5db; border-radius: 6px; width: 420px; box-shadow: 0 4px 12px rgba(0,0,0,.1); }
+.ab-suche li { padding: 6px; cursor: pointer; border-radius: 4px; }
+.ab-suche li:hover { background: #eef2ff; }
+.konto-auftrag td { font-weight: 600; background: #f9fafb; }
+.konto-rechnung td:first-child { padding-left: 24px; }
+.konto td.warn { color: #b45309; }
+.konto-buchen { margin: 8px 0; flex-wrap: wrap; }
+input.w8 { width: 110px; }
+
+/* Ausmaß mit Variablen */
+.ausmass tr.hilfsansatz td { background: #f9fafb; color: #6b7280; }
+.ausmass-tabelle { table-layout: fixed; width: 100%; }
+.ausmass-tabelle input { width: 100%; box-sizing: border-box; min-width: 0; }
+.ausmass-tabelle input[type=checkbox] { width: auto; }
+.ausmass-tabelle td { padding-left: 3px; padding-right: 3px; }
+input.var-name { width: 100%; }
