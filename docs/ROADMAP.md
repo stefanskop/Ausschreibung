@@ -82,7 +82,8 @@ Einheit, Eventualposition).
   Material, Gerät, Fremdleistung; Übernahme der Einheitspreise mit Preisanteilen Lohn/Sonstiges; K-Blätter als Excel
 - ✅ **Terminplan** je Projekt: Balkenplan mit Gruppen, Meilensteinen, Abhängigkeiten (EA/AA/EE mit Abstand), Arbeitstage
   mit österreichischen Feiertagen, kritischer Weg und Puffer, Fortschritt, Gewerke aus den LVs, PDF-Ausdruck
-- Bautagebuch
+- ✅ **Bautagebuch** je Projekt: Wetter, Arbeitszeit, Personal je Firma (vom Vortag übernommen), Geräte, Leistungen,
+  Vorkommnisse/Behinderungen, Besuche, Lieferungen; Tagesabschluss (danach nur Administratoren), Auswertung, PDF
 - Adressbuch (Projektpartner) und Projektkonto mit Zahlungen
 - Aufmaß mit Variablen und Mengenverweisen
 - Später: ÖNORM B 2062/B 2063 (Altformate), Datenaustausch ÖNORM B 2114, BIM/IFC, Desktop-App (benötigt signierte Windows-Builds)

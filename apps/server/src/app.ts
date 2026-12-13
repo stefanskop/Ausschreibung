@@ -42,6 +42,7 @@ import {
   statistik,
   uebernehmeAusLeistungsbuch,
   zusammenstellung,
+  type Bautagebuch,
   type LbAuswahl,
   type Leistungsverzeichnis,
 } from '@ausschreibung/core';
@@ -54,6 +55,7 @@ import { exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibun
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
 import { exportKalkulationXlsx } from '@ausschreibung/core/export/kalkulation';
 import { exportTerminplanPdf } from '@ausschreibung/core/export/terminplan';
+import { exportBautagebuchPdf } from '@ausschreibung/core/export/bautagebuch';
 import { tabelleAusXlsx } from '@ausschreibung/core/angebot-xlsx';
 import { VersionConflictError, PROJEKT_MODULE, type Bearbeiter, type LvRepository, type ProjektModul, type Projekt, type ProjektRepository } from './repository.js';
 import { BenutzerService, darf, EingabeFehler, SESSION_COOKIE, SESSION_MAX_AGE, type Benutzer, type Rolle } from './auth.js';
@@ -343,7 +345,35 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
     if (req.body == null || typeof req.body !== 'object') return reply.code(400).send({ fehler: 'Ungültige Daten' });
     const p = await projektLaden(req, reply, req.params.id, true);
     if (!p) return;
+    if (name === 'bautagebuch') {
+      // Abgeschlossene Tage dürfen nur Administratoren ändern oder löschen
+      const neu = req.body as Bautagebuch;
+      if (!Array.isArray(neu.eintraege)) return reply.code(400).send({ fehler: 'Ungültiges Bautagebuch' });
+      if (!darf(req.benutzer, 'admin')) {
+        const alt = p.bautagebuch?.eintraege ?? [];
+        for (const e of alt.filter((x) => x.abgeschlossenAm)) {
+          const n = neu.eintraege.find((x) => x.id === e.id);
+          if (!n || JSON.stringify(n) !== JSON.stringify(e)) {
+            return reply.code(409).send({ fehler: `Der Eintrag vom ${e.datum.split('-').reverse().join('.')} ist abgeschlossen und kann nur von einem Administrator geändert werden.` });
+          }
+        }
+      }
+    }
     return projekte.save({ ...p, [name]: req.body });
+  });
+
+  app.get<{ Params: { id: string }; Querystring: { von?: string; bis?: string } }>('/api/projekte/:id/bautagebuch.pdf', async (req, reply) => {
+    if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'leser')) return;
+    const p = await projektLaden(req, reply, req.params.id);
+    if (!p) return;
+    const tb = p.bautagebuch;
+    if (!tb?.eintraege?.length) return reply.code(404).send({ fehler: 'Das Bautagebuch ist leer.' });
+    const titel = [p.nummer, p.name].filter(Boolean).join(' ');
+    const name = safeFilename(`Bautagebuch ${titel}`);
+    return reply.header('Content-Type', 'application/pdf')
+      .header('Content-Disposition', `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_')}.pdf"; filename*=UTF-8''${encodeURIComponent(name)}.pdf`)
+      .send(await exportBautagebuchPdf(tb, titel, { von: req.query.von, bis: req.query.bis }));
   });
 
   app.get<{ Params: { id: string } }>('/api/projekte/:id/terminplan.pdf', async (req, reply) => {

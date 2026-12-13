@@ -213,3 +213,20 @@ input.w4 { width: 52px; }
 .tp-meilenstein { position: absolute; top: 8px; width: 12px; height: 12px; background: #111827; transform: rotate(45deg); }
 .btn.tiny { padding: 0 5px; font-size: 12px; line-height: 18px; }
 .error-text { color: #b91c1c; }
+
+/* Bautagebuch */
+.bt-layout { display: grid; grid-template-columns: 280px 1fr; gap: 16px; margin-top: 12px; align-items: start; }
+.bt-liste { background: #fff; border: 1px solid #e5e7eb; border-radius: 6px; padding: 8px; }
+.bt-liste ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: 60vh; overflow-y: auto; }
+.bt-liste li { display: flex; gap: 6px; align-items: center; padding: 6px; border-radius: 4px; cursor: pointer; }
+.bt-liste li:hover { background: #f3f4f6; }
+.bt-liste li.aktiv { background: #eef2ff; }
+.bt-liste li > span:first-child { flex: 1; }
+.bt-auswertung { border-top: 1px solid #e5e7eb; margin-top: 8px; padding-top: 8px; }
+.bt-auswertung ul { max-height: none; margin: 4px 0 0; }
+.bt-auswertung li { padding: 0; cursor: default; }
+.bt-eintrag { background: #fff; border: 1px solid #e5e7eb; border-radius: 6px; padding: 12px 16px; }
+.bt-eintrag h4 { margin: 14px 0 6px; }
+.bt-eintrag .formgrid { margin-top: 12px; }
+.formgrid label.inline { flex-direction: row; align-items: center; gap: 6px; }
+.bt-liste li > span:first-child { white-space: nowrap; }

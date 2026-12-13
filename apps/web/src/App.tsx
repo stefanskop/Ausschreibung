@@ -5,13 +5,14 @@ import { Anmeldung } from './Anmeldung';
 import { Benutzerverwaltung } from './Benutzerverwaltung';
 import { Kosten } from './Kosten';
 import { TerminplanSeite } from './Terminplan';
+import { BautagebuchSeite } from './Bautagebuch';
 
 export const BenutzerContext = createContext<Benutzer | null>(null);
 export const useBenutzer = () => useContext(BenutzerContext);
 export const darfBearbeiten = (b: Benutzer | null) => !b || b.rolle !== 'leser';
 
-export type ProjektModulSeite = 'kosten' | 'terminplan';
-export const PROJEKT_MODUL_TITEL: Record<ProjektModulSeite, string> = { kosten: 'Kosten & Budget', terminplan: 'Terminplan' };
+export type ProjektModulSeite = 'kosten' | 'terminplan' | 'bautagebuch';
+export const PROJEKT_MODUL_TITEL: Record<ProjektModulSeite, string> = { kosten: 'Kosten & Budget', terminplan: 'Terminplan', bautagebuch: 'Bautagebuch' };
 type Seite = { typ: 'start'; tab: 'lv' | 'lb' } | { typ: 'lv'; id: string } | { typ: 'benutzer' } | { typ: 'projekt'; projektId: string; modul: ProjektModulSeite };
 
 function seiteAusUrl(): Seite {
@@ -73,6 +74,7 @@ export function App() {
                 ))}
               </nav>
               {seite.modul === 'kosten' && <Kosten projektId={seite.projektId} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} onOpen={(id) => setSeite({ typ: 'lv', id })} />}
+              {seite.modul === 'bautagebuch' && <BautagebuchSeite key={seite.projektId} projektId={seite.projektId} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} />}
               {seite.modul === 'terminplan' && <TerminplanSeite key={seite.projektId} projektId={seite.projektId} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} />}
             </>
           ) : (

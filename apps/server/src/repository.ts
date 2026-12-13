@@ -7,7 +7,7 @@
  */
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Kostenplan, Leistungsverzeichnis, Terminplan } from '@ausschreibung/core';
+import type { Bautagebuch, Kostenplan, Leistungsverzeichnis, Terminplan } from '@ausschreibung/core';
 
 export interface LvSummary {
   id: string;
@@ -55,7 +55,7 @@ export interface Projekt {
   kostenplan?: Kostenplan;
   /** Projektmodule (Terminplan, Bautagebuch, …), in der DB gemeinsam gespeichert */
   terminplan?: Terminplan;
-  bautagebuch?: unknown;
+  bautagebuch?: Bautagebuch;
   partner?: unknown;
   konto?: unknown;
 }

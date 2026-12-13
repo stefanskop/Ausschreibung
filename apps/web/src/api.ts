@@ -1,4 +1,4 @@
-import type { Kostenplan, Kostenverfolgung, Terminplan, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht } from '@ausschreibung/core';
+import type { Bautagebuch, Kostenplan, Kostenverfolgung, Terminplan, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht } from '@ausschreibung/core';
 
 export interface LvSummary {
   id: string;
@@ -24,8 +24,9 @@ export interface Projekt {
   mandantId?: string;
   /** Projektmodule – nur bei api.projekt(id), nicht in der Liste */
   terminplan?: Terminplan;
+  bautagebuch?: Bautagebuch;
 }
-export type ProjektDaten = Partial<Omit<Projekt, 'id' | 'erstelltAm' | 'mandantId' | 'terminplan'>> & { mandantId?: string | null };
+export type ProjektDaten = Partial<Omit<Projekt, 'id' | 'erstelltAm' | 'mandantId' | 'terminplan' | 'bautagebuch'>> & { mandantId?: string | null };
 export interface StoredLv {
   lv: Leistungsverzeichnis;
   version: number;
