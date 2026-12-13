@@ -15,15 +15,51 @@ export interface LvSummary {
   vorhaben?: string;
   lvBezeichnung?: string;
   quelle?: string;
+  art: Leistungsverzeichnis['art'];
   geaendertAm: string;
+  geaendertVon?: string;
   version: number;
 }
 
 export interface StoredLv {
   lv: Leistungsverzeichnis;
   geaendertAm: string;
+  /** Name des Benutzers, der zuletzt gespeichert hat */
+  geaendertVon?: string;
   /** Optimistische Sperre für gleichzeitiges Bearbeiten */
   version: number;
+}
+
+export interface ListFilter {
+  /** Nur LVs einer bestimmten Art (z.B. 'leistungsbuch') */
+  art?: Leistungsverzeichnis['art'];
+  /** Leistungsbücher ausschließen (Standard bei der LV-Übersicht) */
+  ohneLeistungsbuecher?: boolean;
+}
+
+export interface Bearbeiter {
+  id: string;
+  name: string;
+}
+
+export function summarize(s: StoredLv): LvSummary {
+  return {
+    id: s.lv.id,
+    lvCode: s.lv.kenndaten.lvCode,
+    vorhaben: s.lv.kenndaten.vorhaben,
+    lvBezeichnung: s.lv.kenndaten.lvBezeichnung,
+    quelle: s.lv.quelle?.dateiname,
+    art: s.lv.art,
+    geaendertAm: s.geaendertAm,
+    geaendertVon: s.geaendertVon,
+    version: s.version,
+  };
+}
+
+export function matches(art: Leistungsverzeichnis['art'], f: ListFilter = {}): boolean {
+  if (f.art && art !== f.art) return false;
+  if (f.ohneLeistungsbuecher && art === 'leistungsbuch') return false;
+  return true;
 }
 
 export class VersionConflictError extends Error {
@@ -33,10 +69,10 @@ export class VersionConflictError extends Error {
 }
 
 export interface LvRepository {
-  list(): Promise<LvSummary[]>;
+  list(filter?: ListFilter): Promise<LvSummary[]>;
   get(id: string): Promise<StoredLv | undefined>;
   /** Speichert; bei `expectedVersion` wird auf Konflikte geprüft. */
-  save(lv: Leistungsverzeichnis, expectedVersion?: number): Promise<StoredLv>;
+  save(lv: Leistungsverzeichnis, expectedVersion?: number, von?: Bearbeiter): Promise<StoredLv>;
   delete(id: string): Promise<boolean>;
 }
 
@@ -50,22 +86,14 @@ export class FileLvRepository implements LvRepository {
     return join(this.dir, `${id}.json`);
   }
 
-  async list(): Promise<LvSummary[]> {
+  async list(filter: ListFilter = {}): Promise<LvSummary[]> {
     await mkdir(this.dir, { recursive: true });
     const files = (await readdir(this.dir)).filter((f) => f.endsWith('.json'));
     const out: LvSummary[] = [];
     for (const f of files) {
       const s = await this.get(f.slice(0, -5)).catch(() => undefined);
-      if (!s) continue;
-      out.push({
-        id: s.lv.id,
-        lvCode: s.lv.kenndaten.lvCode,
-        vorhaben: s.lv.kenndaten.vorhaben,
-        lvBezeichnung: s.lv.kenndaten.lvBezeichnung,
-        quelle: s.lv.quelle?.dateiname,
-        geaendertAm: s.geaendertAm,
-        version: s.version,
-      });
+      if (!s || !matches(s.lv.art, filter)) continue;
+      out.push(summarize(s));
     }
     return out.sort((a, b) => b.geaendertAm.localeCompare(a.geaendertAm));
   }
@@ -79,13 +107,18 @@ export class FileLvRepository implements LvRepository {
     }
   }
 
-  async save(lv: Leistungsverzeichnis, expectedVersion?: number): Promise<StoredLv> {
+  async save(lv: Leistungsverzeichnis, expectedVersion?: number, von?: Bearbeiter): Promise<StoredLv> {
     await mkdir(this.dir, { recursive: true });
     const current = await this.get(lv.id);
     if (current && expectedVersion !== undefined && current.version !== expectedVersion) {
       throw new VersionConflictError(current.version);
     }
-    const stored: StoredLv = { lv, geaendertAm: new Date().toISOString(), version: (current?.version ?? 0) + 1 };
+    const stored: StoredLv = {
+      lv,
+      geaendertAm: new Date().toISOString(),
+      geaendertVon: von?.name,
+      version: (current?.version ?? 0) + 1,
+    };
     const target = this.path(lv.id);
     const tmp = `${target}.${process.pid}.tmp`;
     await writeFile(tmp, JSON.stringify(stored));

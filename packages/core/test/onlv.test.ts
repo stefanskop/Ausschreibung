@@ -121,7 +121,7 @@ describe('Formaterkennung', () => {
     expect(detectFormat('lb.onlb', '')).toBe('ONLB');
     expect(detectFormat('lv.x83', '<?xml?><GAEB xmlns="x">')).toBe('GAEB-XML');
     expect(detectFormat('lv.d83', '')).toBe('GAEB-90');
-    expect(() => importFile('lb.onlb', '')).toThrow(/noch nicht unterstützt/);
+    expect(() => importFile('lv.d83', '')).toThrow(/noch nicht unterstützt/);
   });
 });
 

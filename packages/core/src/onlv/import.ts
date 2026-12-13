@@ -131,7 +131,7 @@ function readEigenschaften(e: XmlElement | undefined): GruppenEigenschaften {
   return g;
 }
 
-function readLg(e: XmlElement): Leistungsgruppe {
+export function readLg(e: XmlElement): Leistungsgruppe {
   const eig = child(e, 'lg-eigenschaften');
   const liste = child(e, 'ulg-liste');
   const extraOuter = childElements(e).filter((c) => c !== eig && c !== liste);

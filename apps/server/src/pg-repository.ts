@@ -1,0 +1,111 @@
+/**
+ * LV-Speicherung in PostgreSQL/PGlite. Das LV liegt als JSONB-Dokument vor,
+ * Kopfdaten zusätzlich als Spalten für Übersicht und Suche.
+ */
+import type { Leistungsverzeichnis } from '@ausschreibung/core';
+import type { Db } from './db.js';
+import {
+  VersionConflictError,
+  type Bearbeiter,
+  type ListFilter,
+  type LvRepository,
+  type LvSummary,
+  type StoredLv,
+} from './repository.js';
+
+interface Row {
+  id: string;
+  art: Leistungsverzeichnis['art'];
+  lv_code: string | null;
+  vorhaben: string | null;
+  lv_bezeichnung: string | null;
+  quelle: string | null;
+  daten?: Leistungsverzeichnis | string;
+  version: number;
+  geaendert_am: Date | string;
+  geaendert_von_name: string | null;
+}
+
+const iso = (d: Date | string) => (d instanceof Date ? d.toISOString() : new Date(d).toISOString());
+
+export class PgLvRepository implements LvRepository {
+  constructor(private db: Db) {}
+
+  async list(filter: ListFilter = {}): Promise<LvSummary[]> {
+    const where: string[] = [];
+    const params: unknown[] = [];
+    if (filter.art) { params.push(filter.art); where.push(`l.art = $${params.length}`); }
+    if (filter.ohneLeistungsbuecher) where.push(`l.art <> 'leistungsbuch'`);
+    const rows = await this.db.query<Row>(
+      `SELECT l.id, l.art, l.lv_code, l.vorhaben, l.lv_bezeichnung, l.quelle, l.version, l.geaendert_am,
+              b.name AS geaendert_von_name
+         FROM lvs l LEFT JOIN benutzer b ON b.id = l.geaendert_von
+        ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+        ORDER BY l.geaendert_am DESC`,
+      params,
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      art: r.art,
+      lvCode: r.lv_code ?? undefined,
+      vorhaben: r.vorhaben ?? undefined,
+      lvBezeichnung: r.lv_bezeichnung ?? undefined,
+      quelle: r.quelle ?? undefined,
+      geaendertAm: iso(r.geaendert_am),
+      geaendertVon: r.geaendert_von_name ?? undefined,
+      version: r.version,
+    }));
+  }
+
+  async get(id: string): Promise<StoredLv | undefined> {
+    const [r] = await this.db.query<Row>(
+      `SELECT l.daten, l.version, l.geaendert_am, b.name AS geaendert_von_name
+         FROM lvs l LEFT JOIN benutzer b ON b.id = l.geaendert_von WHERE l.id = $1`,
+      [id],
+    );
+    if (!r) return undefined;
+    return {
+      lv: typeof r.daten === 'string' ? JSON.parse(r.daten) : (r.daten as Leistungsverzeichnis),
+      version: r.version,
+      geaendertAm: iso(r.geaendert_am),
+      geaendertVon: r.geaendert_von_name ?? undefined,
+    };
+  }
+
+  async save(lv: Leistungsverzeichnis, expectedVersion?: number, von?: Bearbeiter): Promise<StoredLv> {
+    return this.db.tx(async (t) => {
+      const [cur] = await t.query<{ version: number }>(`SELECT version FROM lvs WHERE id = $1 FOR UPDATE`, [lv.id]);
+      if (cur && expectedVersion !== undefined && cur.version !== expectedVersion) {
+        throw new VersionConflictError(cur.version);
+      }
+      const version = (cur?.version ?? 0) + 1;
+      const params = [lv.id, lv.art, lv.kenndaten.lvCode ?? null, lv.kenndaten.vorhaben ?? null,
+        lv.kenndaten.lvBezeichnung ?? null, lv.quelle?.dateiname ?? null, JSON.stringify(lv), version, von?.id ?? null];
+      const [row] = await t.query<{ geaendert_am: Date | string }>(
+        `INSERT INTO lvs (id, art, lv_code, vorhaben, lv_bezeichnung, quelle, daten, version, geaendert_von)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)
+         ON CONFLICT (id) DO UPDATE SET art = $2, lv_code = $3, vorhaben = $4, lv_bezeichnung = $5, quelle = $6,
+           daten = $7::jsonb, version = $8, geaendert_von = $9, geaendert_am = now()
+         RETURNING geaendert_am`,
+        params,
+      );
+      await t.query(`INSERT INTO lv_protokoll (lv_id, version, aktion, benutzer_id) VALUES ($1, $2, $3, $4)`,
+        [lv.id, version, cur ? 'gespeichert' : 'angelegt', von?.id ?? null]);
+      return { lv, version, geaendertAm: iso(row!.geaendert_am), geaendertVon: von?.name };
+    });
+  }
+
+  async delete(id: string): Promise<boolean> {
+    const rows = await this.db.query(`DELETE FROM lvs WHERE id = $1 RETURNING id`, [id]);
+    if (rows.length) await this.db.query(`INSERT INTO lv_protokoll (lv_id, version, aktion) VALUES ($1, 0, 'gelöscht')`, [id]);
+    return rows.length > 0;
+  }
+
+  async protokoll(id: string) {
+    return this.db.query<{ version: number; aktion: string; zeitpunkt: string; name: string | null }>(
+      `SELECT p.version, p.aktion, p.zeitpunkt, b.name FROM lv_protokoll p LEFT JOIN benutzer b ON b.id = p.benutzer_id
+        WHERE p.lv_id = $1 ORDER BY p.id DESC LIMIT 200`,
+      [id],
+    );
+  }
+}

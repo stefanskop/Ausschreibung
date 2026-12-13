@@ -6,7 +6,18 @@ Programm für die Ausschreibung, Vergabe und Abrechnung von Bauleistungen in Ös
 Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später zusätzlich als
 **Desktop-Programm** (Einzelplatz, offline). Funktionsumfang und Ausbauplan: [docs/ROADMAP.md](docs/ROADMAP.md).
 
-## Stand (Phase 1 – Fundament)
+## Stand
+
+**Phase 2 (Mehrbenutzer, Leistungsbücher)**
+
+- Mehrbenutzerbetrieb mit Anmeldung und Rollen (Leser, Bearbeiter, Administrator), Ersteinrichtung im Browser
+- PostgreSQL oder eingebettete Datenbank (PGlite, ohne separaten Datenbankserver)
+- Live-Zusammenarbeit: Anzeige, wer ein LV gerade geöffnet hat; Änderungen anderer werden automatisch nachgeladen,
+  Konflikte beim gleichzeitigen Speichern werden erkannt; Änderungsprotokoll je LV
+- **ONLB-Import** (Standardleistungsbücher, auch als ZIP) und Übernahme von Positionen ins LV
+  inkl. LG/ULG-Überschriften und Vorbemerkungen
+
+**Phase 1 (Fundament)**
 
 - Datenmodell für Leistungsverzeichnisse (LG → ULG → Grundtext → Folge-/ungeteilte Position, Langtexte mit Lücken)
 - **ONLV-Import und -Export** (ÖNORM A 2063, Schema 2015-07-15), verlustfreier Round-Trip
@@ -33,14 +44,28 @@ pnpm dev:web          # Oberfläche auf http://localhost:5173 (leitet /api an de
 pnpm test             # alle Tests
 ```
 
-Umgebungsvariablen des Servers: `PORT` (3000), `HOST` (127.0.0.1), `DATA_DIR` (./data), `WEB_DIR` (../web/dist).
+Beim ersten Aufruf legen Sie im Browser das Administratorkonto an; weitere Benutzer unter „Benutzer“.
+
+### Betriebsarten des Servers
+
+| Betriebsart | Einstellung |
+| --- | --- |
+| Mehrbenutzer, eingebettete Datenbank (Standard) | – (Daten in `DATA_DIR/db`) |
+| Mehrbenutzer mit PostgreSQL | `DATABASE_URL=postgres://benutzer:passwort@host:5432/ausschreibung` |
+| Einzelplatz ohne Anmeldung (Dateiablage) | `EINZELPLATZ=1` |
+
+Weitere Umgebungsvariablen: `PORT` (3000), `HOST` (127.0.0.1; für Zugriff im Netzwerk `0.0.0.0`),
+`DATA_DIR` (./data), `WEB_DIR` (../web/dist), `SECURE_COOKIES=1` (hinter HTTPS-Proxy),
+`ADMIN_EMAIL`/`ADMIN_PASSWORT`/`ADMIN_NAME` (Administrator automatisch anlegen).
+
+Für den Betrieb im Netzwerk gehört ein HTTPS-Reverse-Proxy (z.B. Caddy oder nginx) vor den Server.
 
 ## Aufbau
 
 | Pfad | Inhalt |
 | --- | --- |
 | `packages/core` | Fachlogik ohne UI: Datenmodell, Formate (ONLV …), Berechnung, XLSX/PDF-Export. Läuft im Browser, am Server und in der Desktop-App. |
-| `apps/server` | REST-API (Fastify). Speicherung vorerst als Dateien, PostgreSQL folgt für den Mehrbenutzerbetrieb. |
+| `apps/server` | REST-API (Fastify), Anmeldung und Rollen, PostgreSQL/PGlite oder Dateiablage, Live-Ereignisse (SSE). |
 | `apps/web` | Oberfläche (React + Vite). |
 | `docs/` | Roadmap und Architektur |
 
