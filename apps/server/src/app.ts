@@ -17,6 +17,10 @@ import {
   allePositionen,
   kostenverfolgung,
   leererKostenplan,
+  leeresProjektkonto,
+  projektkonto,
+  auftragnehmerAusLvs,
+  partnerName,
   lvKennzahlen,
   preisdatenbank,
   preisSchluessel,
@@ -43,6 +47,7 @@ import {
   uebernehmeAusLeistungsbuch,
   zusammenstellung,
   type Bautagebuch,
+  type Partner,
   type LbAuswahl,
   type Leistungsverzeichnis,
 } from '@ausschreibung/core';
@@ -360,6 +365,32 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
       }
     }
     return projekte.save({ ...p, [name]: req.body });
+  });
+
+  /** Projektkonto: Aufträge, geprüfte Rechnungen, Zahlungen und offene Beträge */
+  app.get<{ Params: { id: string } }>('/api/projekte/:id/konto', async (req, reply) => {
+    if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'leser')) return;
+    const p = await projektLaden(req, reply, req.params.id);
+    if (!p) return;
+    const konto = p.konto?.zahlungen ? p.konto : leeresProjektkonto();
+    const lvs = await lvsLaden(p.id);
+    return { konto, auswertung: projektkonto(lvs, konto), partnerVorschlaege: auftragnehmerAusLvs(p.partner?.partner ? p.partner : { partner: [] }, lvs) };
+  });
+
+  /** Alle Projektpartner der sichtbaren Projekte (Adressbuch zum Übernehmen), ohne Doppelte */
+  app.get('/api/partner', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    if (!projekte) return [];
+    const gesehen = new Map<string, Partner & { projekt: string }>();
+    for (const kurz of (await projekte.list()).filter((x) => sieht(req, x))) {
+      const p = await projekte.get(kurz.id);
+      for (const pa of p?.partner?.partner ?? []) {
+        const key = `${(pa.firma ?? '').trim().toLowerCase()}|${(pa.ansprechpartner ?? '').trim().toLowerCase()}|${(pa.email ?? '').trim().toLowerCase()}`;
+        if (key !== '||') gesehen.set(key, { ...pa, projekt: p!.name });
+      }
+    }
+    return [...gesehen.values()].sort((a, b) => partnerName(a).localeCompare(partnerName(b)));
   });
 
   app.get<{ Params: { id: string }; Querystring: { von?: string; bis?: string } }>('/api/projekte/:id/bautagebuch.pdf', async (req, reply) => {

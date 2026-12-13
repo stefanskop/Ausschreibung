@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   formatDecimal,
   leereVergabe,
@@ -34,6 +34,8 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
   const [nurAuffaellig, setNurAuffaellig] = useState(false);
   const [mitGb, setMitGb] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [adressbuch, setAdressbuch] = useState<{ firma?: string; ort?: string; email?: string; telefon?: string }[]>([]);
+  useEffect(() => { api.adressbuch().then((l) => setAdressbuch(l.filter((a) => a.firma))).catch(() => setAdressbuch([])); }, []);
   const ps = useMemo(() => preisspiegel(lv), [lv]);
   const angebotVon = (bid: string) => v.angebote.find((a) => a.bieterId === bid);
   const psBieter = (bid: string) => ps.bieter.find((b) => b.bieterId === bid);
@@ -139,7 +141,10 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
             })}
             {schreibrecht && (
               <tr className="neu">
-                <td><input placeholder="Name des Bieters" value={neu.name ?? ''} onChange={(e) => setNeu({ ...neu, name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && bieterAnlegen()} /></td>
+                <td><input placeholder="Name des Bieters" list="vergabe-adressbuch" value={neu.name ?? ''} onChange={(e) => {
+                  const a = adressbuch.find((x) => x.firma === e.target.value);
+                  setNeu(a ? { ...neu, name: a.firma, ort: a.ort, email: a.email, telefon: a.telefon } : { ...neu, name: e.target.value });
+                }} onKeyDown={(e) => e.key === 'Enter' && bieterAnlegen()} /></td>
                 <td><input placeholder="Ort" value={neu.ort ?? ''} onChange={(e) => setNeu({ ...neu, ort: e.target.value })} /></td>
                 <td><input placeholder="E-Mail" value={neu.email ?? ''} onChange={(e) => setNeu({ ...neu, email: e.target.value })} /></td>
                 <td colSpan={6}><button className="btn small primary" onClick={bieterAnlegen}>+ Bieter</button></td>
@@ -147,6 +152,7 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
             )}
           </tbody>
         </table>
+        <datalist id="vergabe-adressbuch">{adressbuch.map((a, i) => <option key={i} value={a.firma}>{a.ort}</option>)}</datalist>
       </section>
 
       {bericht && (
