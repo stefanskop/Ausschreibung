@@ -1,0 +1,69 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  allePositionen,
+  decodeXml,
+  exportOnlv,
+  importFile,
+  importOnlv,
+  mergeLeistungsbuecher,
+  uebernehmeAusLeistungsbuch,
+} from '../src/index.js';
+
+const onlb = readFileSync(join(__dirname, 'fixtures/beispiel.onlb'), 'utf8');
+const onlv = readFileSync(join(__dirname, 'fixtures/beispiel.onlv'), 'utf8');
+
+describe('ONLB-Import', () => {
+  const lb = importFile('test.onlb', onlb);
+
+  it('liest Kopf und Gliederung', () => {
+    expect(lb.art).toBe('leistungsbuch');
+    expect(lb.kenndaten.lvCode).toBe('LB-TB');
+    expect(lb.kenndaten.lvBezeichnung).toBe('Leistungsbeschreibung Test');
+    expect(lb.kenndaten.vorhaben).toBe('LB-TB · Version 7 · 2025-12-31');
+    expect([...allePositionen(lb)].map((k) => k.nr)).toEqual(['070101A', '070101B']);
+    expect([...allePositionen(lb)][0]!.pos.menge).toBeUndefined();
+  });
+
+  it('führt Teildateien zusammen', () => {
+    const a = importFile('a.onlb', onlb);
+    const b = importFile('b.onlb', onlb);
+    b.leistungsgruppen[0]!.nr = '08';
+    expect(mergeLeistungsbuecher([a, b]).leistungsgruppen.map((l) => l.nr)).toEqual(['07', '08']);
+  });
+});
+
+describe('Übernahme aus dem Leistungsbuch', () => {
+  it('legt LG/ULG an, übernimmt Positionen und vermerkt das LB', () => {
+    const lb = importFile('test.onlb', onlb);
+    const lv = importOnlv(onlv);
+    const gt = lb.leistungsgruppen[0]!.ulgs[0]!.grundtexte[0]!;
+    const r = uebernehmeAusLeistungsbuch(lv, lb, [{ grundtextId: gt.id, positionIds: [gt.positionen[0]!.id] }]);
+    expect(r).toEqual({ neuePositionen: ['070101A'], bereitsVorhanden: [] });
+
+    const nrs = [...allePositionen(lv)].map((k) => k.nr);
+    expect(nrs).toContain('070101A');
+    expect(lv.leistungsgruppen.map((l) => l.nr)).toEqual(['01', '03', '07']);
+    const neu = [...allePositionen(lv)].find((k) => k.nr === '070101A')!;
+    expect(neu.pos).toMatchObject({ einheit: 'm³', menge: '0.00', positionsart: 'normalposition', leistungsteil: '1' });
+    expect(neu.lg.vorbemerkung).toBeDefined();
+
+    // zweites Mal: nur B neu, A bereits vorhanden
+    const r2 = uebernehmeAusLeistungsbuch(lv, lb, [{ grundtextId: gt.id }]);
+    expect(r2).toEqual({ neuePositionen: ['070101B'], bereitsVorhanden: ['070101A'] });
+
+    // LB-Kopf im LV vermerkt (zusätzlich zum vorhandenen LB-HB), ONLV bleibt gültig importierbar
+    expect(lv.leistungsbuecher.some((e) => JSON.stringify(e).includes('"TB"'))).toBe(true);
+    const back = importOnlv(exportOnlv(lv));
+    expect([...allePositionen(back)].map((k) => k.nr)).toEqual(expect.arrayContaining(['070101A', '070101B']));
+    expect(back.leistungsbuecher.length).toBe(2);
+  });
+});
+
+describe('Zeichensatz', () => {
+  it('dekodiert ISO-8859-1-Dateien', () => {
+    const bytes = new Uint8Array([...Buffer.from('<?xml version="1.0" encoding="ISO-8859-1"?><x>'), 0xe4, 0xdf, ...Buffer.from('</x>')]);
+    expect(decodeXml(bytes)).toContain('<x>äß</x>');
+  });
+});

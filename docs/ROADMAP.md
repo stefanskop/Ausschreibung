@@ -11,7 +11,9 @@ AVA-Programmen am österreichischen Markt; Oberfläche, Begriffe und Umsetzung s
 | Sprache | TypeScript durchgängig | Eine Codebasis für Browser, Server und Desktop; Formate und Berechnung nur einmal implementiert |
 | Fachkern | `packages/core`, ohne UI- und Datenbankabhängigkeit | Formate (ONLV, ONLB, GAEB, …) und Rechenlogik sind isoliert testbar |
 | Server | Node.js + Fastify, REST-API | Schnell, schlank, gut testbar |
-| Datenbank | Phase 1 Dateiablage, ab Phase 2 **PostgreSQL** | Mehrbenutzerbetrieb, Transaktionen, Volltextsuche über Langtexte |
+| Datenbank | **PostgreSQL** für den Server, **PGlite** (eingebettetes PostgreSQL) für Einzelplatz/Desktop, Dateiablage ohne Anmeldung | Gleiches SQL überall, Transaktionen, später Volltextsuche über Langtexte |
+| Anmeldung | Eigene Benutzerverwaltung (scrypt, Sitzungs-Cookie), Rollen Leser/Bearbeiter/Administrator | Keine externe Abhängigkeit; Anbindung an Firmen-Login (z.B. Microsoft 365) später möglich |
+| Zusammenarbeit | Optimistische Sperre je LV + Live-Ereignisse (Server-Sent Events) | Konflikte werden sicher erkannt, Änderungen anderer erscheinen sofort |
 | Oberfläche | React + Vite | Große Tabellen/Bäume, breite Bibliotheksauswahl |
 | Desktop | **Tauri** (ab Phase 5) mit eingebettetem Server und SQLite | Kleines Installationspaket für Windows/macOS, offline nutzbar |
 | Export | exceljs (XLSX), pdfmake (PDF) | Reine JS-Bibliotheken, keine Office-Installation nötig |
@@ -32,9 +34,10 @@ Einheit, Eventualposition).
 - REST-API, Dateiablage, Konflikterkennung beim Speichern
 
 ### Phase 2 – Mehrbenutzer und vollständige LV-Erstellung
-- PostgreSQL, Benutzer, Rollen und Rechte, Projekte/Mandanten, Anmeldung
-- Gleichzeitiges Arbeiten: Sperren auf Positionsebene, Live-Aktualisierung, Änderungsprotokoll
-- **ONLB-Import** (Standardleistungsbücher LB-HB, LB-HT, LB-VI, LB-Elektro, …) und Übernahme von Positionen ins LV
+- ✅ PostgreSQL/PGlite, Benutzer, Rollen, Anmeldung, Ersteinrichtung
+- ✅ Gleichzeitiges Arbeiten: Anwesenheit, Live-Aktualisierung, Konflikterkennung, Änderungsprotokoll
+- ✅ **ONLB-Import** (auch ZIP) und Übernahme von Positionen ins LV – Abgleich mit dem echten LB-HB 023 ausstehend
+- Projekte/Mandanten, Sperren auf Positionsebene bzw. Zusammenführen paralleler Änderungen
 - **ONLB-Export** (eigene Leistungsbücher/Textbausteine)
 - Formatierter Langtext-Editor mit Ausschreiber-/Bieterlücken, Wahlpositionen, Aufzahlungen
 - Kopieren/Verschieben/Umnummerieren, Rückgängig, Beteiligte (AG, AN, Planer) als Formular

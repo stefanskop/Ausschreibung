@@ -3,6 +3,7 @@
  */
 import type { Leistungsverzeichnis } from './model.js';
 import { importOnlv } from './onlv/import.js';
+import { importOnlb } from './onlb/import.js';
 
 export type DateiFormat = 'ONLV' | 'ONLB' | 'GAEB-XML' | 'GAEB-90' | 'XLSX' | 'XLS' | 'unbekannt';
 
@@ -33,6 +34,8 @@ export function importFile(dateiname: string, content: string): Leistungsverzeic
   switch (format) {
     case 'ONLV':
       return importOnlv(content, dateiname);
+    case 'ONLB':
+      return importOnlb(content, dateiname);
     default:
       throw new FormatNichtUnterstuetzt(format);
   }

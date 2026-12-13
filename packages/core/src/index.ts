@@ -7,3 +7,6 @@ export { importOnlv, OnlvImportError } from './onlv/import.js';
 export { exportOnlv, ONLV_NAMESPACE_2015 } from './onlv/export.js';
 export { importFile, detectFormat, FormatNichtUnterstuetzt, type DateiFormat } from './import.js';
 export type { XmlElement } from './xml/tree.js';
+export { importOnlb, mergeLeistungsbuecher, OnlbImportError } from './onlb/import.js';
+export * from './lb-uebernahme.js';
+export { decodeXml, isZip } from './util/bytes.js';

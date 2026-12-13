@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Synthetische Testdatei. Struktur angelehnt an ONLV (A 2063); wird gegen eine echte ONLB abgeglichen. -->
+<on:onlb xmlns:on="http://www.oenorm.at/schema/A2063/2015-07-15">
+  <on:metadaten>
+    <on:erstelltam>2025-12-31T00:00:00</on:erstelltam>
+    <on:dateiname>test.onlb</on:dateiname>
+    <on:programmsystem>Testgenerator</on:programmsystem>
+  </on:metadaten>
+  <on:leistungsbeschreibung>
+    <on:lb>
+      <on:bezeichnung>Leistungsbeschreibung Test</on:bezeichnung>
+      <on:lbkennung>TB</on:lbkennung>
+      <on:versionsnummer>7</on:versionsnummer>
+      <on:versionsdatum>2025-12-31</on:versionsdatum>
+      <on:status>freigegeben</on:status>
+    </on:lb>
+    <on:lg-liste>
+      <on:lg nr="07">
+        <on:lg-eigenschaften>
+          <on:ueberschrift>Beton- und Stahlbetonarbeiten</on:ueberschrift>
+          <on:vorbemerkung>
+            <on:p>Vorbemerkung zur LG 07.</on:p>
+          </on:vorbemerkung>
+        </on:lg-eigenschaften>
+        <on:ulg-liste>
+          <on:ulg nr="01">
+            <on:ulg-eigenschaften>
+              <on:ueberschrift>Flachgründungen</on:ueberschrift>
+            </on:ulg-eigenschaften>
+            <on:positionen>
+              <on:grundtextnr nr="01">
+                <on:grundtext>
+                  <on:langtext>
+                    <on:p>Fundamentplatte aus Beton, Festigkeitsklasse: <on:al>C25/30</on:al></on:p>
+                  </on:langtext>
+                </on:grundtext>
+                <on:folgeposition ftnr="A" mfv="">
+                  <on:pos-eigenschaften>
+                    <on:stichwort>Fundamentplatte b.25cm</on:stichwort>
+                    <on:langtext>
+                      <on:p>Dicke bis 25 cm.</on:p>
+                    </on:langtext>
+                    <on:einheit>m³</on:einheit>
+                  </on:pos-eigenschaften>
+                </on:folgeposition>
+                <on:folgeposition ftnr="B" mfv="">
+                  <on:pos-eigenschaften>
+                    <on:stichwort>Fundamentplatte ü.25cm</on:stichwort>
+                    <on:einheit>m³</on:einheit>
+                  </on:pos-eigenschaften>
+                </on:folgeposition>
+              </on:grundtextnr>
+            </on:positionen>
+          </on:ulg>
+        </on:ulg-liste>
+      </on:lg>
+    </on:lg-liste>
+  </on:leistungsbeschreibung>
+</on:onlb>

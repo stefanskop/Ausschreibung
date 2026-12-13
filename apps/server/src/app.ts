@@ -1,99 +1,284 @@
 /**
  * REST-API des Ausschreibungsprogramms.
+ *
+ * Betriebsarten:
+ * - mit Benutzerverwaltung (`benutzer` gesetzt): Anmeldung erforderlich, Rollen werden geprüft
+ * - ohne (`benutzer` nicht gesetzt): Einzelplatz ohne Anmeldung (z.B. Desktop, Dateiablage)
  */
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
+import fastifyCookie from '@fastify/cookie';
 import { existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { unzipSync } from 'fflate';
 import {
   createLv,
+  decodeXml,
   detectFormat,
   exportOnlv,
   FormatNichtUnterstuetzt,
   importFile,
+  isZip,
+  mergeLeistungsbuecher,
   statistik,
+  uebernehmeAusLeistungsbuch,
   zusammenstellung,
+  type LbAuswahl,
   type Leistungsverzeichnis,
 } from '@ausschreibung/core';
 import { exportXlsx } from '@ausschreibung/core/export/xlsx';
 import { exportPdf } from '@ausschreibung/core/export/pdf';
-import { VersionConflictError, type LvRepository } from './repository.js';
+import { VersionConflictError, type Bearbeiter, type LvRepository } from './repository.js';
+import { BenutzerService, darf, EingabeFehler, SESSION_COOKIE, SESSION_MAX_AGE, type Benutzer, type Rolle } from './auth.js';
+import { EventHub } from './events.js';
 
 export interface AppOptions {
   repo: LvRepository;
+  /** Benutzerverwaltung; ohne = Einzelplatzbetrieb ohne Anmeldung */
+  benutzer?: BenutzerService;
   /** Verzeichnis mit der gebauten Web-Oberfläche (optional) */
   webDir?: string;
   logger?: boolean;
+  /** Cookies nur über HTTPS senden (hinter einem TLS-Proxy einschalten) */
+  secureCookies?: boolean;
 }
 
-export async function buildApp({ repo, webDir, logger = false }: AppOptions): Promise<FastifyInstance> {
-  const app = Fastify({ logger, bodyLimit: 50 * 1024 * 1024 });
+declare module 'fastify' {
+  interface FastifyRequest {
+    benutzer?: Benutzer;
+  }
+}
 
-  // Dateien als Rohdaten annehmen (Import)
+const EINZELPLATZ: Benutzer = { id: 'lokal', email: '', name: 'Lokal', rolle: 'admin', aktiv: true };
+
+export async function buildApp({ repo, benutzer: users, webDir, logger = false, secureCookies = false }: AppOptions): Promise<FastifyInstance> {
+  const app = Fastify({ logger, bodyLimit: 100 * 1024 * 1024 });
+  await app.register(fastifyCookie);
+  const hub = new EventHub();
+
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
+
+  // --- Anmeldung -----------------------------------------------------------
+  app.addHook('preHandler', async (req) => {
+    req.benutzer = users ? await users.ausSitzung(req.cookies[SESSION_COOKIE]) : EINZELPLATZ;
+  });
+
+  const bearbeiter = (req: FastifyRequest): Bearbeiter | undefined =>
+    users && req.benutzer ? { id: req.benutzer.id, name: req.benutzer.name } : undefined;
+
+  /** Prüft die Rolle; sendet 401/403 und gibt false zurück, wenn nicht erlaubt. */
+  const erlaubt = (req: FastifyRequest, reply: FastifyReply, rolle: Rolle): boolean => {
+    if (!req.benutzer) { reply.code(401).send({ fehler: 'Bitte anmelden.' }); return false; }
+    if (!darf(req.benutzer, rolle)) { reply.code(403).send({ fehler: 'Dafür fehlt Ihnen die Berechtigung.' }); return false; }
+    return true;
+  };
+
+  const setSession = (reply: FastifyReply, token: string) =>
+    reply.setCookie(SESSION_COOKIE, token, { httpOnly: true, sameSite: 'strict', path: '/', maxAge: SESSION_MAX_AGE, secure: secureCookies });
 
   app.get('/api/health', async () => ({ ok: true }));
 
-  app.get('/api/lvs', async () => repo.list());
+  app.get('/api/auth/status', async (req) => ({
+    anmeldungAktiv: !!users,
+    einrichtungNoetig: users ? (await users.anzahl()) === 0 : false,
+    benutzer: req.benutzer ?? null,
+  }));
 
-  app.post<{ Body: { lvCode?: string; vorhaben?: string; lvBezeichnung?: string } }>('/api/lvs', async (req, reply) => {
-    const lv = createLv(req.body ?? {});
-    const stored = await repo.save(lv);
-    return reply.code(201).send(stored);
-  });
-
-  app.post<{ Querystring: { dateiname?: string }; Body: Buffer }>('/api/lvs/import', async (req, reply) => {
-    const dateiname = req.query.dateiname ?? 'import.onlv';
-    if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ fehler: 'Datei als application/octet-stream senden' });
-    const text = req.body.toString('utf8');
+  /** Ersteinrichtung: legt den ersten Administrator an (nur solange es keine Benutzer gibt). */
+  app.post<{ Body: { email: string; name: string; passwort: string } }>('/api/auth/einrichten', async (req, reply) => {
+    if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
+    if ((await users.anzahl()) > 0) return reply.code(409).send({ fehler: 'Die Einrichtung ist bereits abgeschlossen.' });
     try {
-      const lv = importFile(dateiname, text);
-      const stored = await repo.save(lv);
-      return reply.code(201).send({ ...stored, statistik: statistik(lv) });
+      await users.anlegen({ ...req.body, rolle: 'admin' });
     } catch (e) {
-      if (e instanceof FormatNichtUnterstuetzt) return reply.code(415).send({ fehler: e.message, format: detectFormat(dateiname, text) });
-      return reply.code(400).send({ fehler: (e as Error).message });
+      if (e instanceof EingabeFehler) return reply.code(400).send({ fehler: e.message });
+      throw e;
     }
+    const s = await users.anmelden(req.body.email, req.body.passwort);
+    setSession(reply, s!.token);
+    return s!.benutzer;
   });
 
-  app.get<{ Params: { id: string } }>('/api/lvs/:id', async (req, reply) => {
-    const s = await repo.get(req.params.id).catch(() => undefined);
-    if (!s) return reply.code(404).send({ fehler: 'LV nicht gefunden' });
-    return s;
+  app.post<{ Body: { email: string; passwort: string } }>('/api/auth/anmelden', async (req, reply) => {
+    if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
+    const s = await users.anmelden(req.body?.email, req.body?.passwort);
+    if (!s) return reply.code(401).send({ fehler: 'E-Mail oder Passwort ist falsch.' });
+    setSession(reply, s.token);
+    return s.benutzer;
   });
 
-  app.put<{ Params: { id: string }; Body: { lv: Leistungsverzeichnis; version?: number } }>('/api/lvs/:id', async (req, reply) => {
-    const { lv, version } = req.body ?? ({} as never);
-    if (!lv || lv.id !== req.params.id) return reply.code(400).send({ fehler: 'LV-ID passt nicht' });
+  app.post('/api/auth/abmelden', async (req, reply) => {
+    await users?.abmelden(req.cookies[SESSION_COOKIE]);
+    reply.clearCookie(SESSION_COOKIE, { path: '/' });
+    return { ok: true };
+  });
+
+  // --- Benutzerverwaltung (Admin) -----------------------------------------
+  app.get('/api/benutzer', async (req, reply) => {
+    if (!users) return [];
+    if (!erlaubt(req, reply, 'admin')) return;
+    return users.liste();
+  });
+
+  app.post<{ Body: { email: string; name: string; rolle: Rolle; passwort: string } }>('/api/benutzer', async (req, reply) => {
+    if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
+    if (!erlaubt(req, reply, 'admin')) return;
     try {
-      return await repo.save(lv, version);
+      return reply.code(201).send(await users.anlegen(req.body));
     } catch (e) {
-      if (e instanceof VersionConflictError) return reply.code(409).send({ fehler: e.message, version: e.current });
+      if (e instanceof EingabeFehler) return reply.code(400).send({ fehler: e.message });
       throw e;
     }
   });
 
+  app.patch<{ Params: { id: string }; Body: Partial<{ name: string; rolle: Rolle; aktiv: boolean; passwort: string }> }>(
+    '/api/benutzer/:id',
+    async (req, reply) => {
+      if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
+      const selbst = req.benutzer?.id === req.params.id;
+      // Eigenes Passwort darf jeder ändern, alles andere nur Admins
+      const nurPasswort = Object.keys(req.body ?? {}).every((k) => k === 'passwort');
+      if (!(selbst && nurPasswort) && !erlaubt(req, reply, 'admin')) return;
+      if (selbst && (req.body.rolle && req.body.rolle !== 'admin' || req.body.aktiv === false) && req.benutzer?.rolle === 'admin') {
+        return reply.code(400).send({ fehler: 'Sie können sich nicht selbst die Administratorrechte entziehen.' });
+      }
+      try {
+        const b = await users.aendern(req.params.id, req.body ?? {});
+        return b ?? reply.code(404).send({ fehler: 'Benutzer nicht gefunden' });
+      } catch (e) {
+        if (e instanceof EingabeFehler) return reply.code(400).send({ fehler: e.message });
+        throw e;
+      }
+    },
+  );
+
+  // --- Leistungsverzeichnisse ---------------------------------------------
+  app.get<{ Querystring: { art?: string } }>('/api/lvs', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    return req.query.art === 'leistungsbuch'
+      ? repo.list({ art: 'leistungsbuch' })
+      : repo.list({ ohneLeistungsbuecher: true });
+  });
+
+  app.post<{ Body: { lvCode?: string; vorhaben?: string; lvBezeichnung?: string } }>('/api/lvs', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    const lv = createLv(req.body ?? {});
+    return reply.code(201).send(await repo.save(lv, undefined, bearbeiter(req)));
+  });
+
+  app.post<{ Querystring: { dateiname?: string }; Body: Buffer }>('/api/lvs/import', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    const dateiname = req.query.dateiname ?? 'import.onlv';
+    if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ fehler: 'Datei als application/octet-stream senden' });
+    try {
+      const lv = importBytes(dateiname, new Uint8Array(req.body));
+      const stored = await repo.save(lv, undefined, bearbeiter(req));
+      return reply.code(201).send({ ...stored, statistik: statistik(lv) });
+    } catch (e) {
+      if (e instanceof FormatNichtUnterstuetzt) return reply.code(415).send({ fehler: e.message, format: e.format });
+      return reply.code(400).send({ fehler: (e as Error).message });
+    }
+  });
+
+  const laden = async (id: string, reply: FastifyReply) => {
+    const s = await repo.get(id).catch(() => undefined);
+    if (!s) reply.code(404).send({ fehler: 'LV nicht gefunden' });
+    return s;
+  };
+
+  app.get<{ Params: { id: string } }>('/api/lvs/:id', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    return laden(req.params.id, reply);
+  });
+
+  app.put<{ Params: { id: string }; Body: { lv: Leistungsverzeichnis; version?: number } }>(
+    '/api/lvs/:id',
+    async (req, reply) => {
+      if (!erlaubt(req, reply, 'bearbeiter')) return;
+      const { lv, version } = req.body ?? ({} as never);
+      if (!lv || lv.id !== req.params.id) return reply.code(400).send({ fehler: 'LV-ID passt nicht' });
+      try {
+        const s = await repo.save(lv, version, bearbeiter(req));
+        hub.publish(lv.id, { typ: 'gespeichert', version: s.version, von: req.benutzer?.name, verbindung: verbindungVon(req) });
+        return s;
+      } catch (e) {
+        if (e instanceof VersionConflictError) return reply.code(409).send({ fehler: e.message, version: e.current });
+        throw e;
+      }
+    },
+  );
+
   app.delete<{ Params: { id: string } }>('/api/lvs/:id', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
     const ok = await repo.delete(req.params.id).catch(() => false);
+    if (ok) hub.publish(req.params.id, { typ: 'geloescht', von: req.benutzer?.name });
     return reply.code(ok ? 204 : 404).send();
   });
 
-  app.get<{ Params: { id: string } }>('/api/lvs/:id/zusammenstellung', async (req, reply) => {
-    const s = await repo.get(req.params.id).catch(() => undefined);
-    if (!s) return reply.code(404).send({ fehler: 'LV nicht gefunden' });
-    return zusammenstellung(s.lv);
+  app.get<{ Params: { id: string } }>('/api/lvs/:id/protokoll', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    const r = repo as LvRepository & { protokoll?: (id: string) => Promise<unknown[]> };
+    return r.protokoll ? r.protokoll(req.params.id) : [];
   });
+
+  /** Live-Ereignisse (Server-Sent Events): Anwesenheit und Speichern anderer Benutzer. */
+  app.get<{ Params: { id: string }; Querystring: { verbindung?: string } }>('/api/lvs/:id/events', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    reply.hijack();
+    reply.raw.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    reply.raw.write(': verbunden\n\n');
+    const leave = hub.join(
+      req.params.id,
+      { verbindung: req.query.verbindung ?? randomUUID(), benutzerId: req.benutzer?.id, name: req.benutzer?.name ?? 'Unbekannt' },
+      reply,
+    );
+    req.raw.on('close', leave);
+  });
+
+  app.get<{ Params: { id: string } }>('/api/lvs/:id/zusammenstellung', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    const s = await laden(req.params.id, reply);
+    return s && zusammenstellung(s.lv);
+  });
+
+  /** Positionen aus einem Leistungsbuch in das LV übernehmen. */
+  app.post<{ Params: { id: string }; Body: { lbId: string; auswahl: LbAuswahl[]; version?: number } }>(
+    '/api/lvs/:id/uebernahme',
+    async (req, reply) => {
+      if (!erlaubt(req, reply, 'bearbeiter')) return;
+      const ziel = await laden(req.params.id, reply);
+      if (!ziel) return;
+      const lb = await repo.get(req.body?.lbId).catch(() => undefined);
+      if (!lb || lb.lv.art !== 'leistungsbuch') return reply.code(404).send({ fehler: 'Leistungsbuch nicht gefunden' });
+      const ergebnis = uebernehmeAusLeistungsbuch(ziel.lv, lb.lv, req.body.auswahl ?? []);
+      try {
+        const s = await repo.save(ziel.lv, req.body.version ?? ziel.version, bearbeiter(req));
+        hub.publish(ziel.lv.id, { typ: 'gespeichert', version: s.version, von: req.benutzer?.name, verbindung: verbindungVon(req) });
+        return { ...s, ergebnis };
+      } catch (e) {
+        if (e instanceof VersionConflictError) return reply.code(409).send({ fehler: e.message, version: e.current });
+        throw e;
+      }
+    },
+  );
 
   app.get<{ Params: { id: string; format: string }; Querystring: { preise?: string; kurz?: string } }>(
     '/api/lvs/:id/export/:format',
     async (req, reply) => {
-      const s = await repo.get(req.params.id).catch(() => undefined);
-      if (!s) return reply.code(404).send({ fehler: 'LV nicht gefunden' });
+      if (!erlaubt(req, reply, 'leser')) return;
+      const s = await laden(req.params.id, reply);
+      if (!s) return;
       const lv = s.lv;
       const base = safeFilename(`${lv.kenndaten.lvCode ?? 'LV'} ${lv.kenndaten.lvBezeichnung ?? ''}`.trim());
       const send = (data: Buffer | string, type: string, ext: string) =>
         reply
           .header('Content-Type', type)
-          .header('Content-Disposition', `attachment; filename="${base}.${ext}"; filename*=UTF-8''${encodeURIComponent(base)}.${ext}`)
+          .header('Content-Disposition', `attachment; filename="${base.replace(/[^\x20-\x7e]/g, '_')}.${ext}"; filename*=UTF-8''${encodeURIComponent(base)}.${ext}`)
           .send(data);
       switch (req.params.format.toLowerCase()) {
         case 'onlv':
@@ -103,7 +288,7 @@ export async function buildApp({ repo, webDir, logger = false }: AppOptions): Pr
         case 'pdf':
           return send(await exportPdf(lv, { mitPreisen: req.query.preise === '1', langtext: req.query.kurz !== '1' }), 'application/pdf', 'pdf');
         case 'onlb':
-          return reply.code(501).send({ fehler: 'ONLB-Export folgt in Phase 2 (siehe Roadmap).' });
+          return reply.code(501).send({ fehler: 'ONLB-Export folgt (siehe Roadmap).' });
         default:
           return reply.code(400).send({ fehler: `Unbekanntes Exportformat: ${req.params.format}` });
       }
@@ -119,6 +304,30 @@ export async function buildApp({ repo, webDir, logger = false }: AppOptions): Pr
   return app;
 }
 
+/** Importiert Einzeldateien und ZIP-Archive (z.B. Leistungsbuch-Downloads mit mehreren ONLB-Dateien). */
+export function importBytes(dateiname: string, bytes: Uint8Array): Leistungsverzeichnis {
+  if (!isZip(bytes)) return importFile(dateiname, decodeXml(bytes));
+  const files = unzipSync(bytes, { filter: (f) => /\.(onlb|onlv|xml)$/i.test(f.name) });
+  const namen = Object.keys(files).sort();
+  if (!namen.length) throw new Error('Das ZIP-Archiv enthält keine ONLB-/ONLV-Datei.');
+  const teile = namen.map((n) => importFile(n.split('/').pop()!, decodeXml(files[n]!)));
+  const lbs = teile.filter((t) => t.art === 'leistungsbuch');
+  if (lbs.length) {
+    const lb = mergeLeistungsbuecher(lbs);
+    lb.quelle = { ...lb.quelle!, dateiname };
+    return lb;
+  }
+  if (teile.length > 1) throw new Error('Das ZIP-Archiv enthält mehrere LVs; bitte einzeln importieren.');
+  return teile[0]!;
+}
+
+function verbindungVon(req: FastifyRequest): string | undefined {
+  const v = req.headers['x-verbindung'];
+  return typeof v === 'string' ? v : undefined;
+}
+
 function safeFilename(s: string): string {
   return s.replace(/[\\/:*?"<>|\r\n]+/g, '_').slice(0, 100) || 'LV';
 }
+
+export { detectFormat };

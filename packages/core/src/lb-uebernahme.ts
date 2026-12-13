@@ -1,0 +1,100 @@
+/**
+ * Übernahme von Positionen aus einem Leistungsbuch (ONLB) in ein LV.
+ *
+ * Fehlende Leistungsgruppen/Unterleistungsgruppen werden mit Überschrift und
+ * Vorbemerkungen aus dem Leistungsbuch angelegt; die Positionsnummern bleiben
+ * erhalten (Standardpositionen dürfen nicht umnummeriert werden).
+ */
+import { newId, type Grundtextnummer, type Leistungsverzeichnis, type Position } from './model.js';
+
+export interface LbAuswahl {
+  /** Grundtextnummer-ID im Leistungsbuch */
+  grundtextId: string;
+  /** Folgepositions-IDs; leer = alle Positionen des Grundtextes */
+  positionIds?: string[];
+}
+
+export interface UebernahmeErgebnis {
+  neuePositionen: string[];
+  bereitsVorhanden: string[];
+}
+
+export function uebernehmeAusLeistungsbuch(lv: Leistungsverzeichnis, lb: Leistungsverzeichnis, auswahl: LbAuswahl[]): UebernahmeErgebnis {
+  const ergebnis: UebernahmeErgebnis = { neuePositionen: [], bereitsVorhanden: [] };
+  for (const a of auswahl) {
+    const fund = findGrundtext(lb, a.grundtextId);
+    if (!fund) continue;
+    const { lg: srcLg, ulg: srcUlg, gt: srcGt } = fund;
+
+    let lg = lv.leistungsgruppen.find((l) => l.nr === srcLg.nr);
+    if (!lg) {
+      lg = {
+        id: newId('lg'), nr: srcLg.nr, ueberschrift: srcLg.ueberschrift,
+        vorbemerkung: clone(srcLg.vorbemerkung), vorbemerkungskennzeichen: srcLg.vorbemerkungskennzeichen,
+        herkunftskennzeichen: srcLg.herkunftskennzeichen, ulgs: [],
+      };
+      lv.leistungsgruppen.push(lg);
+      lv.leistungsgruppen.sort((x, y) => x.nr.localeCompare(y.nr));
+    }
+    let ulg = lg.ulgs.find((u) => u.nr === srcUlg.nr);
+    if (!ulg) {
+      ulg = {
+        id: newId('ulg'), nr: srcUlg.nr, ueberschrift: srcUlg.ueberschrift,
+        vorbemerkung: clone(srcUlg.vorbemerkung), vorbemerkungskennzeichen: srcUlg.vorbemerkungskennzeichen,
+        herkunftskennzeichen: srcUlg.herkunftskennzeichen, grundtexte: [],
+      };
+      lg.ulgs.push(ulg);
+      lg.ulgs.sort((x, y) => x.nr.localeCompare(y.nr));
+    }
+    let gt = ulg.grundtexte.find((g) => g.nr === srcGt.nr);
+    if (!gt) {
+      gt = { id: newId('gt'), nr: srcGt.nr, grundtext: clone(srcGt.grundtext), positionen: [], extra: clone(srcGt.extra) };
+      ulg.grundtexte.push(gt);
+      ulg.grundtexte.sort((x, y) => x.nr.localeCompare(y.nr));
+    }
+    const gewaehlt = a.positionIds?.length ? srcGt.positionen.filter((p) => a.positionIds!.includes(p.id)) : srcGt.positionen;
+    for (const p of gewaehlt) {
+      const nr = `${lg.nr}${ulg.nr}${gt.nr}${p.ftnr ?? ''}`;
+      if (gt.positionen.some((x) => x.typ === p.typ && x.ftnr === p.ftnr)) {
+        ergebnis.bereitsVorhanden.push(nr);
+        continue;
+      }
+      gt.positionen.push(alsLvPosition(p));
+      ergebnis.neuePositionen.push(nr);
+    }
+    gt.positionen.sort((x, y) => (x.ftnr ?? '').localeCompare(y.ftnr ?? ''));
+  }
+
+  // Verwendetes Leistungsbuch im LV vermerken
+  for (const quelle of lb.leistungsbuecher) {
+    const kennung = (e: typeof quelle) =>
+      e.children.find((c) => typeof c !== 'string' && c.name === 'lbkennung');
+    const k = JSON.stringify(kennung(quelle));
+    if (!lv.leistungsbuecher.some((e) => JSON.stringify(kennung(e)) === k)) {
+      lv.leistungsbuecher.unshift(clone(quelle)!);
+    }
+  }
+  return ergebnis;
+}
+
+function alsLvPosition(p: Position): Position {
+  const pos: Position = { ...clone(p)!, id: newId('pos'), order: undefined };
+  if (pos.einheit !== undefined) {
+    pos.positionsart ??= 'normalposition';
+    pos.leistungsteil ??= '1';
+    pos.menge ??= '0.00';
+    pos.nichtAngeboten ??= true;
+  }
+  return pos;
+}
+
+export function findGrundtext(lv: Leistungsverzeichnis, gtId: string) {
+  for (const lg of lv.leistungsgruppen)
+    for (const ulg of lg.ulgs)
+      for (const gt of ulg.grundtexte) if (gt.id === gtId) return { lg, ulg, gt: gt as Grundtextnummer };
+  return undefined;
+}
+
+function clone<T>(v: T): T {
+  return v === undefined ? v : structuredClone(v);
+}
