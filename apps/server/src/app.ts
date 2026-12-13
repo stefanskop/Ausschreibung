@@ -65,8 +65,12 @@ import { exportKalkulationXlsx } from '@ausschreibung/core/export/kalkulation';
 import { exportBautagebuchPdf } from '@ausschreibung/core/export/bautagebuch';
 import { exportBimXlsx } from '@ausschreibung/core/export/bim';
 import type { BimRepository } from './bim-repository.js';
+import { EREIGNISSE, neuerWebhook, webhookPruefen, WebhookVersand, type Ereignis, type WebhookRepository } from './webhooks.js';
+import { apiDokumentation } from './openapi.js';
+import type { PmVerbindung } from './pm.js';
+import { createHash } from 'node:crypto';
 import { tabelleAusXlsx } from '@ausschreibung/core/angebot-xlsx';
-import { VersionConflictError, PROJEKT_MODULE, type Bearbeiter, type LvRepository, type ProjektModul, type Projekt, type ProjektRepository } from './repository.js';
+import { VersionConflictError, PROJEKT_MODULE, type Bearbeiter, type StoredLv, type LvRepository, type ProjektModul, type Projekt, type ProjektRepository } from './repository.js';
 import { BenutzerService, darf, EingabeFehler, SESSION_COOKIE, SESSION_MAX_AGE, type Benutzer, type Rolle } from './auth.js';
 import { EventHub } from './events.js';
 
@@ -75,6 +79,16 @@ export interface AppOptions {
   projekte?: ProjektRepository;
   /** Ablage der BIM-Modelle */
   bim?: BimRepository;
+  /** Webhooks für verbundene Programme */
+  webhooks?: WebhookRepository;
+  /** Wartezeiten zwischen Zustellversuchen (ms), für Tests */
+  webhookWartezeiten?: number[];
+  /** Erlaubte Seiten für das Einbetten der Oberfläche (CSP frame-ancestors), z.B. „https://pm.firma.at“ */
+  einbettenErlaubt?: string;
+  /** Verbindung zum Projektmanagement (Anmeldung, Firmen) */
+  pm?: PmVerbindung;
+  /** SameSite des Sitzungs-Cookies; „none“ für das Einbetten in eine fremde Website (nur mit HTTPS) */
+  cookieSameSite?: 'strict' | 'lax' | 'none';
   /** Benutzerverwaltung; ohne = Einzelplatzbetrieb ohne Anmeldung */
   benutzer?: BenutzerService;
   /** Verzeichnis mit der gebauten Web-Oberfläche (optional) */
@@ -88,12 +102,65 @@ declare module 'fastify' {
   interface FastifyRequest {
     benutzer?: Benutzer;
   }
+  interface FastifyInstance {
+    /** Webhook-Zustellung (für Tests: await app.webhookVersand?.fertig()) */
+    webhookVersand?: WebhookVersand;
+  }
+}
+
+/** LV-Ablage, die bei Änderungen Ereignisse meldet */
+function lvMitEreignissen(inner: LvRepository, melden: (e: Ereignis, d: Record<string, unknown>, mandantId?: string) => void): LvRepository {
+  const daten = (s: StoredLv) => ({ lvId: s.lv.id, art: s.lv.art, projektId: s.lv.projektId, externeId: s.lv.externeId, version: s.version, von: s.geaendertVon });
+  const r: LvRepository & { protokoll?: unknown } = {
+    list: (f) => inner.list(f),
+    get: (id) => inner.get(id),
+    async save(lv, expectedVersion, von) {
+      const s = await inner.save(lv, expectedVersion, von);
+      melden(s.version === 1 ? 'lv.angelegt' : 'lv.geaendert', daten(s), s.lv.mandantId);
+      return s;
+    },
+    async delete(id) {
+      const vorher = await inner.get(id).catch(() => undefined);
+      const ok = await inner.delete(id);
+      if (ok && vorher) melden('lv.geloescht', { lvId: id, art: vorher.lv.art, projektId: vorher.lv.projektId, externeId: vorher.lv.externeId }, vorher.lv.mandantId);
+      return ok;
+    },
+  };
+  const p = (inner as { protokoll?: (id: string) => Promise<unknown[]> }).protokoll;
+  if (p) r.protokoll = p.bind(inner);
+  return r;
+}
+
+function projekteMitEreignissen(inner: ProjektRepository, melden: (e: Ereignis, d: Record<string, unknown>, mandantId?: string) => void): ProjektRepository {
+  const daten = (p: Projekt) => ({ projektId: p.id, externeId: p.externeId, nummer: p.nummer, name: p.name });
+  return {
+    list: () => inner.list(),
+    get: (id) => inner.get(id),
+    async save(p) {
+      const vorher = await inner.get(p.id);
+      const s = await inner.save(p);
+      melden(vorher ? 'projekt.geaendert' : 'projekt.angelegt', daten(s), s.mandantId);
+      return s;
+    },
+    async remove(id) {
+      const vorher = await inner.get(id);
+      const ok = await inner.remove(id);
+      if (ok && vorher) melden('projekt.geloescht', daten(vorher), vorher.mandantId);
+      return ok;
+    },
+  };
 }
 
 const EINZELPLATZ: Benutzer = { id: 'lokal', email: '', name: 'Lokal', rolle: 'admin', aktiv: true, mandantId: null };
 
-export async function buildApp({ repo, projekte, bim, benutzer: users, webDir, logger = false, secureCookies = false }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webhooks, webhookWartezeiten, einbettenErlaubt, pm, cookieSameSite = 'lax', benutzer: users, webDir, logger = false, secureCookies = false }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger, bodyLimit: 100 * 1024 * 1024 });
+  const versand = webhooks ? new WebhookVersand(webhooks, { wartezeiten: webhookWartezeiten, log: (m) => app.log.warn(m) }) : undefined;
+  app.decorate('webhookVersand', versand);
+  const melden = (e: Ereignis, d: Record<string, unknown>, mandantId?: string) => versand?.ausloesen(e, d, mandantId);
+  const repo = versand ? lvMitEreignissen(lvRepo, melden) : lvRepo;
+  const projekte = projektRepo && versand ? projekteMitEreignissen(projektRepo, melden) : projektRepo;
+  await apiDokumentation(app);
   await app.register(fastifyCookie);
   // Leistungsbücher sind als JSON >10 MB – komprimiert ca. 1 MB. SSE nicht komprimieren.
   await app.register(fastifyCompress, { global: true, threshold: 2048, customTypes: /^(application\/json|text\/html|application\/javascript|text\/css|application\/xml)/ });
@@ -103,7 +170,11 @@ export async function buildApp({ repo, projekte, bim, benutzer: users, webDir, l
 
   // --- Anmeldung -----------------------------------------------------------
   app.addHook('preHandler', async (req) => {
-    req.benutzer = users ? await users.ausSitzung(req.cookies[SESSION_COOKIE]) : EINZELPLATZ;
+    if (!users) { req.benutzer = EINZELPLATZ; return; }
+    // Andere Programme: API-Schlüssel als „Authorization: Bearer asp_…“ oder „X-API-Key: asp_…“
+    const auth = req.headers.authorization;
+    const schluessel = auth?.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : (req.headers['x-api-key'] as string | undefined);
+    req.benutzer = schluessel ? await users.ausSchluessel(schluessel) : await users.ausSitzung(req.cookies[SESSION_COOKIE]);
   });
 
   const bearbeiter = (req: FastifyRequest): Bearbeiter | undefined =>
@@ -132,7 +203,8 @@ export async function buildApp({ repo, projekte, bim, benutzer: users, webDir, l
   const systemAdmin = (req: FastifyRequest) => darf(req.benutzer, 'admin') && !mandantVon(req);
 
   const setSession = (reply: FastifyReply, token: string) =>
-    reply.setCookie(SESSION_COOKIE, token, { httpOnly: true, sameSite: 'strict', path: '/', maxAge: SESSION_MAX_AGE, secure: secureCookies });
+    reply.setCookie(SESSION_COOKIE, token, { httpOnly: true, sameSite: cookieSameSite, path: '/', maxAge: SESSION_MAX_AGE, secure: secureCookies || cookieSameSite === 'none' });
+  const sitzungsKennung = (req: FastifyRequest) => createHash('sha256').update(req.cookies[SESSION_COOKIE] ?? '').digest('hex');
 
   app.get('/api/health', async () => ({ ok: true }));
 
@@ -140,7 +212,125 @@ export async function buildApp({ repo, projekte, bim, benutzer: users, webDir, l
     anmeldungAktiv: !!users,
     einrichtungNoetig: users ? (await users.anzahl()) === 0 : false,
     benutzer: req.benutzer ?? null,
+    /** Herkunft des Projektmanagements für die Anmeldung in der eingebetteten Oberfläche */
+    pm: pm ? { origin: pm.origin, origins: pm.origins } : null,
   }));
+
+  // Einbetten der Oberfläche in andere Programme (z.B. als Reiter im Projektmanagement)
+  const rahmen = [...(pm?.origins ?? []), ...(einbettenErlaubt ?? '').split(/[\s,]+/)].filter(Boolean).join(' ');
+  app.addHook('onSend', async (req, reply, payload) => {
+    if (!req.url.startsWith('/api/')) reply.header('Content-Security-Policy', `frame-ancestors 'self'${rahmen ? ` ${rahmen}` : ''}`);
+    return payload;
+  });
+
+  /** Anmeldung über das Projektmanagement: dessen Token wird dort geprüft */
+  app.post<{ Body: { token?: string } }>('/api/auth/pm', async (req, reply) => {
+    if (!pm) return reply.code(501).send({ fehler: 'Keine Verbindung zum Projektmanagement eingerichtet.' });
+    if (!req.body?.token) return reply.code(400).send({ fehler: 'Token fehlt.' });
+    if (!users) {
+      // Einzelplatz: keine Benutzer, nur das Token für Firmenabfragen merken
+      pm.merken(sitzungsKennung(req), req.body.token);
+      return EINZELPLATZ;
+    }
+    const b = await pm.pruefen(req.body.token);
+    if ('fehler' in b) return reply.code(401).send({ fehler: b.fehler });
+    const s = await users.externAnmelden(b);
+    if (!s) return reply.code(403).send({ fehler: 'Ihr Konto ist in der Ausschreibung deaktiviert.' });
+    setSession(reply, s.token);
+    pm.merken(createHash('sha256').update(s.token).digest('hex'), req.body.token);
+    return s.benutzer;
+  });
+
+  /** Firmen mit Kontakten aus dem Projektmanagement */
+  app.get('/api/pm/firmen', async (req, reply) => {
+    if (!pm) return reply.code(501).send({ fehler: 'Keine Verbindung zum Projektmanagement eingerichtet.' });
+    if (!erlaubt(req, reply, 'leser')) return;
+    const f = await pm.firmen(sitzungsKennung(req));
+    if (!f) return reply.code(409).send({ fehler: 'Bitte die Ausschreibung aus dem Projektmanagement öffnen, um dessen Firmen zu sehen.' });
+    return f;
+  });
+
+  // --- API-Schlüssel ----------------------------------------------------------
+  app.get('/api/schluessel', async (req, reply) => {
+    if (!users) return reply.code(501).send({ fehler: 'Im Einzelplatzbetrieb ist keine Anmeldung nötig.' });
+    if (!erlaubt(req, reply, 'leser')) return;
+    return users.schluesselListe(systemAdmin(req) ? undefined : req.benutzer!.id);
+  });
+
+  app.post<{ Body: { name: string; rolle?: Rolle } }>('/api/schluessel', async (req, reply) => {
+    if (!users) return reply.code(501).send({ fehler: 'Im Einzelplatzbetrieb ist keine Anmeldung nötig.' });
+    if (!erlaubt(req, reply, 'leser')) return;
+    // Schlüssel nur mit echter Anmeldung anlegen, nicht mit einem anderen Schlüssel
+    if (req.headers.authorization || req.headers['x-api-key']) return reply.code(403).send({ fehler: 'API-Schlüssel können nur in der Oberfläche angelegt werden.' });
+    try {
+      return reply.code(201).send(await users.schluesselAnlegen(req.benutzer!, req.body?.name, req.body?.rolle ?? 'leser'));
+    } catch (e) {
+      if (e instanceof EingabeFehler) return reply.code(400).send({ fehler: e.message });
+      throw e;
+    }
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/schluessel/:id', async (req, reply) => {
+    if (!users) return reply.code(501).send({ fehler: 'Im Einzelplatzbetrieb ist keine Anmeldung nötig.' });
+    if (!erlaubt(req, reply, 'leser')) return;
+    const ok = await users.schluesselLoeschen(req.params.id, systemAdmin(req) ? undefined : req.benutzer!.id);
+    return reply.code(ok ? 204 : 404).send();
+  });
+
+  // --- Webhooks ---------------------------------------------------------------
+  type WebhookDaten = { url?: string; ereignisse?: string[]; beschreibung?: string; aktiv?: boolean; mandantId?: string | null };
+  const webhookSichtbar = (req: FastifyRequest, w: { mandantId?: string }) => !mandantVon(req) || w.mandantId === mandantVon(req);
+  const ohneGeheimnis = <T extends { geheimnis: string }>(w: T) => ({ ...w, geheimnis: undefined });
+
+  app.get('/api/webhooks/ereignisse', async () => EREIGNISSE);
+
+  app.get('/api/webhooks', async (req, reply) => {
+    if (!webhooks) return reply.code(501).send({ fehler: 'Webhooks sind nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'admin')) return;
+    return (await webhooks.liste()).filter((w) => webhookSichtbar(req, w)).map(ohneGeheimnis);
+  });
+
+  app.post<{ Body: WebhookDaten }>('/api/webhooks', async (req, reply) => {
+    if (!webhooks) return reply.code(501).send({ fehler: 'Webhooks sind nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'admin')) return;
+    const f = webhookPruefen(req.body ?? {});
+    if (f) return reply.code(400).send({ fehler: f });
+    const w = neuerWebhook({ url: req.body.url!, ereignisse: req.body.ereignisse, beschreibung: req.body.beschreibung?.trim() || undefined, mandantId: mandantVon(req) ?? (req.body.mandantId || undefined) });
+    await webhooks.speichern(w);
+    // Das Geheimnis wird nur beim Anlegen gezeigt
+    return reply.code(201).send(w);
+  });
+
+  app.patch<{ Params: { id: string }; Body: WebhookDaten }>('/api/webhooks/:id', async (req, reply) => {
+    if (!webhooks) return reply.code(501).send({ fehler: 'Webhooks sind nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'admin')) return;
+    const w = (await webhooks.liste()).find((x) => x.id === req.params.id && webhookSichtbar(req, x));
+    if (!w) return reply.code(404).send({ fehler: 'Webhook nicht gefunden' });
+    const neu = { ...w, ...(req.body?.url !== undefined ? { url: req.body.url } : {}), ...(req.body?.ereignisse ? { ereignisse: req.body.ereignisse.length ? req.body.ereignisse : ['*'] } : {}),
+      ...(req.body?.aktiv !== undefined ? { aktiv: !!req.body.aktiv } : {}), ...(req.body?.beschreibung !== undefined ? { beschreibung: req.body.beschreibung.trim() || undefined } : {}) };
+    const f = webhookPruefen(neu);
+    if (f) return reply.code(400).send({ fehler: f });
+    await webhooks.speichern(neu);
+    return ohneGeheimnis(neu);
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/webhooks/:id', async (req, reply) => {
+    if (!webhooks) return reply.code(501).send({ fehler: 'Webhooks sind nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'admin')) return;
+    const w = (await webhooks.liste()).find((x) => x.id === req.params.id && webhookSichtbar(req, x));
+    if (!w) return reply.code(404).send({ fehler: 'Webhook nicht gefunden' });
+    await webhooks.loeschen(w.id);
+    return reply.code(204).send();
+  });
+
+  app.post<{ Params: { id: string } }>('/api/webhooks/:id/test', async (req, reply) => {
+    if (!webhooks || !versand) return reply.code(501).send({ fehler: 'Webhooks sind nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'admin')) return;
+    const w = (await webhooks.liste()).find((x) => x.id === req.params.id && webhookSichtbar(req, x));
+    if (!w) return reply.code(404).send({ fehler: 'Webhook nicht gefunden' });
+    const status = await versand.zustellen(w, { id: randomUUID(), ereignis: 'test', zeitpunkt: new Date().toISOString(), daten: { nachricht: 'Testnachricht der Ausschreibung' } });
+    return { status, ok: /^2\d\d$/.test(status) };
+  });
 
   /** Ersteinrichtung: legt den ersten Administrator an (nur solange es keine Benutzer gibt). */
   app.post<{ Body: { email: string; name: string; passwort: string } }>('/api/auth/einrichten', async (req, reply) => {
@@ -166,6 +356,7 @@ export async function buildApp({ repo, projekte, bim, benutzer: users, webDir, l
   });
 
   app.post('/api/auth/abmelden', async (req, reply) => {
+    pm?.vergessen(sitzungsKennung(req));
     await users?.abmelden(req.cookies[SESSION_COOKIE]);
     reply.clearCookie(SESSION_COOKIE, { path: '/' });
     return { ok: true };
@@ -266,11 +457,11 @@ export async function buildApp({ repo, projekte, bim, benutzer: users, webDir, l
   );
 
   // --- Leistungsverzeichnisse ---------------------------------------------
-  app.get<{ Querystring: { art?: string; projekt?: string } }>('/api/lvs', async (req, reply) => {
+  app.get<{ Querystring: { art?: string; projekt?: string; externeId?: string } }>('/api/lvs', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
     const liste = req.query.art === 'leistungsbuch'
-      ? await repo.list({ art: 'leistungsbuch' })
-      : await repo.list({ ohneLeistungsbuecher: true, projektId: req.query.projekt });
+      ? await repo.list({ art: 'leistungsbuch', externeId: req.query.externeId })
+      : await repo.list({ ohneLeistungsbuecher: true, projektId: req.query.projekt, externeId: req.query.externeId });
     return liste.filter((l) => sieht(req, l));
   });
 
@@ -297,12 +488,14 @@ export async function buildApp({ repo, projekte, bim, benutzer: users, webDir, l
     bauherr: d.bauherr?.trim() || undefined,
     ort: d.ort?.trim() || undefined,
     beschreibung: d.beschreibung?.trim() || undefined,
+    externeId: d.externeId?.trim() || undefined,
   });
 
-  app.get('/api/projekte', async (req, reply) => {
+  app.get<{ Querystring: { externeId?: string } }>('/api/projekte', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
     // Projektmodule (Bautagebuch, Partner, Konto) nicht in der Liste mitschicken
-    return projekte ? (await projekte.list()).filter((p) => sieht(req, p)).map((p) => {
+    const ext = req.query.externeId;
+    return projekte ? (await projekte.list()).filter((p) => sieht(req, p) && (ext === undefined || p.externeId === ext)).map((p) => {
       const kurz: Record<string, unknown> = { ...p };
       for (const m of PROJEKT_MODULE) delete kurz[m];
       return kurz;
@@ -316,6 +509,25 @@ export async function buildApp({ repo, projekte, bim, benutzer: users, webDir, l
     if (f) return reply.code(400).send({ fehler: f });
     const mandantId = await mandantFuerNeu(req, req.body?.mandantId);
     return reply.code(201).send(await projekte.save({ id: newId('p'), erstelltAm: new Date().toISOString(), ...sauber(req.body), ...(mandantId ? { mandantId } : {}) }));
+  });
+
+  /** Projekt zu einer externen Kennung anlegen oder aktualisieren (für verbundene Programme, idempotent) */
+  app.put<{ Params: { externeId: string }; Body: ProjektDaten }>('/api/projekte/extern/:externeId', async (req, reply) => {
+    if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    const ext = req.params.externeId.trim();
+    const vorhanden = (await projekte.list()).find((p) => p.externeId === ext && sieht(req, p));
+    if (vorhanden) {
+      if (!darfAendern(req, vorhanden)) return reply.code(403).send({ fehler: 'Dafür fehlt Ihnen die Berechtigung.' });
+      const merged = { ...vorhanden, ...Object.fromEntries(Object.entries(req.body ?? {}).filter(([, v]) => v !== undefined && v !== '')) };
+      const s = sauber({ ...merged, externeId: ext });
+      const geaendert = (['nummer', 'name', 'bauherr', 'ort', 'beschreibung'] as const).some((k) => s[k] !== vorhanden[k]);
+      return geaendert ? projekte.save({ ...vorhanden, ...s }) : vorhanden;
+    }
+    const f = projektPruefen(req.body);
+    if (f) return reply.code(400).send({ fehler: f });
+    const mandantId = await mandantFuerNeu(req, req.body?.mandantId);
+    return reply.code(201).send(await projekte.save({ id: newId('p'), erstelltAm: new Date().toISOString(), ...sauber({ ...req.body, externeId: ext }), ...(mandantId ? { mandantId } : {}) }));
   });
 
   app.patch<{ Params: { id: string }; Body: ProjektDaten }>('/api/projekte/:id', async (req, reply) => {
@@ -499,20 +711,22 @@ export async function buildApp({ repo, projekte, bim, benutzer: users, webDir, l
     lv.mandantId = p ? p.mandantId : mandantVon(req);
   };
 
-  app.post<{ Body: { lvCode?: string; vorhaben?: string; lvBezeichnung?: string; projektId?: string } }>('/api/lvs', async (req, reply) => {
+  app.post<{ Body: { lvCode?: string; vorhaben?: string; lvBezeichnung?: string; projektId?: string; externeId?: string } }>('/api/lvs', async (req, reply) => {
     if (!erlaubt(req, reply, 'bearbeiter')) return;
-    const { projektId, ...init } = req.body ?? {};
+    const { projektId, externeId, ...init } = req.body ?? {};
     const lv = createLv(init);
+    if (externeId?.trim()) lv.externeId = externeId.trim();
     await zuordnen(req, lv, projektId);
     return reply.code(201).send(await repo.save(lv, undefined, bearbeiter(req)));
   });
 
-  app.post<{ Querystring: { dateiname?: string; projekt?: string }; Body: Buffer }>('/api/lvs/import', async (req, reply) => {
+  app.post<{ Querystring: { dateiname?: string; projekt?: string; externeId?: string }; Body: Buffer }>('/api/lvs/import', async (req, reply) => {
     if (!erlaubt(req, reply, 'bearbeiter')) return;
     const dateiname = req.query.dateiname ?? 'import.onlv';
     if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ fehler: 'Datei als application/octet-stream senden' });
     try {
       const lv = importBytes(dateiname, new Uint8Array(req.body));
+      if (req.query.externeId?.trim()) lv.externeId = req.query.externeId.trim();
       await zuordnen(req, lv, req.query.projekt);
       const stored = await repo.save(lv, undefined, bearbeiter(req));
       return reply.code(201).send({ ...stored, statistik: statistik(lv) });
@@ -586,6 +800,7 @@ export async function buildApp({ repo, projekte, bim, benutzer: users, webDir, l
     }
     if (!m.elemente.length) return reply.code(400).send({ fehler: 'Das Modell enthält keine Bauteile.' });
     await bim.speichern(req.params.id, m);
+    melden('bim.eingelesen', { lvId: req.params.id, modellId: m.id, dateiname: m.dateiname, anzahlElemente: m.elemente.length }, req.benutzer?.mandantId ?? undefined);
     return bimModellInfo(m);
   });
 
@@ -735,7 +950,16 @@ export async function buildApp({ repo, projekte, bim, benutzer: users, webDir, l
     if (!s) return;
     try {
       const lv = auftragsLv(s.lv, req.body?.bieterId);
-      return reply.code(201).send(await repo.save(lv, undefined, bearbeiter(req)));
+      const gespeichert = await repo.save(lv, undefined, bearbeiter(req));
+      const bieter = s.lv.vergabe?.bieter.find((b) => b.id === req.body?.bieterId);
+      const projekt = lv.projektId && projekte ? await projekte.get(lv.projektId).catch(() => undefined) : undefined;
+      melden('auftrag.erteilt', {
+        lvId: lv.id, ausschreibungId: s.lv.id, projektId: lv.projektId, projektExterneId: projekt?.externeId, externeId: s.lv.externeId,
+        auftragnehmer: bieter ? { name: bieter.name, ort: bieter.ort, email: bieter.email } : undefined,
+        auftragssumme: zusammenstellung(lv).leistungssumme, lvBezeichnung: [lv.kenndaten.lvCode, lv.kenndaten.lvBezeichnung].filter(Boolean).join(' '),
+        kostengruppe: lv.kostengruppe,
+      }, lv.mandantId);
+      return reply.code(201).send(gespeichert);
     } catch (e) {
       return reply.code(400).send({ fehler: (e as Error).message });
     }

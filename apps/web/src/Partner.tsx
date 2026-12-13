@@ -29,7 +29,7 @@ export function PartnerSeite({ projektId, onClose }: { projektId: string; onClos
   };
   useEffect(() => {
     laden();
-    api.adressbuch().then(setAdressbuch).catch(() => setAdressbuch([]));
+    api.adressbuchMitPm().then(setAdressbuch).catch(() => setAdressbuch([]));
     api.list(undefined, projektId).then(setLvs).catch(() => setLvs([]));
   }, [projektId]);
 

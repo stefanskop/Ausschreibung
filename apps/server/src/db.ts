@@ -140,6 +140,32 @@ const MIGRATIONS: string[] = [
      daten JSONB NOT NULL
    );
    CREATE INDEX bim_modelle_lv ON bim_modelle (lv_id);`,
+  `ALTER TABLE lvs ADD COLUMN externe_id TEXT;
+   CREATE INDEX lvs_externe_id ON lvs (externe_id);
+   ALTER TABLE projekte ADD COLUMN externe_id TEXT;
+   CREATE INDEX projekte_externe_id ON projekte (externe_id);
+   CREATE TABLE api_schluessel (
+     id TEXT PRIMARY KEY,
+     name TEXT NOT NULL,
+     token_hash TEXT NOT NULL UNIQUE,
+     praefix TEXT NOT NULL,
+     benutzer_id TEXT NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
+     rolle TEXT NOT NULL CHECK (rolle IN ('admin', 'bearbeiter', 'leser')),
+     erstellt_am TIMESTAMPTZ NOT NULL DEFAULT now(),
+     zuletzt_genutzt TIMESTAMPTZ
+   );
+   CREATE TABLE webhooks (
+     id TEXT PRIMARY KEY,
+     url TEXT NOT NULL,
+     ereignisse JSONB NOT NULL,
+     geheimnis TEXT NOT NULL,
+     aktiv BOOLEAN NOT NULL DEFAULT TRUE,
+     beschreibung TEXT,
+     mandant_id TEXT REFERENCES mandanten(id) ON DELETE CASCADE,
+     erstellt_am TIMESTAMPTZ NOT NULL DEFAULT now(),
+     letzter_versand TIMESTAMPTZ,
+     letzter_status TEXT
+   );`,
 ];
 
 async function migrate(db: Db): Promise<void> {

@@ -10,7 +10,27 @@ export interface StepEnum { enum: string }
 /** Typisierter Wert wie IFCLABEL('x') oder IFCAREAMEASURE(12.5) */
 export interface StepTyp { typ: string; wert: StepWert }
 
-export interface StepEntitaet { id: number; typ: string; args: StepWert[] }
+export interface StepEntitaet { readonly id: number; readonly typ: string; readonly args: StepWert[] }
+
+/**
+ * Massengeometrie (Flächen, Punktlisten) wird bei jedem Zugriff neu gelesen statt
+ * aufbewahrt: Große Modelle hätten sonst mehrere hundert MB Speicherbedarf.
+ */
+const NICHT_MERKEN = new Set(['IFCINDEXEDPOLYGONALFACE', 'IFCINDEXEDPOLYGONALFACEWITHVOIDS', 'IFCCARTESIANPOINTLIST3D', 'IFCCARTESIANPOINTLIST2D',
+  'IFCPOLYGONALFACESET', 'IFCTRIANGULATEDFACESET', 'IFCPOLYLOOP', 'IFCFACE', 'IFCFACEOUTERBOUND', 'IFCFACEBOUND', 'IFCSTYLEDITEM']);
+
+/** Entität, deren Parameter erst beim ersten Zugriff gelesen werden */
+class Entitaet implements StepEntitaet {
+  private gelesen?: StepWert[];
+  constructor(readonly id: number, readonly typ: string, private roh: string, private start: number) {}
+  get args(): StepWert[] {
+    if (this.gelesen) return this.gelesen;
+    let args: StepWert[];
+    try { args = liste(this.roh, this.start)[0]; } catch (e) { throw new StepFehler(`Fehler in #${this.id}: ${(e as Error).message}`); }
+    if (!NICHT_MERKEN.has(this.typ)) this.gelesen = args;
+    return args;
+  }
+}
 
 export interface StepDatei {
   schema: string;
@@ -170,12 +190,7 @@ export function stepLesen(text: string): StepDatei {
     const m = /^#(\d+)\s*=\s*([A-Za-z0-9_]+)\s*\(/.exec(a);
     if (!m) continue;
     const id = Number(m[1]);
-    try {
-      const [args] = liste(a, m[0].length - 1);
-      entitaeten.set(id, { id, typ: m[2]!.toUpperCase(), args });
-    } catch (e) {
-      throw new StepFehler(`Fehler in #${id}: ${(e as Error).message}`);
-    }
+    entitaeten.set(id, new Entitaet(id, m[2]!.toUpperCase(), a, m[0].length - 1));
   }
   if (!entitaeten.size) throw new StepFehler('Die Datei enthält keine Daten.');
   return { schema, dateiname, programm, entitaeten };

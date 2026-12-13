@@ -18,6 +18,7 @@ export interface LvSummary {
   art: Leistungsverzeichnis['art'];
   projektId?: string;
   mandantId?: string;
+  externeId?: string;
   geaendertAm: string;
   geaendertVon?: string;
   version: number;
@@ -39,6 +40,8 @@ export interface ListFilter {
   ohneLeistungsbuecher?: boolean;
   /** Nur LVs dieses Projekts; '' = ohne Projekt */
   projektId?: string;
+  /** Nur LVs mit dieser externen Kennung */
+  externeId?: string;
 }
 
 export interface Projekt {
@@ -48,6 +51,8 @@ export interface Projekt {
   bauherr?: string;
   ort?: string;
   beschreibung?: string;
+  /** Kennung in einem verbundenen Fremdprogramm (z.B. Projektmanagement) */
+  externeId?: string;
   erstelltAm: string;
   /** Mandant (getrennter Datenbereich); ohne = für Benutzer ohne Mandant */
   mandantId?: string;
@@ -86,14 +91,16 @@ export function summarize(s: StoredLv): LvSummary {
     art: s.lv.art,
     projektId: s.lv.projektId,
     mandantId: s.lv.mandantId,
+    externeId: s.lv.externeId,
     geaendertAm: s.geaendertAm,
     geaendertVon: s.geaendertVon,
     version: s.version,
   };
 }
 
-export function matches(lv: Pick<Leistungsverzeichnis, 'art' | 'projektId'>, f: ListFilter = {}): boolean {
+export function matches(lv: Pick<Leistungsverzeichnis, 'art' | 'projektId' | 'externeId'>, f: ListFilter = {}): boolean {
   const art = lv.art;
+  if (f.externeId !== undefined && lv.externeId !== f.externeId) return false;
   if (f.projektId !== undefined && (lv.projektId ?? '') !== f.projektId) return false;
   if (f.art && art !== f.art) return false;
   if (f.ohneLeistungsbuecher && art === 'leistungsbuch') return false;

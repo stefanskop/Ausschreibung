@@ -152,6 +152,8 @@ export interface Leistungsverzeichnis {
   projektId?: string;
   /** Mandant (Mehrbenutzer-Server mit getrennten Datenbereichen) */
   mandantId?: string;
+  /** Kennung in einem verbundenen Fremdprogramm (z.B. Projektmanagement) */
+  externeId?: string;
   /** Dateityp/Phase, aus dem das LV stammt */
   art: 'ausschreibungs-lv' | 'angebots-lv' | 'leistungsbuch';
   quelle?: {

@@ -36,13 +36,14 @@ await build({
   platform: 'node',
   format: 'esm',
   target: 'node22',
-  external: ['@electric-sql/pglite', 'pg-native', 'pdfmake', 'pdfmake/*'],
+  // swagger-ui liefert eigene Dateien (Oberfläche der API-Dokumentation) aus und bleibt deshalb ungebündelt
+  external: ['@electric-sql/pglite', 'pg-native', 'pdfmake', 'pdfmake/*', '@fastify/swagger-ui'],
   banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
   legalComments: 'none',
   logLevel: 'warning',
 });
 
-console.log('» Laufzeit-Bibliotheken kopieren (PGlite, pdfmake) …');
+console.log('» Laufzeit-Bibliotheken kopieren (PGlite, pdfmake, swagger-ui) …');
 // pnpm-Struktur: .pnpm/<paket@version>/node_modules/<paket> mit den Abhängigkeiten als Geschwister
 const kopiert = new Set();
 function kopieren(name, vonNodeModules) {
@@ -58,6 +59,7 @@ function kopieren(name, vonNodeModules) {
 }
 kopieren('@electric-sql/pglite', join(root, 'apps/server/node_modules'));
 kopieren('pdfmake', join(root, 'packages/core/node_modules'));
+kopieren('@fastify/swagger-ui', join(root, 'apps/server/node_modules'));
 console.log(`  ${kopiert.size} Pakete`);
 writeFileSync(join(ziel, 'package.json'), JSON.stringify({ name: 'ausschreibung-paket', private: true, type: 'module', version: JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version }, null, 2));
 

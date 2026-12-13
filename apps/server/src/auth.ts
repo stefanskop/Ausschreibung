@@ -169,6 +169,87 @@ export class BenutzerService {
   async abmelden(token: string | undefined): Promise<void> {
     if (token) await this.db.query(`DELETE FROM sitzungen WHERE token_hash = $1`, [sha256(token)]);
   }
+
+  /**
+   * Anmeldung über ein verbundenes Programm: legt den Benutzer an (falls neu)
+   * oder gleicht den Namen ab und erzeugt eine Sitzung. Deaktivierte Benutzer
+   * bleiben gesperrt.
+   */
+  async externAnmelden(d: { email: string; name: string; rolle: Rolle }): Promise<{ token: string; benutzer: Benutzer } | undefined> {
+    const email = d.email.trim().toLowerCase();
+    let [b] = await this.db.query<Benutzer>(`SELECT id, email, name, rolle, aktiv, mandant_id AS "mandantId" FROM benutzer WHERE email = $1`, [email]);
+    if (!b) {
+      b = await this.anlegen({ email, name: d.name || email, rolle: d.rolle, passwort: randomBytes(24).toString('base64url') });
+    } else {
+      if (!b.aktiv) return undefined;
+      // Administrator im verbundenen Programm → auch hier Administrator; sonst bleibt die hiesige Rolle
+      const rolle = d.rolle === 'admin' ? 'admin' : b.rolle;
+      if (rolle !== b.rolle || (d.name && d.name !== b.name)) b = (await this.aendern(b.id, { rolle, name: d.name || b.name }))!;
+    }
+    const token = randomBytes(32).toString('base64url');
+    await this.db.query(`INSERT INTO sitzungen (token_hash, benutzer_id, ablauf) VALUES ($1, $2, now() + interval '${SESSION_TAGE} days')`, [sha256(token), b.id]);
+    return { token, benutzer: b };
+  }
+
+  // --- API-Schlüssel für andere Programme ----------------------------------
+
+  /** Legt einen Schlüssel an; das Klartext-Token wird nur hier einmal zurückgegeben. */
+  async schluesselAnlegen(benutzer: Benutzer, name: string, rolle: Rolle): Promise<ApiSchluessel & { token: string }> {
+    if (!name?.trim()) throw new EingabeFehler('Bitte einen Namen für den Schlüssel angeben.');
+    if (!ROLLEN.includes(rolle)) throw new EingabeFehler('Unbekannte Rolle');
+    // Ein Schlüssel darf nie mehr als sein Benutzer
+    if (ROLLEN.indexOf(rolle) > ROLLEN.indexOf(benutzer.rolle)) throw new EingabeFehler('Der Schlüssel kann höchstens Ihre eigene Rolle haben.');
+    const token = `${API_PRAEFIX}${randomBytes(32).toString('base64url')}`;
+    const s: ApiSchluessel = { id: newId('key'), name: name.trim(), praefix: token.slice(0, 12), benutzerId: benutzer.id, benutzerName: benutzer.name, rolle, erstelltAm: new Date().toISOString() };
+    await this.db.query(`INSERT INTO api_schluessel (id, name, token_hash, praefix, benutzer_id, rolle) VALUES ($1, $2, $3, $4, $5, $6)`,
+      [s.id, s.name, sha256(token), s.praefix, s.benutzerId, s.rolle]);
+    return { ...s, token };
+  }
+
+  /** Schlüssel eines Benutzers, oder alle (für Administratoren ohne Benutzerangabe) */
+  async schluesselListe(benutzerId?: string): Promise<ApiSchluessel[]> {
+    const rows = await this.db.query<ApiSchluessel & { erstelltAm: Date | string; zuletztGenutzt: Date | string | null }>(
+      `SELECT k.id, k.name, k.praefix, k.benutzer_id AS "benutzerId", b.name AS "benutzerName", k.rolle, k.erstellt_am AS "erstelltAm", k.zuletzt_genutzt AS "zuletztGenutzt"
+         FROM api_schluessel k JOIN benutzer b ON b.id = k.benutzer_id ${benutzerId ? 'WHERE k.benutzer_id = $1' : ''} ORDER BY k.erstellt_am DESC`,
+      benutzerId ? [benutzerId] : [],
+    );
+    const iso = (d: Date | string) => (d instanceof Date ? d.toISOString() : new Date(d).toISOString());
+    return rows.map((r) => ({ ...r, erstelltAm: iso(r.erstelltAm), zuletztGenutzt: r.zuletztGenutzt ? iso(r.zuletztGenutzt) : undefined }));
+  }
+
+  async schluesselLoeschen(id: string, benutzerId?: string): Promise<boolean> {
+    const r = await this.db.query(`DELETE FROM api_schluessel WHERE id = $1 ${benutzerId ? 'AND benutzer_id = $2' : ''} RETURNING id`, benutzerId ? [id, benutzerId] : [id]);
+    return r.length > 0;
+  }
+
+  /** Benutzer zu einem API-Schlüssel; die Rolle ist auf die des Schlüssels begrenzt */
+  async ausSchluessel(token: string | undefined): Promise<Benutzer | undefined> {
+    if (!token?.startsWith(API_PRAEFIX)) return undefined;
+    const [b] = await this.db.query<Benutzer & { schluesselRolle: Rolle; schluesselId: string }>(
+      `SELECT b.id, b.email, b.name, b.rolle, b.aktiv, b.mandant_id AS "mandantId", k.rolle AS "schluesselRolle", k.id AS "schluesselId"
+         FROM api_schluessel k JOIN benutzer b ON b.id = k.benutzer_id WHERE k.token_hash = $1 AND b.aktiv`,
+      [sha256(token)],
+    );
+    if (!b) return undefined;
+    await this.db.query(`UPDATE api_schluessel SET zuletzt_genutzt = now() WHERE id = $1`, [b.schluesselId]);
+    const { schluesselRolle, schluesselId: _, ...benutzer } = b;
+    const rolle = ROLLEN[Math.min(ROLLEN.indexOf(b.rolle), ROLLEN.indexOf(schluesselRolle))]!;
+    return { ...benutzer, rolle };
+  }
+}
+
+export const API_PRAEFIX = 'asp_';
+
+export interface ApiSchluessel {
+  id: string;
+  name: string;
+  /** Anfang des Tokens zum Wiedererkennen */
+  praefix: string;
+  benutzerId: string;
+  benutzerName?: string;
+  rolle: Rolle;
+  erstelltAm: string;
+  zuletztGenutzt?: string;
 }
 
 export class EingabeFehler extends Error {}

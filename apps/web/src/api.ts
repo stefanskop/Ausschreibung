@@ -20,6 +20,8 @@ export interface Projekt {
   ort?: string;
   beschreibung?: string;
   erstelltAm: string;
+  /** Kennung im verbundenen Projektmanagement */
+  externeId?: string;
   /** Mandant (nur Mehrbenutzer-Server mit Mandanten) */
   mandantId?: string;
   /** Projektmodule – nur bei api.projekt(id), nicht in der Liste */
@@ -52,6 +54,41 @@ export interface AuthStatus {
   anmeldungAktiv: boolean;
   einrichtungNoetig: boolean;
   benutzer: Benutzer | null;
+  /** Verbundenes Projektmanagement (für die Anmeldung im eingebetteten Betrieb) */
+  pm?: { origin: string; origins?: string[] } | null;
+}
+export interface ApiSchluessel {
+  id: string;
+  name: string;
+  praefix: string;
+  benutzerId: string;
+  benutzerName?: string;
+  rolle: Rolle;
+  erstelltAm: string;
+  zuletztGenutzt?: string;
+  /** nur direkt nach dem Anlegen */
+  token?: string;
+}
+export interface Webhook {
+  id: string;
+  url: string;
+  ereignisse: string[];
+  aktiv: boolean;
+  beschreibung?: string;
+  erstelltAm: string;
+  letzterVersand?: string;
+  letzterStatus?: string;
+  /** nur direkt nach dem Anlegen */
+  geheimnis?: string;
+}
+export interface PmFirma {
+  id: string;
+  name: string;
+  adresse?: string;
+  uid?: string;
+  telefon?: string;
+  email?: string;
+  kontakte: { name: string; funktion?: string; telefon?: string; email?: string }[];
 }
 export type LvEvent =
   | { typ: 'gespeichert'; version: number; von?: string; verbindung?: string }
@@ -78,7 +115,7 @@ async function json<T>(res: Response): Promise<T> {
 const post = (url: string, body?: unknown, method = 'POST') =>
   fetch(url, {
     method,
-    headers: { 'content-type': 'application/json', 'x-verbindung': VERBINDUNG },
+    headers: body === undefined ? { 'x-verbindung': VERBINDUNG } : { 'content-type': 'application/json', 'x-verbindung': VERBINDUNG },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
@@ -87,6 +124,19 @@ export const api = {
   einrichten: (d: { email: string; name: string; passwort: string }) => post('/api/auth/einrichten', d).then(json<Benutzer>),
   anmelden: (email: string, passwort: string) => post('/api/auth/anmelden', { email, passwort }).then(json<Benutzer>),
   abmelden: () => post('/api/auth/abmelden').then(json),
+  pmAnmelden: (token: string) => post('/api/auth/pm', { token }).then(json<Benutzer>),
+  pmFirmen: () => fetch('/api/pm/firmen').then(json<PmFirma[]>),
+  projektExtern: (externeId: string, d: ProjektDaten) => post(`/api/projekte/extern/${encodeURIComponent(externeId)}`, d, 'PUT').then(json<Projekt>),
+
+  schluessel: () => fetch('/api/schluessel').then(json<ApiSchluessel[]>),
+  schluesselAnlegen: (name: string, rolle: Rolle) => post('/api/schluessel', { name, rolle }).then(json<ApiSchluessel>),
+  schluesselLoeschen: (id: string) => fetch(`/api/schluessel/${id}`, { method: 'DELETE' }),
+  webhookEreignisse: () => fetch('/api/webhooks/ereignisse').then(json<Record<string, string>>),
+  webhooks: () => fetch('/api/webhooks').then(json<Webhook[]>),
+  webhookAnlegen: (d: { url: string; ereignisse: string[]; beschreibung?: string }) => post('/api/webhooks', d).then(json<Webhook>),
+  webhookAendern: (id: string, d: Partial<Pick<Webhook, 'url' | 'ereignisse' | 'aktiv' | 'beschreibung'>>) => post(`/api/webhooks/${id}`, d, 'PATCH').then(json<Webhook>),
+  webhookLoeschen: (id: string) => fetch(`/api/webhooks/${id}`, { method: 'DELETE' }),
+  webhookTesten: (id: string) => post(`/api/webhooks/${id}/test`).then(json<{ status: string; ok: boolean }>),
 
   benutzer: () => fetch('/api/benutzer').then(json<Benutzer[]>),
   mandanten: () => fetch('/api/mandanten').then(json<Mandant[]>),
@@ -141,6 +191,16 @@ export const api = {
   preise: (id: string) => fetch(`/api/lvs/${id}/preise`).then(json<Record<string, Preisstatistik>>),
   konto: (id: string) => fetch(`/api/projekte/${id}/konto`).then(json<{ konto: Projektkonto; auswertung: KontoAuswertung; partnerVorschlaege: Partner[] }>),
   adressbuch: () => fetch('/api/partner').then(json<(Partner & { projekt: string })[]>),
+  /** Adressbuch inkl. der Firmen aus dem verbundenen Projektmanagement (falls vorhanden) */
+  adressbuchMitPm: async () => {
+    const [eigen, pm] = await Promise.all([api.adressbuch().catch(() => []), api.pmFirmen().catch(() => [] as PmFirma[])]);
+    const ausPm = pm.flatMap((f) => {
+      const adr = pmAdresse(f.adresse);
+      const basis = { rolle: '', firma: f.name, ...adr, telefon: f.telefon, email: f.email, projekt: 'Projektmanagement' };
+      return [{ id: `pm-${f.id}`, ...basis }, ...f.kontakte.map((k, i) => ({ id: `pm-${f.id}-${i}`, ...basis, ansprechpartner: k.name, telefon: k.telefon || f.telefon, email: k.email || f.email, anmerkung: k.funktion }))];
+    });
+    return [...ausPm, ...eigen] as (Partner & { projekt: string })[];
+  },
   projekt: (id: string) => fetch(`/api/projekte/${id}`).then(json<Projekt>),
   modulSpeichern: (id: string, modul: 'bautagebuch' | 'partner' | 'konto', daten: unknown) => post(`/api/projekte/${id}/modul/${modul}`, daten, 'PUT').then(json<Projekt>),
   kosten: (projektId: string) => fetch(`/api/projekte/${projektId}/kosten`).then(json<{ projekt: Projekt; plan: Kostenplan; verfolgung: Kostenverfolgung }>),
@@ -148,3 +208,13 @@ export const api = {
   auftrag: (id: string, bieterId: string) => post(`/api/lvs/${id}/auftrag`, { bieterId }).then(json<StoredLv>),
   exportUrl: (id: string, format: 'onlv' | 'onlb' | 'xlsx' | 'pdf' | 'docx' | 'x81' | 'x83' | 'x84' | 'x86' | 'preisspiegel-xlsx' | 'preisspiegel-pdf' | 'preisspiegel-lg-pdf' | 'rechnung-pdf' | 'vergabevermerk-pdf' | 'vergabevermerk-docx' | 'ausmass-pdf' | 'kalkulation-xlsx', query = '') => `/api/lvs/${id}/export/${format}${query}`,
 };
+
+/** „Straße 1, 4020 Linz“ → Teile */
+export function pmAdresse(a?: string): { strasse?: string; plz?: string; ort?: string } {
+  if (!a?.trim()) return {};
+  const teile = a.split(/,|\n/).map((t) => t.trim()).filter(Boolean);
+  const letzte = teile[teile.length - 1] ?? '';
+  const m = /^(?:[A-Z]{1,2}-)?(\d{4,5})\s+(.+)$/.exec(letzte);
+  if (m) return { strasse: teile.slice(0, -1).join(', ') || undefined, plz: m[1], ort: m[2] };
+  return { strasse: teile.join(', ') };
+}

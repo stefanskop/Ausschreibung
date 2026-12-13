@@ -10,6 +10,12 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 
 > **Zum Ausprobieren unter Windows** (ohne Programmierkenntnisse): siehe [ANLEITUNG-TEST.md](ANLEITUNG-TEST.md).
 
+**Phase 8 (Anbindung an das Projektmanagement)**
+
+- Gemeinsame Anmeldung mit dem Projektmanagement, Einbetten als Projekt-Reiter, Firmen und Kontakte von dort
+- Schnittstelle für andere Programme: API-Schlüssel, externe Projekt-IDs, Webhooks (z.B. „Auftrag erteilt“), Beschreibung unter `/api/docs`
+- Docker-Image für die Synology, siehe [docs/INTEGRATION.md](docs/INTEGRATION.md)
+
 **Phase 7 (BIM)**
 
 - **BIM-Mengenermittlung**: IFC-Modelle (IFC 2x3, IFC 4) einlesen, Bauteile nach Klasse, Geschoß, Typ, Material und Eigenschaften filtern,
@@ -124,6 +130,10 @@ Beim ersten Aufruf legen Sie im Browser das Administratorkonto an; weitere Benut
 Weitere Umgebungsvariablen: `PORT` (3000), `HOST` (127.0.0.1; für Zugriff im Netzwerk `0.0.0.0`),
 `DATA_DIR` (./data), `WEB_DIR` (../web/dist), `SECURE_COOKIES=1` (hinter HTTPS-Proxy),
 `ADMIN_EMAIL`/`ADMIN_PASSWORT`/`ADMIN_NAME` (Administrator automatisch anlegen).
+
+Anbindung an das Projektmanagement (`PM_URL`, `PM_ORIGIN`, …), API-Schlüssel, Webhooks und der
+Betrieb als Container auf der Synology: [docs/INTEGRATION.md](docs/INTEGRATION.md). Die Schnittstelle ist
+unter `/api/docs` beschrieben.
 
 Für den Betrieb im Netzwerk gehört ein HTTPS-Reverse-Proxy (z.B. Caddy oder nginx) vor den Server.
 
