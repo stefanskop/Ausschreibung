@@ -123,6 +123,12 @@ export function childText(e: XmlElement, name: string): string | undefined {
 // ---------------------------------------------------------------------------
 // Serialisierung
 
+/** Präfix, unter dem das ÖNORM-Namespace deklariert ist ('' = Standard-Namespace). */
+export function prefixFuer(rootDeclarations: Record<string, string>, namespace: string): string {
+  const k = Object.keys(rootDeclarations).find((x) => x.startsWith('xmlns:') && rootDeclarations[x] === namespace);
+  return k ? k.slice(6) : '';
+}
+
 export interface SerializeOptions {
   prefix: string;
   namespace: string;

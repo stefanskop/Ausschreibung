@@ -37,7 +37,7 @@ export function App() {
   return (
     <BenutzerContext.Provider value={status.anmeldungAktiv ? benutzer : null}>
       {seite.typ === 'lv' ? (
-        <LvEditor id={seite.id} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} onOpen={(id) => setSeite({ typ: 'lv', id })} />
+        <LvEditor key={seite.id} id={seite.id} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} onOpen={(id) => setSeite({ typ: 'lv', id })} />
       ) : (
         <div className="start">
           <header className="topbar">

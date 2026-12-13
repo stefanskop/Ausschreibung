@@ -8,6 +8,16 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 
 ## Stand
 
+**Phase 3 (Ausschreibung und Vergabe)**
+
+- **Bieterverwaltung** je LV mit Versanddatum; Unterlagen für Bieter als ONLV, Excel zum Ausfüllen und PDF
+- **Angebote einlesen** als Angebots-ONLV oder ausgefüllte Excel-Datei, mit Prüfbericht
+  (fehlende Preise, nicht angeboten, geänderte Mengen, Rechenfehler, unbekannte Positionen)
+- **Preisspiegel** mit Rang, Nachlass, LG-Summen, Differenz zum Billigstbieter und
+  Spekulationsprüfung (Abweichung vom Median, Preise 0), Ausdruck als Excel und PDF
+- **Vergabevorschlag** und **Auftrags-LV** mit den Preisen des gewählten Bieters
+- Angebots-LV (ONLV) mit Einheitspreisen, Preisanteilen und Positionspreisen lesen und schreiben
+
 **Phase 2 (Mehrbenutzer, Leistungsbücher)**
 
 - Mehrbenutzerbetrieb mit Anmeldung und Rollen (Leser, Bearbeiter, Administrator), Ersteinrichtung im Browser
@@ -24,6 +34,12 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
   LG/ULG-Nummer, Überschrift und Vorbemerkung bearbeiten
 - **ONLB-Export** und „Als eigenes Leistungsbuch speichern“ (Textbausteine ohne Mengen und Preise);
   verlustfreier Round-Trip für LB-HB 023 (2015 und 2021)
+- **Beteiligte** (Auftraggeber, vergebende Stelle, LV-Ersteller) als Formular, auch auf dem PDF-Deckblatt
+- **Wahlpositionen und Varianten** (Zuordnungskennzeichen, Variantennummer) mit Variantenzusammenstellung,
+  **Aufzahlungen** (Az) zur Bezugsposition
+- **Positionssperren**: Positionen, die jemand gerade bearbeitet, sind für andere schreibgeschützt
+- **Zusammenführen** paralleler Änderungen beim Speichern (Konflikte werden gemeldet, Rückgängig möglich)
+- ONLV/ONLB der Schemaversionen 2009, 2015 und 2021 werden gelesen und in ihrer Version wieder geschrieben
 
 **Phase 1 (Fundament)**
 

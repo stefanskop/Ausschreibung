@@ -5,6 +5,10 @@ import {
   addPosition,
   addUnterleistungsgruppe,
   allePositionen,
+  aufzahlungAnlegen,
+  BETEILIGTE,
+  beteiligterLesen,
+  beteiligterSetzen,
   einfuegen,
   findPosition,
   findUlg,
@@ -19,9 +23,14 @@ import {
   toPlainText,
   ulgSumme,
   umnummerieren,
+  variantenzusammenstellung,
   verschieben,
+  wahlpositionAnlegen,
   zaehltZurSumme,
+  zusammenfuehren,
   zusammenstellung,
+  type Beteiligter,
+  type Kommunikation,
   type Leistungsverzeichnis,
   type Position,
   type RichText,
@@ -32,10 +41,13 @@ import { RichTextView } from './RichTextView';
 import { RichTextEditor } from './RichTextEditor';
 import { darfBearbeiten, useBenutzer } from './App';
 import { LeistungsbuchDialog } from './LeistungsbuchDialog';
+import { Vergabe } from './Vergabe';
 
 type Auswahl = { lg?: string; ulg?: string };
 
-const PZ_KURZ: Record<string, string> = { normalposition: '', eventualposition: 'E', wahlposition: 'W', grundposition: 'G' };
+const PZ_KURZ: Record<string, string> = { normalposition: '', normalposition_einer_variante: '', eventualposition: 'E', wahlposition: 'W', grundposition: 'G' };
+const pzText = (p: Position) => `${PZ_KURZ[p.positionsart ?? ''] ?? ''}${p.zz ? ` ${p.zz}${p.variantennummer ? `/${p.variantennummer}` : ''}` : ''}`.trim();
+type Teilnehmer = { verbindung: string; name: string; positionen?: string[] };
 const ABLAGE_KEY = 'ausschreibung.zwischenablage';
 const MAX_HISTORY = 100;
 
@@ -54,10 +66,12 @@ function inEingabe(e: KeyboardEvent) {
   return t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName);
 }
 
-export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onOpen?: (id: string) => void }) {
+export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => void; onOpen?: (id: string) => void }) {
   const benutzer = useBenutzer();
+  const schreibrecht = darfBearbeiten(benutzer);
   const [lv, setLvState] = useState<Leistungsverzeichnis | null>(null);
-  const [anwesend, setAnwesend] = useState<{ verbindung: string; name: string }[]>([]);
+  const [anwesend, setAnwesend] = useState<Teilnehmer[]>([]);
+  const [verbunden, setVerbunden] = useState(false);
   const [fremdGespeichert, setFremdGespeichert] = useState<{ von?: string; version: number } | null>(null);
   const [lbDialog, setLbDialog] = useState(false);
   const [gruppeDialog, setGruppeDialog] = useState<string | null>(null);
@@ -69,9 +83,10 @@ export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onO
   const [posId, setPosId] = useState<string | null>(null);
   const [markiert, setMarkiert] = useState<Set<string>>(new Set());
   const anker = useRef<string | null>(null);
-  const [ansicht, setAnsicht] = useState<'lv' | 'kenndaten' | 'zusammenstellung'>('lv');
+  const [ansicht, setAnsicht] = useState<'lv' | 'kenndaten' | 'zusammenstellung' | 'vergabe'>('lv');
   const [suche, setSuche] = useState('');
   const [projekte, setProjekte] = useState<Projekt[]>([]);
+  const istLb = lv?.art === 'leistungsbuch';
 
   // Rückgängig/Wiederherstellen: unveränderliche Zustände in Stapeln
   const lvRef = useRef<Leistungsverzeichnis | null>(null);
@@ -80,7 +95,11 @@ export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onO
   const zukunft = useRef<Leistungsverzeichnis[]>([]);
   const [, rerender] = useState(0);
 
+  /** Zuletzt vom Server geladener/gespeicherter Stand (Basis für das Zusammenführen) */
+  const basisRef = useRef<Leistungsverzeichnis | null>(null);
+
   const setLv = (v: Leistungsverzeichnis) => {
+    basisRef.current = structuredClone(v);
     vergangen.current = [];
     zukunft.current = [];
     setLvState(v);
@@ -108,13 +127,17 @@ export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onO
     const es = api.events(id);
     es.onmessage = (m) => {
       const ev = JSON.parse(m.data) as LvEvent;
-      if (ev.typ === 'anwesend') setAnwesend(ev.teilnehmer.filter((t) => t.verbindung !== VERBINDUNG));
+      if (ev.typ === 'anwesend') {
+        setAnwesend(ev.teilnehmer.filter((t) => t.verbindung !== VERBINDUNG));
+        setVerbunden(ev.teilnehmer.some((t) => t.verbindung === VERBINDUNG));
+      }
       else if (ev.typ === 'gespeichert' && ev.verbindung !== VERBINDUNG && ev.version > versionRef.current) {
         if (!dirtyRef.current) {
           neuLaden().then(() => setMeldung({ text: `${ev.von ?? 'Jemand'} hat das LV gespeichert – aktualisiert.` }));
         } else setFremdGespeichert({ von: ev.von, version: ev.version });
       } else if (ev.typ === 'geloescht') setMeldung({ text: `${ev.von ?? 'Jemand'} hat dieses LV gelöscht.`, fehler: true });
     };
+    es.onerror = () => setVerbunden(false);
     return () => es.close();
   }, [id, neuLaden]);
 
@@ -158,24 +181,94 @@ export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onO
     rerender((x) => x + 1);
   }, []);
 
-  const speichern = useCallback(async () => {
+  /** Holt den neuesten Serverstand und führt die eigenen Änderungen hinein (Drei-Wege-Merge). */
+  const zusammenfuehrenMitServer = useCallback(async () => {
+    const cur = lvRef.current, basis = basisRef.current;
+    if (!cur || !basis) return null;
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    await new Promise((r) => setTimeout(r));
+    const s = await api.get(id);
+    const r = zusammenfuehren(basis, lvRef.current ?? cur, s.lv);
+    vergangen.current.push(lvRef.current ?? cur);
+    zukunft.current = [];
+    basisRef.current = structuredClone(s.lv);
+    lvRef.current = r.lv;
+    versionRef.current = s.version;
+    setLvState(r.lv);
+    setVersion(s.version);
+    setDirty(true);
+    setFremdGespeichert(null);
+    return r;
+  }, [id]);
+
+  const konfliktText = (r: NonNullable<Awaited<ReturnType<typeof zusammenfuehrenMitServer>>>) => {
+    const teile: string[] = [];
+    if (r.konflikte.length) {
+      const liste = r.konflikte.slice(0, 5).map((k) => k.bezeichnung).join(', ');
+      teile.push(`${r.konflikte.length} Konflikt(e): ${liste}${r.konflikte.length > 5 ? ' …' : ''} – dort gilt der Stand des anderen Benutzers (bzw. Ihre Änderung, wenn er das Element gelöscht hat). Ihr Stand ist mit „Rückgängig“ wiederherstellbar.`);
+    }
+    teile.push(...r.hinweise);
+    return teile.join(' ');
+  };
+
+  const speichern = useCallback(async (): Promise<boolean> => {
     const aktuell = lvRef.current;
-    if (!aktuell) return;
+    if (!aktuell) return false;
     // Offenen Editor zuerst übernehmen (blur)
     (document.activeElement as HTMLElement | null)?.blur?.();
     await new Promise((r) => setTimeout(r));
-    try {
-      const s = await api.save(lvRef.current ?? aktuell, versionRef.current);
+    const sichern = async () => {
+      const stand = lvRef.current ?? aktuell;
+      const s = await api.save(stand, versionRef.current);
+      basisRef.current = structuredClone(stand);
+      versionRef.current = s.version;
       setVersion(s.version);
       setDirty(false);
+    };
+    try {
+      await sichern();
       setMeldung({ text: 'Gespeichert' });
+      return true;
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) setFremdGespeichert({ version: Number(e.body.version) });
-      setMeldung({ text: (e as Error).message, fehler: true });
+      if (!(e instanceof ApiError && e.status === 409)) {
+        setMeldung({ text: (e as Error).message, fehler: true });
+        return false;
+      }
     }
-  }, []);
-  const schreibrecht = darfBearbeiten(benutzer);
-  const istLb = lv?.art === 'leistungsbuch';
+    // Jemand anderer hat inzwischen gespeichert: zusammenführen
+    try {
+      const r = await zusammenfuehrenMitServer();
+      if (!r) return false;
+      if (r.konflikte.length || r.hinweise.length) {
+        setMeldung({ text: `Zusammengeführt, aber noch nicht gespeichert. ${konfliktText(r)} Bitte prüfen und erneut speichern.`, fehler: true });
+        return false;
+      }
+      await sichern();
+      setMeldung({ text: `Ihre Änderungen wurden mit dem neueren Stand zusammengeführt und gespeichert (${r.uebernommen} Änderung(en)).` });
+      return true;
+    } catch (e) {
+      setMeldung({ text: (e as Error).message, fehler: true });
+      return false;
+    }
+  }, [zusammenfuehrenMitServer]);
+
+  // --- Positionssperren ----------------------------------------------------
+  /** Positionen, die gerade andere bearbeiten: posId → Name */
+  const fremdeSperren = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const t of anwesend) for (const p of t.positionen ?? []) m.set(p, t.name);
+    return m;
+  }, [anwesend]);
+  useEffect(() => {
+    if (!schreibrecht || !verbunden) return;
+    const t = setTimeout(() => { api.sperre(id, posId ? [posId] : []).catch(() => {}); }, 150);
+    return () => clearTimeout(t);
+  }, [id, posId, verbunden, schreibrecht]);
+  const gesperrt = (ids: string[]) => {
+    const g = ids.filter((x) => fremdeSperren.has(x));
+    if (g.length) setMeldung({ text: `${g.length} Position(en) werden gerade von ${[...new Set(g.map((x) => fremdeSperren.get(x)))].join(', ')} bearbeitet.`, fehler: true });
+    return g.length > 0;
+  };
 
   // --- Auswahl, Zwischenablage ------------------------------------------
   const ausgewaehlt = () => (markiert.size ? [...markiert] : posId ? [posId] : []);
@@ -205,11 +298,11 @@ export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onO
 
   const aktionLoeschen = useCallback(() => {
     const ids = markiert.size ? [...markiert] : posId ? [posId] : [];
-    if (!ids.length || !confirm(`${ids.length} Position(en) löschen?`)) return;
+    if (!ids.length || gesperrt(ids) || !confirm(`${ids.length} Position(en) löschen?`)) return;
     mutate((d) => { loeschen(d, ids); });
     setMarkiert(new Set());
     setPosId(null);
-  }, [markiert, posId, mutate]);
+  }, [markiert, posId, mutate, fremdeSperren]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -250,6 +343,7 @@ export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onO
 
   const aktuell = posId ? findPosition(lv, posId) : undefined;
   const zs = zusammenstellung(lv);
+  const varianten = ansicht === 'zusammenstellung' ? variantenzusammenstellung(lv) : [];
   const exp = (f: 'onlv' | 'onlb' | 'xlsx' | 'pdf', q = '') => {
     if (dirty) setMeldung({ text: 'Hinweis: Export verwendet den zuletzt gespeicherten Stand.', fehler: true });
     window.open(api.exportUrl(lv.id, f, q), '_blank');
@@ -296,6 +390,7 @@ export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onO
           <button className={ansicht === 'lv' ? 'active' : ''} onClick={() => setAnsicht('lv')}>{istLb ? 'Leistungsbuch' : 'LV'}</button>
           <button className={ansicht === 'kenndaten' ? 'active' : ''} onClick={() => setAnsicht('kenndaten')}>Projektdaten</button>
           {!istLb && <button className={ansicht === 'zusammenstellung' ? 'active' : ''} onClick={() => setAnsicht('zusammenstellung')}>Zusammenstellung</button>}
+          {lv.art === 'ausschreibungs-lv' && <button className={ansicht === 'vergabe' ? 'active' : ''} onClick={() => setAnsicht('vergabe')}>Vergabe</button>}
         </nav>
         <span className="spacer" />
         {anwesend.length > 0 && (
@@ -344,9 +439,14 @@ export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onO
       {meldung && <div className={meldung.fehler ? 'error banner' : 'ok banner'} onClick={() => setMeldung(null)}>{meldung.text}</div>}
       {fremdGespeichert && (
         <div className="warn">
-          {fremdGespeichert.von ?? 'Jemand anderer'} hat eine neuere Version gespeichert (Version {fremdGespeichert.version}). Ihre ungespeicherten Änderungen können so nicht gespeichert werden.
+          {fremdGespeichert.von ?? 'Jemand anderer'} hat eine neuere Version gespeichert (Version {fremdGespeichert.version}). Ihre Änderungen werden beim Speichern automatisch zusammengeführt.
           <button className="btn small" onClick={() => { if (confirm('Eigene Änderungen verwerfen und neu laden?')) neuLaden(); }}>Neu laden</button>
-          <button className="btn small" onClick={aktionKopieren}>Markierte Positionen kopieren (danach neu laden und einfügen)</button>
+          <button className="btn small primary" onClick={async () => {
+            try {
+              const r = await zusammenfuehrenMitServer();
+              if (r) setMeldung({ text: r.konflikte.length || r.hinweise.length ? `Zusammengeführt. ${konfliktText(r)}` : `Zusammengeführt (${r.uebernommen} eigene Änderung(en) übernommen). Bitte speichern.`, fehler: r.konflikte.length > 0 });
+            } catch (e) { setMeldung({ text: (e as Error).message, fehler: true }); }
+          }}>Änderungen zusammenführen</button>
         </div>
       )}
       {lbDialog && (
@@ -401,6 +501,17 @@ export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onO
       )}
 
       {ansicht === 'kenndaten' && <fieldset className="plain" disabled={!schreibrecht}><Kenndaten lv={lv} mutate={mutate} projekte={projekte} /></fieldset>}
+      {ansicht === 'vergabe' && (
+        <Vergabe
+          lv={lv}
+          schreibrecht={schreibrecht}
+          mutate={mutate}
+          sichern={async () => (!dirty || (await speichern()) ? versionRef.current : null)}
+          uebernehmen={(neu, v) => { setLv(neu); setVersion(v); versionRef.current = v; setDirty(false); }}
+          meldung={(text, fehler) => setMeldung({ text, fehler })}
+          onOpen={onOpen}
+        />
+      )}
       {ansicht === 'zusammenstellung' && (
         <main className="pad">
           <table className="grid narrow">
@@ -412,6 +523,23 @@ export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onO
               <tr className="sum"><td /><td>Angebotspreis brutto</td><td className="num">{formatDecimal(zs.angebotspreisBrutto)}</td></tr>
             </tbody>
           </table>
+          {varianten.length > 0 && <>
+            <h3>Variantenzusammenstellung</h3>
+            <table className="grid narrow">
+              <thead><tr><th>ZZ</th><th>Variante</th><th>Wahlpositionen</th><th className="num">ersetzt (Normal)</th><th className="num">Wahl</th><th className="num">Leistungssumme</th><th className="num">Differenz</th></tr></thead>
+              <tbody>
+                {varianten.map((v) => (
+                  <tr key={`${v.zz}/${v.variantennummer}`}>
+                    <td>{v.zz}</td><td>{v.variantennummer}</td><td className="mono small">{v.positionen.join(', ')}</td>
+                    <td className="num">{formatDecimal(v.normalSumme)}</td><td className="num">{formatDecimal(v.wahlSumme)}</td>
+                    <td className="num">{formatDecimal(v.leistungssumme)}</td>
+                    <td className={`num ${v.differenz.startsWith('-') ? 'gut' : ''}`}>{v.differenz.startsWith('-') ? '' : '+'}{formatDecimal(v.differenz)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="muted small">Je Zuordnungskennzeichen ersetzen die Wahlpositionen einer Variante die Normalpositionen mit demselben ZZ. Werte netto ohne Nachlass.</p>
+          </>}
         </main>
       )}
 
@@ -463,10 +591,20 @@ export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onO
                   mutate((d) => { const k = posId && findPosition(d, posId); if (k) neu = addFolgeposition(k.gt).id; });
                   setTimeout(() => { setPosId(neu); setMarkiert(new Set([neu])); });
                 }}>+ Folgeposition</button>
+                {!istLb && <>
+                  <button className="btn small" disabled={!aktuell} title="Wahlposition (Variante) zur gewählten Normalposition anlegen" onClick={() => {
+                    let neu = '';
+                    if (mutate((d) => { neu = wahlpositionAnlegen(d, posId!)?.id ?? ''; })) setTimeout(() => { setPosId(neu); setMarkiert(new Set([neu])); });
+                  }}>+ Wahlposition</button>
+                  <button className="btn small" disabled={!aktuell} title="Aufzahlung (Az) zur gewählten Position anlegen" onClick={() => {
+                    let neu = '';
+                    if (mutate((d) => { neu = aufzahlungAnlegen(d, posId!)?.id ?? ''; })) setTimeout(() => { setPosId(neu); setMarkiert(new Set([neu])); });
+                  }}>+ Aufzahlung</button>
+                </>}
                 <span className="sep" />
                 <button className="btn small" disabled={!anzahlMarkiert} onClick={aktionKopieren} title="Strg+C">Kopieren</button>
                 <button className="btn small" disabled={!ablageVorhanden || !ulgAktiv} onClick={aktionEinfuegen} title="Strg+V – in die gewählte ULG">Einfügen</button>
-                <button className="btn small" disabled={!anzahlMarkiert} onClick={() => setVerschiebenDialog(true)}>Verschieben …</button>
+                <button className="btn small" disabled={!anzahlMarkiert} onClick={() => { if (!gesperrt(ausgewaehlt())) setVerschiebenDialog(true); }}>Verschieben …</button>
                 <button className="btn small" disabled={!ulgAktiv} title="Frei formulierte Positionen der ULG lückenlos neu nummerieren" onClick={() => {
                   let z: Record<string, string> = {};
                   if (mutate((d) => { const f = findUlg(d, auswahl.ulg!); if (f) z = umnummerieren(f.lg, f.ulg); })) {
@@ -489,9 +627,9 @@ export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onO
                     const sel = markiert.has(pos.id) || (!markiert.size && pos.id === posId);
                     return (
                       <tr key={pos.id} className={`clickable ${sel ? 'sel' : ''} ${pos.einheit === undefined ? 'textpos' : ''}`} onClick={(e) => klickZeile(e, pos.id)}>
-                        <td className="mono">{nr}{pos.mfv}</td>
+                        <td className="mono">{nr}{pos.mfv}{fremdeSperren.has(pos.id) && <span className="lock" title={`Wird von ${fremdeSperren.get(pos.id)} bearbeitet`}> 🔒 {fremdeSperren.get(pos.id)}</span>}</td>
                         <td>{pos.stichwort ?? `${pos.stichwortKurz ?? ''} ${pos.stichwortLuecke ?? ''}`}</td>
-                        {!istLb && <td>{PZ_KURZ[pos.positionsart ?? ''] ?? ''}</td>}
+                        {!istLb && <td className="nowrap">{pzText(pos)}</td>}
                         {!istLb && <td className={`num ${pos.einheit !== undefined && Number(pos.menge ?? 0) === 0 ? 'zero' : ''}`}>{formatDecimal(pos.menge)}</td>}
                         <td>{pos.einheit}</td>
                         {!istLb && <>
@@ -521,7 +659,8 @@ export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onO
                 anzahlImGrundtext={aktuell.gt.positionen.length}
                 update={updatePos}
                 updateGrundtext={updateGrundtext}
-                readOnly={!schreibrecht}
+                readOnly={!schreibrecht || fremdeSperren.has(aktuell.pos.id)}
+                gesperrtVon={fremdeSperren.get(aktuell.pos.id)}
                 leistungsbuch={istLb}
               />
             ) : (
@@ -535,8 +674,9 @@ export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onO
 }
 
 function PositionDetail({
-  nr, pos, grundtext, anzahlImGrundtext, update, updateGrundtext, readOnly, leistungsbuch,
+  nr, pos, grundtext, anzahlImGrundtext, update, updateGrundtext, readOnly, leistungsbuch, gesperrtVon,
 }: {
+  gesperrtVon?: string;
   nr: string;
   pos: Position;
   grundtext?: RichText;
@@ -554,6 +694,7 @@ function PositionDetail({
   );
   return (
     <fieldset className="pad plain" disabled={readOnly}>
+      {gesperrtVon && <div className="warn small">🔒 {gesperrtVon} bearbeitet diese Position gerade. Sie ist für Sie schreibgeschützt.</div>}
       <h3 className="mono">{nr}{pos.mfv} {pos.herkunftskennzeichen && <span className="badge">{pos.herkunftskennzeichen}</span>} {pos.vorbemerkungskennzeichen && <span className="badge">{pos.vorbemerkungskennzeichen}</span>}</h3>
       <label>Stichwort
         <input value={pos.stichwort ?? pos.stichwortKurz ?? ''} onChange={(e) => update(pos.stichwortKurz !== undefined ? { stichwortKurz: e.target.value } : { stichwort: e.target.value })} />
@@ -563,13 +704,32 @@ function PositionDetail({
           <label>Menge<input className="num" defaultValue={pos.menge?.replace('.', ',')} onBlur={(e) => update({ menge: normalizeDecimal(e.target.value) })} /></label>
           <label>EH<input value={pos.einheit ?? ''} onChange={(e) => update({ einheit: e.target.value })} /></label>
           <label>Positionsart
-            <select value={pos.positionsart ?? 'normalposition'} onChange={(e) => update({ positionsart: e.target.value })}>
+            <select value={pos.positionsart ?? 'normalposition'} onChange={(e) => {
+              const art = e.target.value;
+              update(art === 'wahlposition'
+                ? { positionsart: art, zz: pos.zz || '01', variantennummer: pos.variantennummer && pos.variantennummer !== '0' ? pos.variantennummer : '1' }
+                : { positionsart: art, variantennummer: art === 'normalposition_einer_variante' ? pos.variantennummer ?? '0' : undefined });
+            }}>
               <option value="normalposition">Normalposition</option>
-              <option value="eventualposition">Eventualposition</option>
               <option value="wahlposition">Wahlposition</option>
-              <option value="grundposition">Grundposition</option>
+              <option value="eventualposition">Eventualposition</option>
+              {!['normalposition', 'wahlposition', 'eventualposition'].includes(pos.positionsart ?? 'normalposition') && <option value={pos.positionsart}>{pos.positionsart}</option>}
             </select>
           </label>
+        </div>
+      )}
+      {istMenge && !leistungsbuch && (
+        <div className="row">
+          <label title="Zuordnungskennzeichen: verbindet Normal- und Wahlpositionen einer Gruppe (2 Zeichen, z.B. 01)">Zuordnungskennz. (ZZ)
+            <input maxLength={2} value={pos.zz ?? ''} placeholder="–" onChange={(e) => update({ zz: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') || undefined })} />
+          </label>
+          {pos.positionsart === 'wahlposition' || pos.positionsart === 'normalposition_einer_variante' ? (
+            <label>Variante
+              <select value={pos.variantennummer ?? ''} onChange={(e) => update({ variantennummer: e.target.value })}>
+                {(pos.positionsart === 'wahlposition' ? '123456789' : '0123456789').split('').map((v) => <option key={v} value={v}>{v}</option>)}
+              </select>
+            </label>
+          ) : <label />}
         </div>
       )}
       {istMenge && leistungsbuch && (
@@ -682,7 +842,58 @@ function Kenndaten({ lv, mutate, projekte }: { lv: Leistungsverzeichnis; mutate:
         {feld('Preisbasis', 'preisbasis', 'date')}
         {feld('Währung', 'waehrung')}
       </>}
+      {lv.art !== 'leistungsbuch' && BETEILIGTE.filter((b) => !b.nurAngebot || lv.art === 'angebots-lv').map(({ rolle, titel }) => (
+        <BeteiligterForm key={rolle} titel={titel} wert={beteiligterLesen(lv.kenndaten[rolle])}
+          onChange={(b) => mutate((d) => beteiligterSetzen(d.kenndaten, rolle, b))} />
+      ))}
       <p className="muted small">Quelle: {lv.quelle?.format} {lv.quelle?.dateiname} {lv.quelle?.programmsystem && `(${lv.quelle.programmsystem})`}</p>
     </main>
+  );
+}
+
+/** Formular für einen Beteiligten; Änderungen werden beim Verlassen eines Feldes übernommen. */
+function BeteiligterForm({ titel, wert, onChange }: { titel: string; wert: Beteiligter; onChange: (b: Beteiligter) => void }) {
+  const [b, setB] = useState<Beteiligter>(wert);
+  const wertKey = JSON.stringify(wert);
+  useEffect(() => { setB(JSON.parse(wertKey)); }, [wertKey]);
+  const commit = (n: Beteiligter) => { if (JSON.stringify(n) !== wertKey) onChange(n); };
+  const leer = (v: string) => (v.trim() === '' ? undefined : v);
+  const feld = (label: string, key: keyof Kommunikation | 'name' | 'nachname' | 'vorname', opts: { breite?: number; ph?: string; max?: number } = {}) => (
+    <label style={opts.breite ? { flex: opts.breite } : undefined}>{label}
+      <input value={(b[key] as string | undefined) ?? ''} placeholder={opts.ph} maxLength={opts.max ?? 80}
+        onChange={(e) => setB({ ...b, [key]: leer(e.target.value) })} onBlur={() => commit(b)} />
+    </label>
+  );
+  const kfeld = (label: string, key: keyof Kommunikation) => (
+    <label>{label}
+      <input value={b.kontakt?.[key] ?? ''} maxLength={80}
+        onChange={(e) => setB({ ...b, kontakt: { ...b.kontakt, [key]: leer(e.target.value) } })} onBlur={() => commit(b)} />
+    </label>
+  );
+  return (
+    <fieldset className="beteiligter">
+      <legend>{titel}</legend>
+      <div className="row">
+        <label style={{ flex: '0 0 130px' }}>Art
+          <select value={b.art} onChange={(e) => { const n = { ...b, art: e.target.value as Beteiligter['art'] }; setB(n); commit(n); }}>
+            <option value="firma">Firma / Stelle</option>
+            <option value="person">Person</option>
+          </select>
+        </label>
+        {b.art === 'firma' ? feld('Name', 'name', { breite: 3, max: 60 }) : <>{feld('Nachname', 'nachname', { breite: 2, max: 60 })}{feld('Vorname', 'vorname', { breite: 2, max: 60 })}</>}
+      </div>
+      <div className="row">
+        {feld('Straße', 'strasse', { breite: 3, max: 60 })}
+        {feld('PLZ', 'plz', { breite: 1, max: 10 })}
+        {feld('Ort', 'ort', { breite: 2, max: 60 })}
+        {feld('Land', 'land', { breite: 1, ph: 'AUT', max: 3 })}
+      </div>
+      <div className="row">{feld('Telefon', 'telefon', { max: 30 })}{feld('Fax', 'fax', { max: 30 })}{feld('E-Mail', 'email')}{feld('Internet', 'www')}</div>
+      {b.art === 'firma' && (
+        <div className="row">
+          {feld('Kontaktperson Nachname', 'nachname', { max: 60 })}{feld('Vorname', 'vorname', { max: 60 })}{kfeld('Telefon', 'telefon')}{kfeld('E-Mail', 'email')}
+        </div>
+      )}
+    </fieldset>
   );
 }

@@ -1,7 +1,7 @@
 /**
  * Export eines LV als ONLV-Datei (ÖNORM A 2063, Ausschreibungs-LV).
  */
-import { el, serializeXml, textEl, type XmlChild, type XmlElement } from '../xml/tree.js';
+import { el, prefixFuer, serializeXml, textEl, type XmlChild, type XmlElement } from '../xml/tree.js';
 import type {
   GruppenEigenschaften,
   Grundtextnummer,
@@ -12,6 +12,11 @@ import type {
   RichText,
   Unterleistungsgruppe,
 } from '../model.js';
+import { positionsbetrag } from '../calc.js';
+import { normalizeDecimal, toScaled, fromScaled } from '../util/decimal.js';
+
+/** Betrag mit 2 Nachkommastellen (ÖNORM betrag.type) */
+const fmt2 = (v: string) => fromScaled(toScaled(normalizeDecimal(v) ?? '0', 2), 2);
 
 export const ONLV_NAMESPACE_2015 = 'http://www.oenorm.at/schema/A2063/2015-07-15';
 export const PROGRAMMNAME = 'Ausschreibung (Open Source)';
@@ -31,7 +36,7 @@ export function exportOnlv(lv: Leistungsverzeichnis, opts: OnlvExportOptions = {
     'xsi:schemaLocation': `${namespace} onlv.xsd`,
     'xmlns:on': namespace,
   };
-  return serializeXml(buildOnlvTree(lv, opts), { prefix: 'on', namespace, rootDeclarations });
+  return serializeXml(buildOnlvTree(lv, opts), { prefix: prefixFuer(rootDeclarations, namespace), namespace, rootDeclarations });
 }
 
 export function buildOnlvTree(lv: Leistungsverzeichnis, opts: OnlvExportOptions = {}): XmlElement {
@@ -49,7 +54,7 @@ export function buildOnlvTree(lv: Leistungsverzeichnis, opts: OnlvExportOptions 
     textEl('preiserstellungsverfahren', lv.preiserstellungsverfahren),
     ...lv.leistungsbuecher,
     ...(lv.gliederungExtra ?? []),
-    el('lg-liste', {}, lv.leistungsgruppen.map((lg) => writeLg(lg))),
+    el('lg-liste', {}, lv.leistungsgruppen.map((lg) => writeLg(lg, lv.art === 'angebots-lv' ? 'angebot' : 'lv'))),
   ]));
   // Schema-Reihenfolge: svb liegt zwischen erglb und lg-liste und ist in gliederungExtra
 
@@ -111,11 +116,12 @@ function writeKenndaten(k: Kenndaten): XmlElement {
       preisanteilmodell: k.preisanteilmodell ?? el('preisanteilmodell', {}, [el('keinepreisanteile')]),
       wkz: textEl('wkz', k.waehrung ?? 'EUR'),
       preisbasis: textEl('preisbasis', k.preisbasis),
+      bieter_auftragnehmer: k.bieter,
     },
     k.extra,
     k.order,
     ['lvcode', 'vorhaben', 'lvbezeichnung', 'auftraggeber', 'vergebendestelle', 'lversteller',
-      'bearbeitungsstand', 'preisanteilmodell', 'wkz', 'preisbasis'],
+      'bearbeitungsstand', 'preisanteilmodell', 'wkz', 'preisbasis', 'angebotsfrist', 'bieter_auftragnehmer'],
   ));
 }
 
@@ -134,7 +140,7 @@ function writeEigenschaften(name: string, g: GruppenEigenschaften): XmlElement {
 }
 
 /** 'lv' = Leistungsverzeichnis (ONLV), 'lb' = Leistungsbeschreibung (ONLB, ohne Mengen) */
-export type Modus = 'lv' | 'lb';
+export type Modus = 'lv' | 'lb' | 'angebot';
 
 export function writeLg(lg: Leistungsgruppe, modus: Modus = 'lv'): XmlElement {
   return el('lg', { nr: lg.nr }, [
@@ -171,13 +177,20 @@ function writeGrundtext(gt: Grundtextnummer, modus: Modus): XmlElement {
   return el('grundtextnr', { nr: gt.nr }, children);
 }
 
+function writePzzv(p: Position): XmlElement {
+  return el('pzzv', {}, [el(p.positionsart ?? 'normalposition', {}, [
+    textEl('zz', p.zz || undefined),
+    textEl('variantennummer', p.variantennummer || undefined),
+  ].filter((x): x is XmlElement => !!x))]);
+}
+
 function writePosition(p: Position, modus: Modus = 'lv'): XmlElement {
   const attrs: Record<string, string> = {};
   if (p.typ === 'folgeposition') attrs.ftnr = p.ftnr ?? '';
-  if (modus === 'lv' || p.mfv !== undefined) attrs.mfv = p.mfv ?? '';
+  if (modus !== 'lb' || p.mfv !== undefined) attrs.mfv = p.mfv ?? '';
   const hasPzzvExtra = p.extra?.some((e) => e.name === 'pzzv');
   // Im Leistungsbuch gibt es keine Mengen, Positionsarten oder Leistungsteile
-  const mengenPos = modus === 'lv' && (p.einheit !== undefined || p.menge !== undefined);
+  const mengenPos = modus !== 'lb' && (p.einheit !== undefined || p.menge !== undefined);
   const eig = el('pos-eigenschaften', {}, ordered(
     {
       stichwort: p.stichwortKurz === undefined ? textEl('stichwort', p.stichwort ?? '') : undefined,
@@ -187,17 +200,24 @@ function writePosition(p: Position, modus: Modus = 'lv'): XmlElement {
       herkunftskennzeichen: textEl('herkunftskennzeichen', p.herkunftskennzeichen),
       vorbemerkungskennzeichen: textEl('vorbemerkungskennzeichen', p.vorbemerkungskennzeichen),
       einheit: textEl('einheit', p.einheit),
-      pzzv: !hasPzzvExtra && mengenPos ? el('pzzv', {}, [el(p.positionsart ?? 'normalposition')]) : undefined,
-      leistungsteil: modus === 'lv' ? textEl('leistungsteil', p.leistungsteil ?? (mengenPos ? '1' : undefined)) : undefined,
-      lvmenge: modus === 'lv' ? textEl('lvmenge', p.menge) : undefined,
-      nichtangeboten: modus === 'lv' && p.nichtAngeboten
+      pzzv: !hasPzzvExtra && mengenPos ? writePzzv(p) : undefined,
+      leistungsteil: modus !== 'lb' ? textEl('leistungsteil', p.leistungsteil ?? (mengenPos ? '1' : undefined)) : undefined,
+      lvmenge: modus !== 'lb' ? textEl('lvmenge', p.menge) : undefined,
+      nichtangeboten: modus !== 'lb' && p.nichtAngeboten && !(modus === 'angebot' && p.einheitspreis)
         ? textEl('nichtangeboten', typeof p.nichtAngeboten === 'string' ? p.nichtAngeboten : '')
         : undefined,
+      preis: modus === 'angebot' && mengenPos && p.einheitspreis ? el('preis', {}, [
+        ...(p.preisanteilLohn !== undefined && p.preisanteilSonstiges !== undefined
+          ? [el('preisanteil1', {}, [fmt2(p.preisanteilLohn)]), el('preisanteil2', {}, [fmt2(p.preisanteilSonstiges)])]
+          : []),
+        el('gesamt', {}, [fmt2(p.einheitspreis)]),
+      ]) : undefined,
+      pospreis: modus === 'angebot' && mengenPos && p.einheitspreis ? el('pospreis', {}, [positionsbetrag(p) ?? '0.00']) : undefined,
     },
     modus === 'lb' ? p.extra?.filter((e) => e.name !== 'pzzv') : p.extra,
     p.order,
     ['stichwort', 'stichwort-kurz', 'stichwort-luecke', 'langtext', 'herkunftskennzeichen', 'vorbemerkungskennzeichen',
-      'einheit', 'pzzv', 'leistungsteil', 'lvmenge', 'nichtangeboten'],
+      'einheit', 'pzzv', 'leistungsteil', 'lvmenge', 'nichtangeboten', 'preis', 'pospreis'],
   ));
   return el(p.typ, attrs, [eig, ...(p.extraOuter ?? [])]);
 }

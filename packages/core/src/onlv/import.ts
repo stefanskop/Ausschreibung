@@ -101,6 +101,7 @@ function readKenndaten(e: XmlElement): Kenndaten {
       case 'auftraggeber': k.auftraggeber = c; break;
       case 'vergebendestelle': k.vergebendeStelle = c; break;
       case 'lversteller': k.lvErsteller = c; break;
+      case 'bieter_auftragnehmer': k.bieter = c; break;
       case 'bearbeitungsstand': k.bearbeitungsstand = textOf(c); break;
       case 'preisanteilmodell': k.preisanteilmodell = c; break;
       case 'wkz': k.waehrung = textOf(c); break;
@@ -203,13 +204,24 @@ function readPosition(e: XmlElement): Position {
       case 'pzzv': {
         const art = childElements(c)[0];
         p.positionsart = art?.name ?? 'normalposition';
-        // Komplexe Positionszusätze (z.B. Wahlpositions-Gruppen) unverändert mitführen
-        if (art && (art.children.length || Object.keys(art.attrs).length)) extra.push(c);
+        if (art) {
+          p.zz = childText(art, 'zz');
+          p.variantennummer = childText(art, 'variantennummer');
+          // Unbekannte Positionszusätze unverändert mitführen
+          const bekannt = childElements(art).every((x) => x.name === 'zz' || x.name === 'variantennummer');
+          if (!bekannt || Object.keys(art.attrs).length) { extra.push(c); p.zz = p.variantennummer = undefined; }
+        }
         break;
       }
       case 'leistungsteil': p.leistungsteil = textOf(c); break;
       case 'lvmenge': p.menge = textOf(c); break;
       case 'nichtangeboten': p.nichtAngeboten = textOf(c) || true; break;
+      case 'preis':
+        p.einheitspreis = childText(c, 'gesamt');
+        p.preisanteilLohn = childText(c, 'preisanteil1');
+        p.preisanteilSonstiges = childText(c, 'preisanteil2');
+        break;
+      case 'pospreis': p.pospreis = textOf(c); break;
       default: extra.push(c);
     }
   }

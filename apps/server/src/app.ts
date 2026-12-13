@@ -14,6 +14,9 @@ import { randomUUID } from 'node:crypto';
 import { unzipSync } from 'fflate';
 import {
   alsLeistungsbuch,
+  angebotAusLv,
+  angebotAusTabelle,
+  auftragsLv,
   createLv,
   decodeXml,
   exportOnlb,
@@ -32,6 +35,8 @@ import {
 } from '@ausschreibung/core';
 import { exportXlsx } from '@ausschreibung/core/export/xlsx';
 import { exportPdf } from '@ausschreibung/core/export/pdf';
+import { exportPreisspiegelPdf, exportPreisspiegelXlsx } from '@ausschreibung/core/export/preisspiegel';
+import { tabelleAusXlsx } from '@ausschreibung/core/angebot-xlsx';
 import { VersionConflictError, type Bearbeiter, type LvRepository, type Projekt, type ProjektRepository } from './repository.js';
 import { BenutzerService, darf, EingabeFehler, SESSION_COOKIE, SESSION_MAX_AGE, type Benutzer, type Rolle } from './auth.js';
 import { EventHub } from './events.js';
@@ -298,6 +303,17 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
     req.raw.on('close', leave);
   });
 
+  /** Positionssperren: der Client meldet, welche Positionen er gerade bearbeitet. */
+  app.post<{ Params: { id: string }; Body: { positionen?: string[] } }>('/api/lvs/:id/sperre', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    const verbindung = verbindungVon(req);
+    if (!verbindung) return reply.code(400).send({ fehler: 'Verbindungskennung fehlt' });
+    const positionen = Array.isArray(req.body?.positionen) ? req.body.positionen.filter((p) => typeof p === 'string').slice(0, 500) : [];
+    const r = hub.sperren(req.params.id, verbindung, positionen);
+    if (!r.ok) return reply.code(409).send({ fehler: 'Keine Live-Verbindung zu diesem LV', belegt: {} });
+    return { belegt: r.belegt };
+  });
+
   app.get<{ Params: { id: string } }>('/api/lvs/:id/zusammenstellung', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
     const s = await laden(req.params.id, reply);
@@ -318,6 +334,65 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
       return reply.code(201).send(await repo.save(lb, undefined, bearbeiter(req)));
     },
   );
+
+  // --- Vergabe ---------------------------------------------------------------
+  /**
+   * Angebot eines Bieters einlesen (Angebots-ONLV oder ausgefülltes Excel).
+   * Das Angebot wird am LV gespeichert; ein vorhandenes Angebot desselben Bieters wird ersetzt.
+   */
+  app.post<{ Params: { id: string }; Querystring: { bieter?: string; dateiname?: string; version?: string }; Body: Buffer }>(
+    '/api/lvs/:id/angebote/import',
+    async (req, reply) => {
+      if (!erlaubt(req, reply, 'bearbeiter')) return;
+      const s = await laden(req.params.id, reply);
+      if (!s) return;
+      const bieterId = req.query.bieter ?? '';
+      if (!s.lv.vergabe?.bieter.some((b) => b.id === bieterId)) return reply.code(400).send({ fehler: 'Bitte zuerst den Bieter anlegen und speichern.' });
+      if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ fehler: 'Datei als application/octet-stream senden' });
+      const dateiname = req.query.dateiname ?? 'angebot';
+      let ergebnis: ReturnType<typeof angebotAusLv>;
+      try {
+        const bytes = new Uint8Array(req.body);
+        if (/\.xlsx$/i.test(dateiname)) {
+          ergebnis = angebotAusTabelle(s.lv, await tabelleAusXlsx(bytes), bieterId, dateiname);
+        } else {
+          const datei = importBytes(dateiname, bytes);
+          if (datei.art === 'leistungsbuch') return reply.code(400).send({ fehler: 'Das ist ein Leistungsbuch, kein Angebot.' });
+          ergebnis = angebotAusLv(s.lv, datei, bieterId, dateiname);
+        }
+      } catch (e) {
+        if (e instanceof FormatNichtUnterstuetzt) return reply.code(415).send({ fehler: e.message, format: e.format });
+        return reply.code(400).send({ fehler: (e as Error).message });
+      }
+      if (ergebnis.bericht.anzahlPreise === 0) return reply.code(400).send({ fehler: 'Die Datei enthält keine Einheitspreise zu Positionen dieses LV.', bericht: ergebnis.bericht });
+      const lv = structuredClone(s.lv);
+      const v = lv.vergabe!;
+      const alt = v.angebote.find((a) => a.bieterId === bieterId);
+      if (alt) ergebnis.angebot.nachlassProzent = alt.nachlassProzent;
+      v.angebote = [...v.angebote.filter((a) => a.bieterId !== bieterId), ergebnis.angebot];
+      try {
+        const neu = await repo.save(lv, req.query.version ? Number(req.query.version) : s.version, bearbeiter(req));
+        hub.publish(lv.id, { typ: 'gespeichert', version: neu.version, von: req.benutzer?.name, verbindung: verbindungVon(req) });
+        return { ...neu, bericht: ergebnis.bericht };
+      } catch (e) {
+        if (e instanceof VersionConflictError) return reply.code(409).send({ fehler: e.message, version: e.current });
+        throw e;
+      }
+    },
+  );
+
+  /** Auftrags-LV aus dem Angebot eines Bieters erstellen (neues LV im selben Projekt). */
+  app.post<{ Params: { id: string }; Body: { bieterId: string } }>('/api/lvs/:id/auftrag', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    const s = await laden(req.params.id, reply);
+    if (!s) return;
+    try {
+      const lv = auftragsLv(s.lv, req.body?.bieterId);
+      return reply.code(201).send(await repo.save(lv, undefined, bearbeiter(req)));
+    } catch (e) {
+      return reply.code(400).send({ fehler: (e as Error).message });
+    }
+  });
 
   /** Positionen aus einem Leistungsbuch in das LV übernehmen. */
   app.post<{ Params: { id: string }; Body: { lbId: string; auswahl: LbAuswahl[]; version?: number } }>(
@@ -362,6 +437,10 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
           return send(await exportPdf(lv, { mitPreisen: req.query.preise === '1', langtext: req.query.kurz !== '1' }), 'application/pdf', 'pdf');
         case 'onlb':
           return send(exportOnlb(lv, { dateiname: `${base}.onlb` }), 'application/xml; charset=utf-8', 'onlb');
+        case 'preisspiegel-xlsx':
+          return send(await exportPreisspiegelXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
+        case 'preisspiegel-pdf':
+          return send(await exportPreisspiegelPdf(lv), 'application/pdf', 'pdf');
         default:
           return reply.code(400).send({ fehler: `Unbekanntes Exportformat: ${req.params.format}` });
       }

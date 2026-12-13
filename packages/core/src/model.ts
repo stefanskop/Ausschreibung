@@ -12,6 +12,7 @@
  *   Export unverändert wieder ausgegeben (verlustfreier Round-Trip).
  */
 import type { XmlElement } from './xml/tree.js';
+import type { Vergabe } from './vergabe.js';
 
 /** Formatierter Text (Langtext, Vorbemerkung). Spiegelt das ÖNORM-Textmodell. */
 export type RichText = RichNode[];
@@ -30,6 +31,7 @@ export interface RichElement {
 /** Positionsart (ÖNORM: Positionszusatz / "pzzv"). */
 export type Positionsart =
   | 'normalposition'
+  | 'normalposition_einer_variante'
   | 'eventualposition'
   | 'wahlposition'
   | 'grundposition'
@@ -55,10 +57,16 @@ export interface Position {
   vorbemerkungskennzeichen?: string;
   einheit?: string;
   positionsart?: Positionsart;
+  /** Zuordnungskennzeichen (2 Zeichen, A–Z/0–9): Zusammengehörigkeits- bzw. Wahlgruppe */
+  zz?: string;
+  /** Variantennummer 0–9 (Wahlpositionen: 1–9) */
+  variantennummer?: string;
   leistungsteil?: string;
   menge?: string;
   /** Bieter: Einheitspreis gesamt */
   einheitspreis?: string;
+  /** Bieter: Positionspreis laut Angebotsdatei (wird nicht gerechnet, nur geprüft) */
+  pospreis?: string;
   /** Bieter: Preisanteile */
   preisanteilLohn?: string;
   preisanteilSonstiges?: string;
@@ -116,6 +124,8 @@ export interface Kenndaten {
   auftraggeber?: XmlElement;
   vergebendeStelle?: XmlElement;
   lvErsteller?: XmlElement;
+  /** Angebots-LV: Bieter bzw. Auftragnehmer */
+  bieter?: XmlElement;
   bearbeitungsstand?: string;
   preisanteilmodell?: XmlElement;
   waehrung?: string;
@@ -148,6 +158,10 @@ export interface Leistungsverzeichnis {
   kopfbereiche: XmlElement[];
   /** Unbekannte Elemente innerhalb der Gliederung (vor lg-liste) */
   gliederungExtra?: XmlElement[];
+  /** Nachlass in Prozent (Angebots-/Auftrags-LV) */
+  nachlassProzent?: string;
+  /** Bieter, Angebote und Preisspiegel (nur Ausschreibungs-LV) */
+  vergabe?: Vergabe;
 }
 
 /** Positionsnummer nach ÖNORM: LG(2) + ULG(2) + Grundtext(2) + Folgetext(1) */

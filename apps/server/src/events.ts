@@ -8,6 +8,8 @@ export interface Teilnehmer {
   verbindung: string;
   benutzerId?: string;
   name: string;
+  /** Positionen, die dieser Teilnehmer gerade bearbeitet (Sperre) */
+  positionen?: string[];
 }
 
 export type LvEvent =
@@ -43,7 +45,29 @@ export class EventHub {
   }
 
   teilnehmer(lvId: string): Teilnehmer[] {
-    return [...(this.rooms.get(lvId) ?? [])].map(({ verbindung, benutzerId, name }) => ({ verbindung, benutzerId, name }));
+    return [...(this.rooms.get(lvId) ?? [])].map(({ verbindung, benutzerId, name, positionen }) => ({ verbindung, benutzerId, name, positionen }));
+  }
+
+  /**
+   * Sperrt Positionen für eine Verbindung (ersetzt deren bisherige Sperren).
+   * Positionen, die bereits jemand anderer bearbeitet, werden nicht gesperrt
+   * und mit dem Namen des Bearbeiters zurückgegeben. Sperren enden automatisch,
+   * wenn die Verbindung getrennt wird.
+   */
+  sperren(lvId: string, verbindung: string, positionen: string[]): { ok: boolean; belegt: Record<string, string> } {
+    const room = this.rooms.get(lvId);
+    const ich = room && [...room].find((c) => c.verbindung === verbindung);
+    if (!room || !ich) return { ok: false, belegt: {} };
+    const belegt: Record<string, string> = {};
+    for (const c of room) {
+      if (c === ich) continue;
+      for (const p of c.positionen ?? []) if (positionen.includes(p)) belegt[p] = c.name;
+    }
+    const neu = positionen.filter((p) => !(p in belegt));
+    const vorher = (ich.positionen ?? []).join();
+    ich.positionen = neu;
+    if (vorher !== neu.join()) this.anwesenheit(lvId);
+    return { ok: true, belegt };
   }
 
   private anwesenheit(lvId: string) {
