@@ -4,6 +4,8 @@ import { BenutzerService } from './auth.js';
 import { openDb } from './db.js';
 import { PgLvRepository, PgProjektRepository } from './pg-repository.js';
 import { FileBimRepository, PgBimRepository, type BimRepository } from './bim-repository.js';
+import { FileWebhookRepository, PgWebhookRepository, type WebhookRepository } from './webhooks.js';
+import { PmVerbindung } from './pm.js';
 import { FileLvRepository, FileProjektRepository, type LvRepository, type ProjektRepository } from './repository.js';
 
 const port = Number(process.env.PORT ?? 3000);
@@ -20,6 +22,7 @@ const webDir = resolve(process.env.WEB_DIR ?? '../web/dist');
 let repo: LvRepository;
 let projekte: ProjektRepository;
 let bim: BimRepository;
+let webhooks: WebhookRepository;
 let benutzer: BenutzerService | undefined;
 let modus: string;
 if (process.env.EINZELPLATZ === '1') {
@@ -27,6 +30,7 @@ if (process.env.EINZELPLATZ === '1') {
   repo = fileRepo;
   projekte = new FileProjektRepository(join(dataDir, 'projekte.json'), fileRepo);
   bim = new FileBimRepository(join(dataDir, 'bim'));
+  webhooks = new FileWebhookRepository(join(dataDir, 'webhooks.json'));
   modus = `Einzelplatz (Dateiablage ${dataDir})`;
 } else {
   const url = process.env.DATABASE_URL ?? `pglite:${join(dataDir, 'db')}`;
@@ -34,6 +38,7 @@ if (process.env.EINZELPLATZ === '1') {
   repo = new PgLvRepository(db);
   projekte = new PgProjektRepository(db);
   bim = new PgBimRepository(db);
+  webhooks = new PgWebhookRepository(db);
   benutzer = new BenutzerService(db);
   modus = url.startsWith('pglite:') ? `Mehrbenutzer (eingebettete Datenbank ${url.slice(7)})` : 'Mehrbenutzer (PostgreSQL)';
   if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORT && (await benutzer.anzahl()) === 0) {
@@ -41,6 +46,15 @@ if (process.env.EINZELPLATZ === '1') {
   }
 }
 
-const app = await buildApp({ repo, projekte, bim, benutzer, webDir, logger: true, secureCookies: process.env.SECURE_COOKIES === '1' });
+/**
+ * Anbindung an das Projektmanagement:
+ *  PM_URL     Adresse vom Server aus, z.B. http://protokollwesen:8080 (im selben Docker-Netz)
+ *  PM_ORIGIN  Adresse im Browser, z.B. https://protokoll.firma.at (Standard: wie PM_URL)
+ */
+const pm = process.env.PM_URL ? new PmVerbindung(process.env.PM_URL, new URL(process.env.PM_ORIGIN ?? process.env.PM_URL).origin) : undefined;
+const sameSite = (['strict', 'lax', 'none'] as const).find((s) => s === process.env.COOKIE_SAMESITE);
+
+const app = await buildApp({ repo, projekte, bim, webhooks, pm, cookieSameSite: sameSite, einbettenErlaubt: process.env.EINBETTEN_ERLAUBT, benutzer, webDir, logger: true, secureCookies: process.env.SECURE_COOKIES === '1' });
 await app.listen({ port, host });
 app.log.info(`Betriebsart: ${modus}`);
+if (pm) app.log.info(`Projektmanagement: ${pm.url} (Browser: ${pm.origin})`);
