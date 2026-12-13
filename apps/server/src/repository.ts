@@ -7,7 +7,7 @@
  */
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Leistungsverzeichnis } from '@ausschreibung/core';
+import type { Kostenplan, Leistungsverzeichnis } from '@ausschreibung/core';
 
 export interface LvSummary {
   id: string;
@@ -48,6 +48,8 @@ export interface Projekt {
   ort?: string;
   beschreibung?: string;
   erstelltAm: string;
+  /** Kostenplan nach ÖNORM B 1801-1 */
+  kostenplan?: Kostenplan;
 }
 
 export interface ProjektRepository {

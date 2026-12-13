@@ -43,11 +43,16 @@ export function importOnlv(text: string, dateiname?: string): Leistungsverzeichn
 
   const kenndatenEl = child(lvEl, 'kenndaten');
   const gliederung = child(lvEl, 'gliederung-lg');
-  const lvExtra = childElements(lvEl).filter((e) => e !== kenndatenEl && e !== gliederung);
+  const lvKinder = childElements(lvEl);
+  const gIndex = gliederung ? lvKinder.indexOf(gliederung) : lvKinder.length;
+  const lvExtra = lvKinder.filter((e, i) => e !== kenndatenEl && e !== gliederung && i < gIndex);
+  const lvNach = lvKinder.filter((e, i) => e !== kenndatenEl && i > gIndex);
   if (lvExtra.length) {
     // z.B. andere Gliederungsarten – vorerst als Kopfbereich mitführen
     kopfbereiche.push({ name: `__lv__`, attrs: {}, children: lvExtra });
   }
+  // Nach der Gliederung: z.B. lv-summe und summenormalausfuehrung im Angebots-LV
+  if (lvNach.length) kopfbereiche.push({ name: `__lvnach__`, attrs: {}, children: lvNach });
 
   const lv: Leistungsverzeichnis = {
     id: newId('lv'),

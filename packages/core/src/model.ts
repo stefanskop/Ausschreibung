@@ -13,6 +13,8 @@
  */
 import type { XmlElement } from './xml/tree.js';
 import type { Vergabe } from './vergabe.js';
+import type { Abrechnung } from './abrechnung.js';
+import type { AusmassZeile } from './mengenermittlung.js';
 
 /** Formatierter Text (Langtext, Vorbemerkung). Spiegelt das ÖNORM-Textmodell. */
 export type RichText = RichNode[];
@@ -65,6 +67,10 @@ export interface Position {
   menge?: string;
   /** Bieter: Einheitspreis gesamt */
   einheitspreis?: string;
+  /** Mengenermittlung (Rechenansätze), deren Summe die LV-Menge ergibt */
+  mengenermittlung?: AusmassZeile[];
+  /** Nachtragsnummer (z.B. „N01“), wenn die Position aus einem Nachtrag/Zusatzangebot stammt */
+  nachtrag?: string;
   /** Bieter: Positionspreis laut Angebotsdatei (wird nicht gerechnet, nur geprüft) */
   pospreis?: string;
   /** Bieter: Preisanteile */
@@ -162,6 +168,12 @@ export interface Leistungsverzeichnis {
   nachlassProzent?: string;
   /** Bieter, Angebote und Preisspiegel (nur Ausschreibungs-LV) */
   vergabe?: Vergabe;
+  /** Rechnungen, Regie und Nachträge (Auftrags-LV) */
+  abrechnung?: Abrechnung;
+  /** Auftrags-LV: ID des Ausschreibungs-LV, aus dem es erstellt wurde */
+  ausschreibungId?: string;
+  /** Kostengruppe nach ÖNORM B 1801-1 für die Kostenverfolgung (z.B. „2“ oder „2C“) */
+  kostengruppe?: string;
 }
 
 /** Positionsnummer nach ÖNORM: LG(2) + ULG(2) + Grundtext(2) + Folgetext(1) */

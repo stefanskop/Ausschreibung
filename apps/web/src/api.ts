@@ -1,4 +1,4 @@
-import type { LbAuswahl, Leistungsverzeichnis, Pruefbericht } from '@ausschreibung/core';
+import type { Kostenplan, Kostenverfolgung, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht } from '@ausschreibung/core';
 
 export interface LvSummary {
   id: string;
@@ -117,6 +117,9 @@ export const api = {
       headers: { 'content-type': 'application/octet-stream', 'x-verbindung': VERBINDUNG },
       body: file,
     }).then(json<StoredLv & { bericht: Pruefbericht }>),
+  preise: (id: string) => fetch(`/api/lvs/${id}/preise`).then(json<Record<string, Preisstatistik>>),
+  kosten: (projektId: string) => fetch(`/api/projekte/${projektId}/kosten`).then(json<{ projekt: Projekt; plan: Kostenplan; verfolgung: Kostenverfolgung }>),
+  kostenplanSpeichern: (projektId: string, plan: Kostenplan) => post(`/api/projekte/${projektId}/kostenplan`, plan, 'PUT').then(json<Projekt>),
   auftrag: (id: string, bieterId: string) => post(`/api/lvs/${id}/auftrag`, { bieterId }).then(json<StoredLv>),
-  exportUrl: (id: string, format: 'onlv' | 'onlb' | 'xlsx' | 'pdf' | 'preisspiegel-xlsx' | 'preisspiegel-pdf', query = '') => `/api/lvs/${id}/export/${format}${query}`,
+  exportUrl: (id: string, format: 'onlv' | 'onlb' | 'xlsx' | 'pdf' | 'preisspiegel-xlsx' | 'preisspiegel-pdf' | 'preisspiegel-lg-pdf' | 'rechnung-pdf', query = '') => `/api/lvs/${id}/export/${format}${query}`,
 };

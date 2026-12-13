@@ -2,7 +2,7 @@
  * LV-Speicherung in PostgreSQL/PGlite. Das LV liegt als JSONB-Dokument vor,
  * Kopfdaten zusätzlich als Spalten für Übersicht und Suche.
  */
-import type { Leistungsverzeichnis } from '@ausschreibung/core';
+import type { Kostenplan, Leistungsverzeichnis } from '@ausschreibung/core';
 import type { Db } from './db.js';
 import {
   VersionConflictError,
@@ -128,6 +128,7 @@ interface ProjektRow {
   ort: string | null;
   beschreibung: string | null;
   erstellt_am: Date | string;
+  kostenplan: Kostenplan | string | null;
 }
 
 const projekt = (r: ProjektRow): Projekt => ({
@@ -138,6 +139,7 @@ const projekt = (r: ProjektRow): Projekt => ({
   ort: r.ort ?? undefined,
   beschreibung: r.beschreibung ?? undefined,
   erstelltAm: iso(r.erstellt_am),
+  kostenplan: r.kostenplan == null ? undefined : typeof r.kostenplan === 'string' ? JSON.parse(r.kostenplan) : r.kostenplan,
 });
 
 export class PgProjektRepository implements ProjektRepository {
@@ -154,10 +156,10 @@ export class PgProjektRepository implements ProjektRepository {
 
   async save(p: Projekt) {
     const [r] = await this.db.query<ProjektRow>(
-      `INSERT INTO projekte (id, nummer, name, bauherr, ort, beschreibung) VALUES ($1, $2, $3, $4, $5, $6)
-       ON CONFLICT (id) DO UPDATE SET nummer = $2, name = $3, bauherr = $4, ort = $5, beschreibung = $6
+      `INSERT INTO projekte (id, nummer, name, bauherr, ort, beschreibung, kostenplan) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+       ON CONFLICT (id) DO UPDATE SET nummer = $2, name = $3, bauherr = $4, ort = $5, beschreibung = $6, kostenplan = $7::jsonb
        RETURNING *`,
-      [p.id, p.nummer ?? null, p.name, p.bauherr ?? null, p.ort ?? null, p.beschreibung ?? null],
+      [p.id, p.nummer ?? null, p.name, p.bauherr ?? null, p.ort ?? null, p.beschreibung ?? null, p.kostenplan ? JSON.stringify(p.kostenplan) : null],
     );
     return projekt(r!);
   }

@@ -12,6 +12,7 @@ import { allePositionen } from './lv-ops.js';
 import { newId, type Leistungsverzeichnis, type Position } from './model.js';
 import { betrag, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
 import { beteiligterSchreiben } from './beteiligte.js';
+import { child, childElements, childText, type XmlElement } from './xml/tree.js';
 
 export interface Bieter {
   id: string;
@@ -39,6 +40,15 @@ export interface AngebotsPreis {
   mengeBieter?: string;
 }
 
+/** Nachlass in Prozent (positiv = Nachlass): auf die Summe oder getrennt auf Lohn/Sonstiges */
+export interface NachlassAngabe {
+  prozent?: string;
+  /** Preisanteil 1 (Lohn) */
+  pa1?: string;
+  /** Preisanteil 2 (Sonstiges) */
+  pa2?: string;
+}
+
 export interface Angebot {
   id: string;
   bieterId: string;
@@ -47,6 +57,12 @@ export interface Angebot {
   quelle?: string;
   /** Nachlass in Prozent (positiv = Nachlass, negativ = Aufschlag) */
   nachlassProzent?: string;
+  /** Nachlass auf die LV-Summe getrennt nach Preisanteilen (statt nachlassProzent) */
+  nachlassPa?: { pa1?: string; pa2?: string };
+  /** Nachlässe je Leistungsgruppe (LG-Nummer → Nachlass) */
+  lgNachlaesse?: Record<string, NachlassAngabe>;
+  /** Angebotssumme netto laut Bieterdatei (Gesamtpreis nach Nachlässen) */
+  summeBieter?: string;
   /** Angebot ausgeschieden (z.B. formale Mängel) */
   ausgeschieden?: boolean;
   anmerkung?: string;
@@ -88,6 +104,10 @@ export interface Pruefbericht {
   rechenfehler: { pos: string; bieter: string; richtig: string }[];
   /** Angebotssumme laut Bieter (falls in der Datei angegeben) */
   summeBieter?: string;
+  /** Nachgerechnete Summe (gleiche Rechenregeln wie der Preisspiegel) */
+  summeGeprueft?: string;
+  /** In der Datei angegebene Nachlässe, lesbar */
+  nachlaesse: string[];
   anzahlPreise: number;
 }
 
@@ -109,8 +129,41 @@ export function angebotAusLv(ausschreibung: Leistungsverzeichnis, datei: Leistun
     };
   }
   const angebot: Angebot = { id: newId('ang'), bieterId, quelle, eingelangtAm: new Date().toISOString().slice(0, 10), preise };
+  nachlaesseAusDatei(datei, angebot);
   return { angebot, bericht: pruefen(ausschreibung, angebot) };
 }
+
+/** Prozentangabe der Datei (negativ = Nachlass) → interne Angabe (positiv = Nachlass) */
+function nachlassAus(el: XmlElement | undefined): NachlassAngabe | undefined {
+  if (!el) return undefined;
+  const neg = (v: string | undefined) => {
+    const n = normalizeDecimal(v);
+    if (n === undefined || toScaled(n, 3) === 0n) return undefined;
+    return fromScaled(-toScaled(n, 3), 3).replace(/\.?0+$/, '');
+  };
+  const r: NachlassAngabe = { prozent: neg(childText(el, 'summe-prozent')), pa1: neg(childText(el, 'pa1-prozent')), pa2: neg(childText(el, 'pa2-prozent')) };
+  return r.prozent || r.pa1 || r.pa2 ? r : undefined;
+}
+
+/** Liest Nachlässe (LV- und LG-Ebene) und die Angebotssumme aus einem Angebots-LV. */
+function nachlaesseAusDatei(datei: Leistungsverzeichnis, a: Angebot) {
+  const nach = datei.kopfbereiche.find((k) => k.name === '__lvnach__');
+  const lvSumme = nach && childElements(nach).find((e) => e.name === 'lv-summe');
+  const n = nachlassAus(lvSumme && child(lvSumme, 'nachlass'));
+  if (n?.prozent) a.nachlassProzent = n.prozent;
+  else if (n) a.nachlassPa = { pa1: n.pa1, pa2: n.pa2 };
+  const sna = nach && childElements(nach).find((e) => e.name === 'summenormalausfuehrung');
+  const gp = sna && normalizeDecimal(childText(sna, 'gesamtpreis'));
+  if (gp) a.summeBieter = gp;
+  for (const lg of datei.leistungsgruppen) {
+    const ls = lg.extraOuter?.find((e) => e.name === 'lg-summe');
+    const ln = nachlassAus(ls && child(ls, 'nachlass'));
+    if (ln) (a.lgNachlaesse ??= {})[lg.nr] = ln;
+  }
+}
+
+const nachlassText = (n: NachlassAngabe) =>
+  n.prozent ? `${n.prozent.replace('.', ',')} %` : [n.pa1 && `Lohn ${n.pa1.replace('.', ',')} %`, n.pa2 && `Sonstiges ${n.pa2.replace('.', ',')} %`].filter(Boolean).join(', ');
 
 /** Preise aus einer Tabelle (z.B. ausgefüllte Excel-Datei): Positionsnummer → EP */
 export function angebotAusTabelle(ausschreibung: Leistungsverzeichnis, zeilen: { nr: string; ep?: string; gb?: string; menge?: string }[], bieterId: string, quelle?: string): { angebot: Angebot; bericht: Pruefbericht } {
@@ -126,7 +179,11 @@ export function angebotAusTabelle(ausschreibung: Leistungsverzeichnis, zeilen: {
 
 /** Rechenprüfung und Vollständigkeitsprüfung eines Angebots */
 export function pruefen(lv: Leistungsverzeichnis, angebot: Angebot): Pruefbericht {
-  const r: Pruefbericht = { ohnePreis: [], nichtAngeboten: [], unbekannt: [], mengenAbweichungen: [], rechenfehler: [], anzahlPreise: 0 };
+  const r: Pruefbericht = { ohnePreis: [], nichtAngeboten: [], unbekannt: [], mengenAbweichungen: [], rechenfehler: [], anzahlPreise: 0, nachlaesse: [] };
+  if (angebot.nachlassProzent) r.nachlaesse.push(`Nachlass auf das LV: ${nachlassText({ prozent: angebot.nachlassProzent })}`);
+  if (angebot.nachlassPa) r.nachlaesse.push(`Nachlass auf das LV: ${nachlassText(angebot.nachlassPa)}`);
+  for (const [lg, n] of Object.entries(angebot.lgNachlaesse ?? {})) r.nachlaesse.push(`Nachlass LG ${lg}: ${nachlassText(n)}`);
+  if (angebot.summeBieter) r.summeBieter = angebot.summeBieter;
   const bekannt = new Set<string>();
   for (const k of bepreisbar(lv)) {
     const key = positionsSchluessel(k.nr, k.pos.mfv);
@@ -144,6 +201,7 @@ export function pruefen(lv: Leistungsverzeichnis, angebot: Angebot): Pruefberich
     }
   }
   for (const key of Object.keys(angebot.preise)) if (!bekannt.has(key)) r.unbekannt.push(key);
+  r.summeGeprueft = angebotsWertung(lv, angebot).netto;
   return r;
 }
 
@@ -156,6 +214,7 @@ export interface PreisspiegelBieter {
   name: string;
   /** Summe der Normalpositionen (Menge × EP, geprüft) */
   summe: string;
+  /** Nachlässe als Text, z.B. „3,5 %“ oder „LG 21: Lohn 12 %“ */
   nachlassProzent: string;
   nachlass: string;
   /** Gesamtpreis netto nach Nachlass */
@@ -198,8 +257,11 @@ export interface Preisspiegel {
   bieter: PreisspiegelBieter[];
   zeilen: PreisspiegelZeile[];
   /** Summen je LG und Bieter */
-  lgSummen: { nr: string; ueberschrift: string; summen: string[] }[];
+  /** Summen je LG und Bieter (vor Nachlass), LG-Nachlässe sowie Lohn/Sonstiges-Anteile */
+  lgSummen: { nr: string; ueberschrift: string; summen: string[]; nachlaesse: string[]; lohn: string[]; sonstiges: string[] }[];
   grenzeProzent: string;
+  /** Vergleichsangebot für Differenzen (Vergabevorschlag, sonst Billigstbieter); Index in `bieter` */
+  referenz?: number;
 }
 
 const median = (xs: bigint[]): bigint | undefined => {
@@ -220,6 +282,7 @@ export function preisspiegel(lv: Leistungsverzeichnis): Preisspiegel {
   const positionen = bepreisbar(lv);
 
   const summen = angebote.map(() => 0n);
+  const wertungen = angebote.map((a) => angebotsWertung(lv, a));
   const vollstaendig = angebote.map(() => true);
   const auffaellig = angebote.map(() => 0);
   const lgSummenMap = new Map<string, { nr: string; ueberschrift: string; summen: bigint[] }>();
@@ -240,7 +303,8 @@ export function preisspiegel(lv: Leistungsverzeichnis): Preisspiegel {
       const p = a.preise[key];
       const ep = eps[i];
       if (ep === undefined) {
-        if (zaehlt) vollstaendig[i] = false;
+        // Fehlender Preis = unvollständig; „nicht angeboten“ ist eine Erklärung des Bieters und wird nur angezeigt
+        if (zaehlt && !p?.nichtAngeboten) vollstaendig[i] = false;
         return { nichtAngeboten: p?.nichtAngeboten };
       }
       const gb = betrag(k.pos.menge, fromScaled(ep, 2));
@@ -271,12 +335,10 @@ export function preisspiegel(lv: Leistungsverzeichnis): Preisspiegel {
   });
 
   const bieter: PreisspiegelBieter[] = angebote.map((a, i) => {
-    const s = summen[i]!;
-    const np = a.nachlassProzent ?? '0';
-    const nl = -((s * toScaled(np, 3) * 2n + 100_000n) / 200_000n);
+    const w = wertungen[i]!;
     return {
       bieterId: a.bieterId, angebotId: a.id, name: name(a),
-      summe: fromScaled(s, 2), nachlassProzent: np, nachlass: fromScaled(nl, 2), netto: fromScaled(s + nl, 2),
+      summe: w.summe, nachlassProzent: w.nachlassText, nachlass: w.nachlass, netto: w.netto,
       vollstaendig: vollstaendig[i]!, ausgeschieden: !!a.ausgeschieden, auffaellig: auffaellig[i]!,
     };
   });
@@ -294,8 +356,19 @@ export function preisspiegel(lv: Leistungsverzeichnis): Preisspiegel {
   return {
     bieter,
     zeilen,
-    lgSummen: [...lgSummenMap.values()].map((l) => ({ nr: l.nr, ueberschrift: l.ueberschrift, summen: l.summen.map((x) => fromScaled(x, 2)) })),
+    lgSummen: [...lgSummenMap.values()].map((l) => ({
+      nr: l.nr, ueberschrift: l.ueberschrift,
+      summen: l.summen.map((x) => fromScaled(x, 2)),
+      nachlaesse: angebote.map((_, i) => wertungen[i]!.lg[l.nr]?.nachlass ?? '0.00'),
+      lohn: angebote.map((_, i) => wertungen[i]!.lg[l.nr]?.lohn ?? '0.00'),
+      sonstiges: angebote.map((_, i) => wertungen[i]!.lg[l.nr]?.sonstiges ?? '0.00'),
+    })),
     grenzeProzent: fromScaled(grenze, 2),
+    referenz: (() => {
+      const id = v.vorschlagBieterId ?? bester?.bieterId;
+      const i = bieter.findIndex((b) => b.bieterId === id);
+      return i >= 0 ? i : undefined;
+    })(),
   };
 }
 
@@ -314,6 +387,7 @@ export function auftragsLv(lv: Leistungsverzeichnis, bieterId: string): Leistung
   const neu = structuredClone(lv);
   neu.id = newId('lv');
   neu.art = 'angebots-lv';
+  neu.ausschreibungId = lv.id;
   delete neu.vergabe;
   neu.quelle = { ...(neu.quelle ?? { format: 'NEU' }), dateiname: undefined };
   neu.kenndaten.lvBezeichnung = `${lv.kenndaten.lvBezeichnung ?? ''} – Auftrag ${b.name}`.trim().slice(0, 60);
@@ -343,4 +417,65 @@ export function angebotssumme(lv: Leistungsverzeichnis, a: Angebot): string {
     if (p?.ep !== undefined && !p.nichtAngeboten) s += toScaled(positionsbetrag({ ...k.pos, einheitspreis: p.ep }) ?? '0', 2);
   }
   return fromScaled(s, 2);
+}
+
+// ---------------------------------------------------------------------------
+// Wertung eines Angebots (Summen, Nachlässe nach LG und Preisanteilen)
+
+export interface AngebotsWertung {
+  summe: string;
+  nachlass: string;
+  netto: string;
+  nachlassText: string;
+  lg: Record<string, { summe: string; lohn: string; sonstiges: string; nachlass: string }>;
+}
+
+/** Nachlass in Cent auf Lohn/Sonstiges/Summe; Prozent positiv = Nachlass */
+function nachlassBetrag(summe: bigint, lohn: bigint, sonst: bigint, n: NachlassAngabe | undefined): bigint {
+  if (!n) return 0n;
+  const p = (b: bigint, pr?: string) => {
+    if (!pr) return 0n;
+    const x = b * toScaled(pr, 3);
+    const r = (x < 0n ? -x : x) * 2n + 100_000n;
+    const q = r / 200_000n;
+    return x < 0n ? -q : q;
+  };
+  if (n.prozent) return -p(summe, n.prozent);
+  // Ohne Preisanteile wird der gesamte Preis als „Sonstiges“ behandelt
+  return -(p(lohn, n.pa1) + p(sonst, n.pa2));
+}
+
+export function angebotsWertung(lv: Leistungsverzeichnis, a: Angebot): AngebotsWertung {
+  const lg: Record<string, { s: bigint; l: bigint; so: bigint }> = {};
+  for (const k of bepreisbar(lv)) {
+    if (!zaehltZurSumme(k.pos)) continue;
+    const p = a.preise[positionsSchluessel(k.nr, k.pos.mfv)];
+    if (!p || p.ep === undefined || p.nichtAngeboten) continue;
+    const e = (lg[k.lg.nr] ??= { s: 0n, l: 0n, so: 0n });
+    const gb = toScaled(betrag(k.pos.menge, p.ep), 2);
+    e.s += gb;
+    if (p.preisanteilLohn !== undefined && p.preisanteilSonstiges !== undefined) {
+      const l = toScaled(betrag(k.pos.menge, p.preisanteilLohn), 2);
+      e.l += l;
+      e.so += gb - l;
+    } else e.so += gb;
+  }
+  let summe = 0n, lohn = 0n, sonst = 0n, nlLg = 0n;
+  const texte: string[] = [];
+  const lgOut: AngebotsWertung['lg'] = {};
+  for (const [nr, e] of Object.entries(lg)) {
+    const n = a.lgNachlaesse?.[nr];
+    const nl = nachlassBetrag(e.s, e.l, e.so, n);
+    if (n) texte.push(`LG ${nr}: ${nachlassText(n)}`);
+    // Nachlass anteilig auf Lohn/Sonstiges verteilen (für einen folgenden LV-Nachlass nach Preisanteilen)
+    const nlL = n && !n.prozent ? -((e.l * toScaled(n.pa1 ?? '0', 3) * 2n + 100_000n) / 200_000n) : e.s ? (nl * e.l) / e.s : 0n;
+    summe += e.s; lohn += e.l + nlL; sonst += e.so + (nl - nlL); nlLg += nl;
+    lgOut[nr] = { summe: fromScaled(e.s, 2), lohn: fromScaled(e.l, 2), sonstiges: fromScaled(e.so, 2), nachlass: fromScaled(nl, 2) };
+  }
+  const nachLg = summe + nlLg;
+  const lvN: NachlassAngabe | undefined = a.nachlassProzent && toScaled(a.nachlassProzent, 3) !== 0n ? { prozent: a.nachlassProzent } : a.nachlassPa;
+  const nlLv = nachlassBetrag(nachLg, lohn, sonst, lvN);
+  if (lvN) texte.unshift(nachlassText(lvN));
+  const nl = nlLg + nlLv;
+  return { summe: fromScaled(summe, 2), nachlass: fromScaled(nl, 2), netto: fromScaled(summe + nl, 2), nachlassText: texte.join('; ') || '0', lg: lgOut };
 }

@@ -1,0 +1,272 @@
+/**
+ * Abrechnung eines beauftragten LV (Auftrags-LV mit Einheitspreisen):
+ * Teil- und Schlussrechnungen, Rechnungsprüfung, Rücklässe, Regie und Nachträge.
+ *
+ * Rechnungen werden – wie in Österreich üblich – kumulativ geführt: jede
+ * Rechnung enthält die Gesamtleistung bis zum Leistungsstichtag; davon werden
+ * die bisherigen Rechnungen abgezogen.
+ *
+ * - Eingereichte Menge = Angabe des Auftragnehmers, geprüfte Menge = Ergebnis der Rechnungsprüfung.
+ *   Ist eine Rechnung geprüft, wird mit der geprüften Menge gerechnet (fehlt sie, mit der eingereichten).
+ * - Deckungsrücklass (Teilrechnungen) und Haftrücklass (Schlussrechnung) in Prozent der Gesamtleistung.
+ * - Nachtragspositionen (Position.nachtrag = Nachtragsnummer) zählen erst, wenn der Nachtrag beauftragt ist.
+ */
+import { zaehltZurSumme } from './calc.js';
+import { allePositionen } from './lv-ops.js';
+import { newId, type Leistungsverzeichnis, type Position } from './model.js';
+import { betrag, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
+import { ausmassSumme, type AusmassZeile } from './mengenermittlung.js';
+import { positionsSchluessel } from './vergabe.js';
+
+export interface RechnungsMenge {
+  /** Kumulierte Menge laut Auftragnehmer */
+  eingereicht?: string;
+  /** Kumulierte Menge laut Prüfung */
+  geprueft?: string;
+  /** Ausmaß des Auftragnehmers (ergibt die eingereichte Menge) */
+  ausmass?: AusmassZeile[];
+  /** Prüfvermerk */
+  vermerk?: string;
+}
+
+export interface Rechnung {
+  id: string;
+  /** Laufende Nummer (1, 2, …) */
+  nr: number;
+  art: 'teil' | 'schluss';
+  datum?: string;
+  /** Leistungsstichtag */
+  leistungBis?: string;
+  status: 'entwurf' | 'eingereicht' | 'geprueft';
+  /** Rechnungsbetrag netto laut Auftragnehmer (für den Vergleich) */
+  betragAn?: string;
+  mengen: Record<string, RechnungsMenge>;
+  /** Prozentsätze (Standard aus der Abrechnung) */
+  deckungsruecklassProzent?: string;
+  haftruecklassProzent?: string;
+  anmerkung?: string;
+}
+
+export interface RegieEintrag {
+  id: string;
+  datum?: string;
+  beschreibung: string;
+  menge: string;
+  einheit: string;
+  /** Einheitspreis (Regiesatz) */
+  ep: string;
+  /** Mit welcher Rechnung erstmals abgerechnet (Nummer) */
+  rechnungNr?: number;
+  anerkannt?: boolean;
+}
+
+export interface Nachtrag {
+  id: string;
+  /** Nachtragsnummer, z.B. „N01“ */
+  nr: string;
+  bezeichnung: string;
+  status: 'eingereicht' | 'beauftragt' | 'abgelehnt';
+  datum?: string;
+  /** Angebotsbetrag laut Auftragnehmer */
+  betragAn?: string;
+}
+
+export interface Abrechnung {
+  rechnungen: Rechnung[];
+  regie: RegieEintrag[];
+  nachtraege: Nachtrag[];
+  deckungsruecklassProzent?: string;
+  haftruecklassProzent?: string;
+  ustProzent?: string;
+}
+
+export const leereAbrechnung = (): Abrechnung => ({ rechnungen: [], regie: [], nachtraege: [] });
+
+/** Zählt die Position zur Auftrags- bzw. Abrechnungssumme? (Nachträge nur, wenn beauftragt) */
+export function zaehltInAbrechnung(lv: Leistungsverzeichnis, p: Position): boolean {
+  if (!zaehltZurSumme(p) || p.einheit === undefined) return false;
+  if (!p.nachtrag) return true;
+  return lv.abrechnung?.nachtraege.some((n) => n.nr === p.nachtrag && n.status === 'beauftragt') ?? false;
+}
+
+/**
+ * Darf eine Position in einer Rechnung abgerechnet werden? Anders als bei der
+ * Auftragssumme zählen Eventualpositionen mit, sobald Mengen eingetragen sind
+ * (sie wurden dann gesondert beauftragt und ausgeführt). Nicht gewählte
+ * Wahlpositionen bleiben ausgenommen.
+ */
+export function abrechenbar(lv: Leistungsverzeichnis, p: Position): boolean {
+  if (p.einheit === undefined || p.positionsart === 'wahlposition') return false;
+  if (!p.nachtrag) return true;
+  return lv.abrechnung?.nachtraege.some((n) => n.nr === p.nachtrag && n.status === 'beauftragt') ?? false;
+}
+
+/** Menge einer Rechnungsposition (geprüft vor eingereicht vor Ausmaß) */
+export function rechnungsMenge(r: Rechnung, key: string): string | undefined {
+  const m = r.mengen[key];
+  if (!m) return undefined;
+  const eingereicht = m.eingereicht ?? (m.ausmass?.length ? ausmassSumme(m.ausmass) : undefined);
+  return r.status === 'geprueft' ? m.geprueft ?? eingereicht : eingereicht;
+}
+
+const pct = (basis: bigint, prozent: string | undefined) => (toScaled(prozent ?? '0', 3) * basis * 2n + 100_000n) / 200_000n;
+
+export interface RechnungsErgebnis {
+  rechnungId: string;
+  nr: number;
+  art: Rechnung['art'];
+  status: Rechnung['status'];
+  /** Kumulierte Leistung aus LV-Positionen (Menge × EP) */
+  leistungPositionen: string;
+  /** Kumulierte Regieleistungen */
+  leistungRegie: string;
+  nachlassProzent: string;
+  nachlass: string;
+  /** Gesamtleistung kumuliert netto (nach Nachlass) */
+  gesamtleistung: string;
+  ruecklassArt: 'Deckungsrücklass' | 'Haftrücklass';
+  ruecklassProzent: string;
+  ruecklass: string;
+  /** Abzüglich bisherige Rechnungen (deren Gesamtleistung − Rücklass) */
+  bisherige: string;
+  /** Rechnungsbetrag netto */
+  netto: string;
+  ustProzent: string;
+  ust: string;
+  brutto: string;
+  /** Rechnungsbetrag laut Auftragnehmer und Differenz zur Prüfung */
+  betragAn?: string;
+  differenzAn?: string;
+  /** Positionen mit Menge über der Auftragsmenge (Mehrmengen) */
+  mehrmengen: { pos: string; auftrag: string; menge: string }[];
+  /** Positionen mit geprüfter Menge ≠ eingereichter Menge */
+  korrigiert: { pos: string; eingereicht: string; geprueft: string }[];
+}
+
+export interface Abrechnungsstand {
+  /** Auftragssumme netto (inkl. beauftragter Nachträge, nach Nachlass) */
+  auftragssumme: string;
+  auftragssummeOhneNachtraege: string;
+  nachtraegeBeauftragt: string;
+  rechnungen: RechnungsErgebnis[];
+  /** Abgerechnet (letzte Rechnung, kumuliert) in Prozent der Auftragssumme */
+  abgerechnetProzent: string;
+  /** Je Position: Auftragsmenge und kumulierte Mengen je Rechnung */
+  positionen: { key: string; nr: string; stichwort: string; einheit?: string; ep?: string; auftragsmenge?: string; nachtrag?: string; positionsart?: string; mengen: (string | undefined)[] }[];
+}
+
+export function abrechnungsstand(lv: Leistungsverzeichnis): Abrechnungsstand {
+  const a = lv.abrechnung ?? leereAbrechnung();
+  const nlP = lv.nachlassProzent ?? '0';
+  const ustP = a.ustProzent ?? '20';
+  const rechnungen = [...a.rechnungen].sort((x, y) => x.nr - y.nr);
+  const pos = [...allePositionen(lv)].filter((k) => k.pos.einheit !== undefined);
+
+  let auftrag = 0n, auftragOhneNt = 0n;
+  for (const k of pos) {
+    if (!zaehltInAbrechnung(lv, k.pos)) continue;
+    const b = toScaled(betrag(k.pos.menge, k.pos.einheitspreis ?? '0'), 2);
+    auftrag += b;
+    if (!k.pos.nachtrag) auftragOhneNt += b;
+  }
+  const nachlassVon = (x: bigint) => -pct(x, nlP);
+
+  let vorher = 0n; // bisher in Rechnung gestellt (netto nach Rücklass)
+  const ergebnisse: RechnungsErgebnis[] = rechnungen.map((r) => {
+    let lp = 0n;
+    const mehrmengen: RechnungsErgebnis['mehrmengen'] = [];
+    const korrigiert: RechnungsErgebnis['korrigiert'] = [];
+    for (const k of pos) {
+      const key = positionsSchluessel(k.nr, k.pos.mfv);
+      const m = rechnungsMenge(r, key);
+      if (m === undefined) continue;
+      if (abrechenbar(lv, k.pos)) lp += toScaled(betrag(m, k.pos.einheitspreis ?? '0'), 2);
+      if (k.pos.menge !== undefined && toScaled(m, 3) > toScaled(k.pos.menge, 3)) mehrmengen.push({ pos: key, auftrag: normalizeDecimal(k.pos.menge)!, menge: m });
+      const rm = r.mengen[key];
+      const ein = rm?.eingereicht ?? (rm?.ausmass?.length ? ausmassSumme(rm.ausmass) : undefined);
+      if (rm?.geprueft !== undefined && ein !== undefined && toScaled(rm.geprueft, 3) !== toScaled(ein, 3)) korrigiert.push({ pos: key, eingereicht: ein, geprueft: rm.geprueft });
+    }
+    let regie = 0n;
+    for (const e of a.regie) {
+      if (e.rechnungNr === undefined || e.rechnungNr > r.nr) continue;
+      if (r.status === 'geprueft' && e.anerkannt === false) continue;
+      regie += toScaled(betrag(e.menge, e.ep), 2);
+    }
+    const summe = lp + regie;
+    const nl = nachlassVon(summe);
+    const gesamt = summe + nl;
+    const schluss = r.art === 'schluss';
+    const rlP = schluss ? r.haftruecklassProzent ?? a.haftruecklassProzent ?? '3' : r.deckungsruecklassProzent ?? a.deckungsruecklassProzent ?? '0';
+    const rl = pct(gesamt, rlP);
+    const angefordert = gesamt - rl;
+    const netto = angefordert - vorher;
+    const ust = pct(netto, ustP);
+    const e: RechnungsErgebnis = {
+      rechnungId: r.id, nr: r.nr, art: r.art, status: r.status,
+      leistungPositionen: fromScaled(lp, 2), leistungRegie: fromScaled(regie, 2),
+      nachlassProzent: nlP, nachlass: fromScaled(nl, 2), gesamtleistung: fromScaled(gesamt, 2),
+      ruecklassArt: schluss ? 'Haftrücklass' : 'Deckungsrücklass', ruecklassProzent: rlP, ruecklass: fromScaled(-rl, 2),
+      bisherige: fromScaled(-vorher, 2), netto: fromScaled(netto, 2), ustProzent: ustP, ust: fromScaled(ust, 2), brutto: fromScaled(netto + ust, 2),
+      mehrmengen, korrigiert,
+    };
+    if (r.betragAn !== undefined) {
+      e.betragAn = normalizeDecimal(r.betragAn);
+      e.differenzAn = fromScaled(netto - toScaled(r.betragAn, 2), 2);
+    }
+    vorher = angefordert;
+    return e;
+  });
+
+  const gesamtAuftrag = auftrag + nachlassVon(auftrag);
+  const letzte = ergebnisse.at(-1);
+  const abgerechnet = letzte ? toScaled(letzte.gesamtleistung, 2) : 0n;
+  return {
+    auftragssumme: fromScaled(gesamtAuftrag, 2),
+    auftragssummeOhneNachtraege: fromScaled(auftragOhneNt + nachlassVon(auftragOhneNt), 2),
+    nachtraegeBeauftragt: fromScaled(auftrag - auftragOhneNt, 2),
+    rechnungen: ergebnisse,
+    abgerechnetProzent: gesamtAuftrag === 0n ? '0.0' : fromScaled((abgerechnet * 1000n * 2n + gesamtAuftrag) / (gesamtAuftrag * 2n), 1),
+    positionen: pos.map((k) => {
+      const key = positionsSchluessel(k.nr, k.pos.mfv);
+      return {
+        key, nr: k.nr + (k.pos.mfv ?? ''), stichwort: k.pos.stichwort ?? [k.pos.stichwortKurz, k.pos.stichwortLuecke].filter(Boolean).join(' '),
+        einheit: k.pos.einheit, ep: k.pos.einheitspreis, auftragsmenge: k.pos.menge, nachtrag: k.pos.nachtrag, positionsart: k.pos.positionsart,
+        mengen: rechnungen.map((r) => rechnungsMenge(r, key)),
+      };
+    }),
+  };
+}
+
+/** Neue Rechnung anlegen; übernimmt die Mengen der vorigen Rechnung als Ausgangsstand. */
+export function rechnungAnlegen(lv: Leistungsverzeichnis, art: Rechnung['art'] = 'teil'): Rechnung {
+  lv.abrechnung ??= leereAbrechnung();
+  const a = lv.abrechnung;
+  if (a.rechnungen.some((r) => r.art === 'schluss')) throw new Error('Es gibt bereits eine Schlussrechnung.');
+  const vorige = [...a.rechnungen].sort((x, y) => y.nr - x.nr)[0];
+  const mengen: Record<string, RechnungsMenge> = {};
+  if (vorige) {
+    for (const [k, m] of Object.entries(vorige.mengen)) {
+      const v = rechnungsMenge(vorige, k);
+      if (v !== undefined) mengen[k] = { eingereicht: v };
+    }
+  }
+  const r: Rechnung = { id: newId('re'), nr: (vorige?.nr ?? 0) + 1, art, status: 'entwurf', datum: new Date().toISOString().slice(0, 10), mengen };
+  a.rechnungen.push(r);
+  return r;
+}
+
+/** Nachtrag anlegen; Nachtragspositionen werden im LV mit `nachtrag = nr` gekennzeichnet. */
+export function nachtragAnlegen(lv: Leistungsverzeichnis, bezeichnung: string): Nachtrag {
+  lv.abrechnung ??= leereAbrechnung();
+  const nrs = lv.abrechnung.nachtraege.map((n) => Number(n.nr.replace(/\D/g, '')) || 0);
+  const n: Nachtrag = { id: newId('nt'), nr: `N${String(Math.max(0, ...nrs) + 1).padStart(2, '0')}`, bezeichnung, status: 'eingereicht', datum: new Date().toISOString().slice(0, 10) };
+  lv.abrechnung.nachtraege.push(n);
+  return n;
+}
+
+/** Summe der Nachtragspositionen (Menge × EP, vor Nachlass) */
+export function nachtragssumme(lv: Leistungsverzeichnis, nr: string): string {
+  let s = 0n;
+  for (const k of allePositionen(lv)) if (k.pos.nachtrag === nr && zaehltZurSumme(k.pos) && k.pos.einheit !== undefined) s += toScaled(betrag(k.pos.menge, k.pos.einheitspreis ?? '0'), 2);
+  return fromScaled(s, 2);
+}

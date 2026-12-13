@@ -112,3 +112,24 @@ describe('Angebote und Preisspiegel', () => {
     expect((await exportPreisspiegelPdf(lv)).subarray(0, 4).toString()).toBe('%PDF');
   });
 });
+
+// Optional: echte Angebots-ONLV unter testdata/private/ (nicht im Repository)
+import { existsSync, readdirSync } from 'node:fs';
+const privat = join(__dirname, '../../../testdata/private');
+const angebotsDateien = existsSync(privat) ? readdirSync(privat).filter((f) => /^angebot.*\.onlv$/i.test(f)) : [];
+describe.runIf(angebotsDateien.length > 0)('Echte Angebote (testdata/private)', () => {
+  for (const f of angebotsDateien) {
+    it(`${f}: Summe nach Nachlass stimmt mit der Bieterdatei überein`, () => {
+      const src = readFileSync(join(privat, f), 'utf8');
+      const datei = importOnlv(src);
+      expect(datei.art).toBe('angebots-lv');
+      const lv = importOnlv(src);
+      lv.art = 'ausschreibungs-lv';
+      const { bericht } = angebotAusLv(lv, datei, 'b');
+      expect(bericht.anzahlPreise).toBeGreaterThan(50);
+      expect(bericht.rechenfehler).toEqual([]);
+      expect(bericht.summeBieter).toBeDefined();
+      expect(bericht.summeGeprueft).toBe(bericht.summeBieter);
+    });
+  }
+});

@@ -10,6 +10,7 @@
     "./export/xlsx": "./src/export/xlsx.ts",
     "./export/pdf": "./src/export/pdf.ts",
     "./export/preisspiegel": "./src/export/preisspiegel.ts",
+    "./export/rechnung": "./src/export/rechnung.ts",
     "./angebot-xlsx": "./src/angebot-xlsx.ts"
   },
   "scripts": {
