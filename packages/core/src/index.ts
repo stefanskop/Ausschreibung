@@ -19,7 +19,6 @@ export * from './vergabe.js';
 export * from './mengenermittlung.js';
 export * from './abrechnung.js';
 export * from './kalkulation.js';
-export * from './terminplan.js';
 export * from './bautagebuch.js';
 export * from './projektkonto.js';
 export * from './kosten.js';

@@ -80,11 +80,10 @@ Einheit, Eventualposition).
 ### Phase 6 – Abgleich mit dem Auer-Funktionsumfang
 - ✅ **Kalkulation nach ÖNORM B 2061**: Mittellohnpreis (K3), Gesamtzuschlag (K6), Positionskalkulation (K7) mit Lohn,
   Material, Gerät, Fremdleistung; Übernahme der Einheitspreise mit Preisanteilen Lohn/Sonstiges; K-Blätter als Excel
-- ✅ **Terminplan** je Projekt: Balkenplan mit Gruppen, Meilensteinen, Abhängigkeiten (EA/AA/EE mit Abstand), Arbeitstage
-  mit österreichischen Feiertagen, kritischer Weg und Puffer, Fortschritt, Gewerke aus den LVs, PDF-Ausdruck
 - ✅ **Bautagebuch** je Projekt: Wetter, Arbeitszeit, Personal je Firma (vom Vortag übernommen), Geräte, Leistungen,
   Vorkommnisse/Behinderungen, Besuche, Lieferungen; Tagesabschluss (danach nur Administratoren), Auswertung, PDF
-- Adressbuch (Projektpartner) und Projektkonto mit Zahlungen
+- ✅ **Projektpartner und Projektkonto**: Beteiligte je Projekt mit Rollen (Auftragnehmer aus den LVs übernehmbar),
+  Adressbuch über alle Projekte (auch in der Vergabe), Auftrags-/Rechnungsstand je Auftragnehmer, Zahlungen, Skonto, Abzüge
 - Aufmaß mit Variablen und Mengenverweisen
 - Später: ÖNORM B 2062/B 2063 (Altformate), Datenaustausch ÖNORM B 2114, BIM/IFC, Desktop-App (benötigt signierte Windows-Builds)
 

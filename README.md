@@ -15,7 +15,7 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 - **Kalkulation nach ÖNORM B 2061**: Mittellohnpreis (K3), Gesamtzuschlag (K6), Positionskalkulation (K7),
   Einheitspreise mit Preisanteilen Lohn/Sonstiges ins LV übernehmen, K-Blätter als Excel
 - **Bautagebuch** je Projekt mit Tagesabschluss, Auswertung (Personentage, Behinderungen, Schlechtwetter) und PDF
-- **Terminplan** je Projekt als Balkenplan mit Abhängigkeiten, Feiertagen (AT), kritischem Weg und PDF-Ausdruck
+- **Projektpartner** je Projekt und Adressbuch über alle Projekte, **Projektkonto** mit Zahlungen, Skonto und offenen Beträgen je Auftragnehmer
 
 **Phase 5 (Weitere Formate)**
 
