@@ -46,7 +46,10 @@ export function importOnlb(text: string, dateiname?: string): Leistungsverzeichn
   if (!lgListe) throw new OnlbImportError('ONLB-Datei enthält keine Leistungsgruppen (lg-liste)');
 
   const meta = child(root, 'metadaten');
-  const kopf = findLbKopf(root);
+  const kopf = child(root, 'lbkenndaten') ?? findLbKopf(root);
+  // Alle übrigen Bereiche (Vorversion, Parameterlisten, Grafiken, ständige Vorbemerkungen …)
+  // bleiben in Originalreihenfolge erhalten, damit der ONLB-Export verlustfrei ist.
+  const kopfbereiche = childElements(root).filter((e) => e !== meta && e !== kopf && e !== lgListe);
   const kennung = kopf && childText(kopf, 'lbkennung');
   const version = kopf && childText(kopf, 'versionsnummer');
   const bezeichnung = kopf && childText(kopf, 'bezeichnung');
@@ -72,7 +75,7 @@ export function importOnlb(text: string, dateiname?: string): Leistungsverzeichn
     },
     leistungsbuecher: kopf ? [{ ...kopf, name: kopf.name === 'erglb' ? 'erglb' : 'lb' }] : [],
     leistungsgruppen: childElements(lgListe, 'lg').map(readLg),
-    kopfbereiche: [],
+    kopfbereiche,
   };
 }
 

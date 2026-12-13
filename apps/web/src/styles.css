@@ -90,3 +90,30 @@ body { margin: 0; background: var(--bg); }
 .gt-card .pos.vorhanden { color: var(--muted); }
 .zero { color: #b45309; font-weight: 600; }
 .plain { border: none; margin: 0; min-width: 0; }
+.nowrap { white-space: nowrap; }
+.sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; }
+.row.end { justify-content: flex-end; align-items: center; }
+.pad-s { padding: 8px 10px; }
+.modal.small-modal { width: min(560px, 95vw); height: auto; max-height: 90vh; }
+.modal.medium-modal { width: min(820px, 95vw); height: auto; max-height: 90vh; }
+.modal.small-modal > .pad, .modal.medium-modal > .pad { overflow: auto; }
+.form textarea, .form select, .ulg-select { width: 100%; font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); }
+.ulg-select { min-height: 220px; }
+.start-main.with-sidebar { max-width: 1400px; display: grid; grid-template-columns: 240px 1fr; gap: 16px; align-items: start; }
+.start-content { min-width: 0; }
+.projekte { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 0; }
+.projekte-title { font-weight: 600; padding: 6px 12px; }
+.pnode { padding: 5px 12px; cursor: pointer; }
+.pnode:hover { background: #f3f4f6; }
+.pnode.sel { background: var(--accent-bg); color: var(--accent); }
+.pnode .nr { font-family: ui-monospace, Consolas, monospace; color: var(--muted); }
+.rte { border: 1px solid var(--line); border-radius: 6px; background: #fff; margin-bottom: 10px; }
+.rte-toolbar { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-bottom: 1px solid var(--line); background: #f8fafc; border-radius: 6px 6px 0 0; }
+.rte-toolbar button { border: 1px solid transparent; background: none; padding: 2px 7px; border-radius: 4px; cursor: pointer; font: inherit; font-size: 12px; }
+.rte-toolbar button:hover { border-color: var(--line); background: #fff; }
+.rte-body { min-height: 90px; max-height: 420px; overflow: auto; padding: 6px 8px; outline: none; color: var(--text); }
+.rte-body:focus { box-shadow: inset 0 0 0 2px var(--accent-bg); }
+.rte.ro .rte-body { background: #fafafa; }
+.rte-body .luecke.bl[contenteditable="false"] { cursor: default; user-select: all; }
+.toolbar, .tree-actions { flex-wrap: wrap; }
+.toolbar .btn, .tree-actions .btn { white-space: nowrap; }

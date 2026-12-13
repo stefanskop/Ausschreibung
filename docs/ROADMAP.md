@@ -37,10 +37,12 @@ Einheit, Eventualposition).
 - ✅ PostgreSQL/PGlite, Benutzer, Rollen, Anmeldung, Ersteinrichtung
 - ✅ Gleichzeitiges Arbeiten: Anwesenheit, Live-Aktualisierung, Konflikterkennung, Änderungsprotokoll
 - ✅ **ONLB-Import** (auch ZIP, Schema 2015 und 2021) und Übernahme von Positionen ins LV – geprüft mit LB-HB 023 (19.688 Positionen)
-- Projekte/Mandanten, Sperren auf Positionsebene bzw. Zusammenführen paralleler Änderungen
-- **ONLB-Export** (eigene Leistungsbücher/Textbausteine)
-- Formatierter Langtext-Editor mit Ausschreiber-/Bieterlücken, Wahlpositionen, Aufzahlungen
-- Kopieren/Verschieben/Umnummerieren, Rückgängig, Beteiligte (AG, AN, Planer) als Formular
+- ✅ Projekte (LVs nach Bauvorhaben gruppieren)
+- ✅ **ONLB-Export** (eigene Leistungsbücher/Textbausteine), „Als eigenes Leistungsbuch speichern“
+- ✅ Formatierter Langtext-Editor mit Ausschreiber-/Bieterlücken
+- ✅ Kopieren/Verschieben/Umnummerieren, Rückgängig, LG/ULG mit Vorbemerkung bearbeiten
+- Mandanten, Sperren auf Positionsebene bzw. Zusammenführen paralleler Änderungen
+- Wahlpositionen/Aufzahlungen gezielt anlegen, Beteiligte (AG, AN, Planer) als Formular
 - Unterstützung der ONLV-Schemaversion A 2063-1:2021 und älterer Versionen
 
 ### Phase 3 – Ausschreibung und Vergabe

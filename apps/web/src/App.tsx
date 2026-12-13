@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import { api, type AuthStatus, type Benutzer, type LvSummary } from './api';
+import { api, type AuthStatus, type Benutzer, type LvSummary, type Projekt, type ProjektDaten } from './api';
 import { LvEditor } from './LvEditor';
 import { Anmeldung } from './Anmeldung';
 import { Benutzerverwaltung } from './Benutzerverwaltung';
@@ -70,23 +70,39 @@ export function App() {
 
 export const ROLLEN_TEXT = { admin: 'Administrator', bearbeiter: 'Bearbeiter', leser: 'Leser' } as const;
 
+/** '' = alle, '-' = ohne Projekt, sonst Projekt-ID */
+type ProjektFilter = string;
+
 function Startseite({ tab, onOpen }: { tab: 'lv' | 'lb'; onOpen: (id: string) => void }) {
   const benutzer = useBenutzer();
   const [lvs, setLvs] = useState<LvSummary[] | null>(null);
+  const [projekte, setProjekte] = useState<Projekt[]>([]);
+  const [filter, setFilterState] = useState<ProjektFilter>(() => localStorage.getItem('ausschreibung.projektfilter') ?? '');
+  const [projektDialog, setProjektDialog] = useState<Projekt | 'neu' | null>(null);
   const [fehler, setFehler] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const lb = tab === 'lb';
+  const darf = darfBearbeiten(benutzer);
+  const projektAktiv = filter && filter !== '-' ? projekte.find((p) => p.id === filter) : undefined;
 
-  const reload = () => api.list(lb ? 'leistungsbuch' : undefined).then(setLvs).catch((e) => setFehler(e.message));
-  useEffect(() => { reload(); }, [tab]);
+  const setFilter = (f: ProjektFilter) => { setFilterState(f); localStorage.setItem('ausschreibung.projektfilter', f); };
+  const ladeProjekte = () => api.projekte().then((ps) => {
+    setProjekte(ps);
+    if (filter && filter !== '-' && !ps.some((p) => p.id === filter)) setFilter('');
+  }).catch(() => {});
+  const reload = () =>
+    api.list(lb ? 'leistungsbuch' : undefined, lb || !filter ? undefined : filter === '-' ? '' : filter)
+      .then(setLvs).catch((e) => setFehler(e.message));
+  useEffect(() => { ladeProjekte(); }, []);
+  useEffect(() => { reload(); }, [tab, filter]);
 
   const onImport = async (files: FileList | null) => {
     if (!files?.length) return;
     setBusy(true);
     setFehler(null);
     try {
-      const s = await api.importFile(files[0]!);
-      if (s.lv.art === 'leistungsbuch') { if (lb) reload(); else setFehler(null); if (!lb) alert('Leistungsbuch importiert. Sie finden es unter „Leistungsbücher“.'); }
+      const s = await api.importFile(files[0]!, projektAktiv?.id);
+      if (s.lv.art === 'leistungsbuch') { if (lb) reload(); else alert('Leistungsbuch importiert. Sie finden es unter „Leistungsbücher“.'); }
       else onOpen(s.lv.id);
     } catch (e) {
       setFehler((e as Error).message);
@@ -96,26 +112,35 @@ function Startseite({ tab, onOpen }: { tab: 'lv' | 'lb'; onOpen: (id: string) =>
   };
 
   const onNeu = async () => {
-    const s = await api.create({ lvCode: '01', vorhaben: 'Neues Bauvorhaben', lvBezeichnung: 'Neues LV' });
+    const s = await api.create({ lvCode: '01', vorhaben: projektAktiv?.name ?? 'Neues Bauvorhaben', lvBezeichnung: 'Neues LV', projektId: projektAktiv?.id });
     onOpen(s.lv.id);
   };
 
-  return (
-    <main className="start-main">
-      {darfBearbeiten(benutzer) && (
+  const projektName = (id?: string) => {
+    const p = id ? projekte.find((x) => x.id === id) : undefined;
+    return p ? `${p.nummer ? `${p.nummer} ` : ''}${p.name}` : '';
+  };
+
+  const tabelle = (
+    <div className="start-content">
+      {darf && (
         <div className="actions">
           <label className="btn primary">
             {busy ? 'Importiere …' : lb ? 'Leistungsbuch importieren (ONLB / ZIP)' : 'Datei importieren (ONLV / ONLB)'}
             <input type="file" accept=".onlv,.onlb,.zip,.xml" hidden onChange={(e) => onImport(e.target.files)} />
           </label>
           {!lb && <button className="btn" onClick={onNeu}>Neues LV</button>}
+          {!lb && projektAktiv && <span className="muted">Neue und importierte LVs werden dem Projekt „{projektAktiv.name}“ zugeordnet.</span>}
         </div>
       )}
-      {lb && <p className="muted">Standardisierte Leistungsbeschreibungen (z.B. LB-HB) erhalten Sie kostenlos als ONLB beim zuständigen Bundesministerium. Aus einem Leistungsbuch übernehmen Sie Positionen im LV-Editor über „Aus Leistungsbuch“.</p>}
+      {lb && <p className="muted">Standardisierte Leistungsbeschreibungen (z.B. LB-HB) erhalten Sie kostenlos als ONLB beim zuständigen Bundesministerium. Aus einem Leistungsbuch übernehmen Sie Positionen im LV-Editor über „Aus Leistungsbuch“. Eigene Leistungsbücher erstellen Sie im LV-Editor über „Export → Als eigenes Leistungsbuch speichern“.</p>}
+      {projektAktiv && !lb && (projektAktiv.bauherr || projektAktiv.ort || projektAktiv.beschreibung) && (
+        <p className="muted">{[projektAktiv.bauherr && `Bauherr: ${projektAktiv.bauherr}`, projektAktiv.ort && `Ort: ${projektAktiv.ort}`, projektAktiv.beschreibung].filter(Boolean).join(' · ')}</p>
+      )}
       {fehler && <div className="error">{fehler}</div>}
       <table className="grid">
         <thead>
-          <tr><th>{lb ? 'Kennung' : 'LV'}</th><th>{lb ? 'Version' : 'Vorhaben'}</th><th>Bezeichnung</th><th>Quelle</th><th>Geändert</th><th /></tr>
+          <tr><th>{lb ? 'Kennung' : 'LV'}</th><th>{lb ? 'Version' : 'Vorhaben'}</th><th>Bezeichnung</th>{!lb && !filter && <th>Projekt</th>}<th>Quelle</th><th>Geändert</th><th /></tr>
         </thead>
         <tbody>
           {lvs?.map((l) => (
@@ -123,21 +148,90 @@ function Startseite({ tab, onOpen }: { tab: 'lv' | 'lb'; onOpen: (id: string) =>
               <td>{l.lvCode}</td>
               <td>{l.vorhaben}</td>
               <td>{l.lvBezeichnung}</td>
+              {!lb && !filter && <td className="muted">{projektName(l.projektId)}</td>}
               <td className="muted">{l.quelle}</td>
               <td className="muted">{new Date(l.geaendertAm).toLocaleString('de-AT')}{l.geaendertVon ? ` · ${l.geaendertVon}` : ''}</td>
-              <td>
+              <td className="nowrap">
                 <button className="btn small" onClick={() => onOpen(l.id)}>Öffnen</button>{' '}
-                {darfBearbeiten(benutzer) && (
+                {darf && (
                   <button className="btn small danger" onClick={async () => { if (confirm(`${lb ? 'Leistungsbuch' : 'LV'} löschen?`)) { await api.remove(l.id); reload(); } }}>Löschen</button>
                 )}
               </td>
             </tr>
           ))}
           {lvs?.length === 0 && (
-            <tr><td colSpan={6} className="muted">{lb ? 'Noch keine Leistungsbücher importiert.' : 'Noch keine Leistungsverzeichnisse. Importieren Sie eine ONLV-Datei oder legen Sie ein neues LV an.'}</td></tr>
+            <tr><td colSpan={7} className="muted">{lb ? 'Noch keine Leistungsbücher importiert.' : filter ? 'Keine Leistungsverzeichnisse in dieser Auswahl.' : 'Noch keine Leistungsverzeichnisse. Importieren Sie eine ONLV-Datei oder legen Sie ein neues LV an.'}</td></tr>
           )}
         </tbody>
       </table>
+    </div>
+  );
+
+  if (lb) return <main className="start-main">{tabelle}</main>;
+
+  return (
+    <main className="start-main with-sidebar">
+      <aside className="projekte">
+        <div className="projekte-title">Projekte</div>
+        <div className={`pnode ${filter === '' ? 'sel' : ''}`} onClick={() => setFilter('')}>Alle Leistungsverzeichnisse</div>
+        <div className={`pnode ${filter === '-' ? 'sel' : ''}`} onClick={() => setFilter('-')}>Ohne Projekt</div>
+        {projekte.map((p) => (
+          <div key={p.id} className={`pnode ${filter === p.id ? 'sel' : ''}`} onClick={() => setFilter(p.id)} onDoubleClick={() => darf && setProjektDialog(p)} title={darf ? 'Doppelklick zum Bearbeiten' : undefined}>
+            {p.nummer && <span className="nr">{p.nummer}</span>} {p.name}
+          </div>
+        ))}
+        {darf && (
+          <div className="row pad-s">
+            <button className="btn small" onClick={() => setProjektDialog('neu')}>+ Neues Projekt</button>
+            {projektAktiv && <button className="btn small" onClick={() => setProjektDialog(projektAktiv)}>Bearbeiten</button>}
+          </div>
+        )}
+      </aside>
+      {tabelle}
+      {projektDialog && (
+        <ProjektDialog
+          projekt={projektDialog === 'neu' ? undefined : projektDialog}
+          onClose={() => setProjektDialog(null)}
+          onSaved={async (p) => { setProjektDialog(null); await ladeProjekte(); if (p) setFilter(p.id); else { setFilter(''); reload(); } }}
+        />
+      )}
     </main>
+  );
+}
+
+function ProjektDialog({ projekt, onClose, onSaved }: { projekt?: Projekt; onClose: () => void; onSaved: (p: Projekt | null) => void }) {
+  const [d, setD] = useState<ProjektDaten>(projekt ?? { name: '' });
+  const [fehler, setFehler] = useState<string | null>(null);
+  const feld = (k: keyof ProjektDaten, label: string, ph?: string) => (
+    <label>{label}<input value={d[k] ?? ''} placeholder={ph} onChange={(e) => setD({ ...d, [k]: e.target.value })} /></label>
+  );
+  const speichern = async () => {
+    try {
+      onSaved(projekt ? await api.projektAendern(projekt.id, d) : await api.projektAnlegen(d));
+    } catch (e) { setFehler((e as Error).message); }
+  };
+  const loeschen = async () => {
+    if (!projekt || !confirm(`Projekt „${projekt.name}“ löschen? Die Leistungsverzeichnisse bleiben erhalten (ohne Projekt).`)) return;
+    await api.projektEntfernen(projekt.id);
+    onSaved(null);
+  };
+  return (
+    <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal small-modal">
+        <header><strong>{projekt ? 'Projekt bearbeiten' : 'Neues Projekt'}</strong></header>
+        <div className="pad form">
+          <div className="row">{feld('nummer', 'Projektnummer', 'z.B. 2026-014')}{feld('name', 'Name *', 'z.B. Wohnhausanlage Linz')}</div>
+          <div className="row">{feld('bauherr', 'Bauherr')}{feld('ort', 'Ort')}</div>
+          <label>Beschreibung<textarea rows={3} value={d.beschreibung ?? ''} onChange={(e) => setD({ ...d, beschreibung: e.target.value })} /></label>
+          {fehler && <div className="error">{fehler}</div>}
+        </div>
+        <footer>
+          {projekt && <button className="btn danger" onClick={loeschen}>Projekt löschen</button>}
+          <span className="spacer" />
+          <button className="btn" onClick={onClose}>Abbrechen</button>
+          <button className="btn primary" onClick={speichern}>Speichern</button>
+        </footer>
+      </div>
+    </div>
   );
 }

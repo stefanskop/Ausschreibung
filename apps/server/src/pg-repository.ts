@@ -10,6 +10,8 @@ import {
   type ListFilter,
   type LvRepository,
   type LvSummary,
+  type Projekt,
+  type ProjektRepository,
   type StoredLv,
 } from './repository.js';
 
@@ -20,6 +22,7 @@ interface Row {
   vorhaben: string | null;
   lv_bezeichnung: string | null;
   quelle: string | null;
+  projekt_id?: string | null;
   daten?: Leistungsverzeichnis | string;
   version: number;
   geaendert_am: Date | string;
@@ -36,8 +39,10 @@ export class PgLvRepository implements LvRepository {
     const params: unknown[] = [];
     if (filter.art) { params.push(filter.art); where.push(`l.art = $${params.length}`); }
     if (filter.ohneLeistungsbuecher) where.push(`l.art <> 'leistungsbuch'`);
+    if (filter.projektId === '') where.push('l.projekt_id IS NULL');
+    else if (filter.projektId !== undefined) { params.push(filter.projektId); where.push(`l.projekt_id = $${params.length}`); }
     const rows = await this.db.query<Row>(
-      `SELECT l.id, l.art, l.lv_code, l.vorhaben, l.lv_bezeichnung, l.quelle, l.version, l.geaendert_am,
+      `SELECT l.id, l.art, l.lv_code, l.vorhaben, l.lv_bezeichnung, l.quelle, l.projekt_id, l.version, l.geaendert_am,
               b.name AS geaendert_von_name
          FROM lvs l LEFT JOIN benutzer b ON b.id = l.geaendert_von
         ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
@@ -51,6 +56,7 @@ export class PgLvRepository implements LvRepository {
       vorhaben: r.vorhaben ?? undefined,
       lvBezeichnung: r.lv_bezeichnung ?? undefined,
       quelle: r.quelle ?? undefined,
+      projektId: r.projekt_id ?? undefined,
       geaendertAm: iso(r.geaendert_am),
       geaendertVon: r.geaendert_von_name ?? undefined,
       version: r.version,
@@ -59,13 +65,16 @@ export class PgLvRepository implements LvRepository {
 
   async get(id: string): Promise<StoredLv | undefined> {
     const [r] = await this.db.query<Row>(
-      `SELECT l.daten, l.version, l.geaendert_am, b.name AS geaendert_von_name
+      `SELECT l.daten, l.projekt_id, l.version, l.geaendert_am, b.name AS geaendert_von_name
          FROM lvs l LEFT JOIN benutzer b ON b.id = l.geaendert_von WHERE l.id = $1`,
       [id],
     );
     if (!r) return undefined;
+    const lv: Leistungsverzeichnis = typeof r.daten === 'string' ? JSON.parse(r.daten) : (r.daten as Leistungsverzeichnis);
+    // Die Spalte ist maßgeblich (z.B. nachdem ein Projekt entfernt wurde)
+    lv.projektId = r.projekt_id ?? undefined;
     return {
-      lv: typeof r.daten === 'string' ? JSON.parse(r.daten) : (r.daten as Leistungsverzeichnis),
+      lv,
       version: r.version,
       geaendertAm: iso(r.geaendert_am),
       geaendertVon: r.geaendert_von_name ?? undefined,
@@ -80,12 +89,13 @@ export class PgLvRepository implements LvRepository {
       }
       const version = (cur?.version ?? 0) + 1;
       const params = [lv.id, lv.art, lv.kenndaten.lvCode ?? null, lv.kenndaten.vorhaben ?? null,
-        lv.kenndaten.lvBezeichnung ?? null, lv.quelle?.dateiname ?? null, JSON.stringify(lv), version, von?.id ?? null];
+        lv.kenndaten.lvBezeichnung ?? null, lv.quelle?.dateiname ?? null, JSON.stringify(lv), version, von?.id ?? null,
+        lv.projektId || null];
       const [row] = await t.query<{ geaendert_am: Date | string }>(
-        `INSERT INTO lvs (id, art, lv_code, vorhaben, lv_bezeichnung, quelle, daten, version, geaendert_von)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9)
+        `INSERT INTO lvs (id, art, lv_code, vorhaben, lv_bezeichnung, quelle, daten, version, geaendert_von, projekt_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10)
          ON CONFLICT (id) DO UPDATE SET art = $2, lv_code = $3, vorhaben = $4, lv_bezeichnung = $5, quelle = $6,
-           daten = $7::jsonb, version = $8, geaendert_von = $9, geaendert_am = now()
+           daten = $7::jsonb, version = $8, geaendert_von = $9, projekt_id = $10, geaendert_am = now()
          RETURNING geaendert_am`,
         params,
       );
@@ -107,5 +117,52 @@ export class PgLvRepository implements LvRepository {
         WHERE p.lv_id = $1 ORDER BY p.id DESC LIMIT 200`,
       [id],
     );
+  }
+}
+
+interface ProjektRow {
+  id: string;
+  nummer: string | null;
+  name: string;
+  bauherr: string | null;
+  ort: string | null;
+  beschreibung: string | null;
+  erstellt_am: Date | string;
+}
+
+const projekt = (r: ProjektRow): Projekt => ({
+  id: r.id,
+  nummer: r.nummer ?? undefined,
+  name: r.name,
+  bauherr: r.bauherr ?? undefined,
+  ort: r.ort ?? undefined,
+  beschreibung: r.beschreibung ?? undefined,
+  erstelltAm: iso(r.erstellt_am),
+});
+
+export class PgProjektRepository implements ProjektRepository {
+  constructor(private db: Db) {}
+
+  async list() {
+    return (await this.db.query<ProjektRow>(`SELECT * FROM projekte ORDER BY coalesce(nummer, name), name`)).map(projekt);
+  }
+
+  async get(id: string) {
+    const [r] = await this.db.query<ProjektRow>(`SELECT * FROM projekte WHERE id = $1`, [id]);
+    return r && projekt(r);
+  }
+
+  async save(p: Projekt) {
+    const [r] = await this.db.query<ProjektRow>(
+      `INSERT INTO projekte (id, nummer, name, bauherr, ort, beschreibung) VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (id) DO UPDATE SET nummer = $2, name = $3, bauherr = $4, ort = $5, beschreibung = $6
+       RETURNING *`,
+      [p.id, p.nummer ?? null, p.name, p.bauherr ?? null, p.ort ?? null, p.beschreibung ?? null],
+    );
+    return projekt(r!);
+  }
+
+  async remove(id: string) {
+    return (await this.db.query(`DELETE FROM projekte WHERE id = $1 RETURNING id`, [id])).length > 0;
   }
 }

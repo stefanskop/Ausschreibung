@@ -2,8 +2,8 @@ import { join, resolve } from 'node:path';
 import { buildApp } from './app.js';
 import { BenutzerService } from './auth.js';
 import { openDb } from './db.js';
-import { PgLvRepository } from './pg-repository.js';
-import { FileLvRepository, type LvRepository } from './repository.js';
+import { PgLvRepository, PgProjektRepository } from './pg-repository.js';
+import { FileLvRepository, FileProjektRepository, type LvRepository, type ProjektRepository } from './repository.js';
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '127.0.0.1';
@@ -17,15 +17,19 @@ const webDir = resolve(process.env.WEB_DIR ?? '../web/dist');
  *  - EINZELPLATZ=1               Dateiablage ohne Anmeldung
  */
 let repo: LvRepository;
+let projekte: ProjektRepository;
 let benutzer: BenutzerService | undefined;
 let modus: string;
 if (process.env.EINZELPLATZ === '1') {
-  repo = new FileLvRepository(join(dataDir, 'lvs'));
+  const fileRepo = new FileLvRepository(join(dataDir, 'lvs'));
+  repo = fileRepo;
+  projekte = new FileProjektRepository(join(dataDir, 'projekte.json'), fileRepo);
   modus = `Einzelplatz (Dateiablage ${dataDir})`;
 } else {
   const url = process.env.DATABASE_URL ?? `pglite:${join(dataDir, 'db')}`;
   const db = await openDb(url);
   repo = new PgLvRepository(db);
+  projekte = new PgProjektRepository(db);
   benutzer = new BenutzerService(db);
   modus = url.startsWith('pglite:') ? `Mehrbenutzer (eingebettete Datenbank ${url.slice(7)})` : 'Mehrbenutzer (PostgreSQL)';
   if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORT && (await benutzer.anzahl()) === 0) {
@@ -33,6 +37,6 @@ if (process.env.EINZELPLATZ === '1') {
   }
 }
 
-const app = await buildApp({ repo, benutzer, webDir, logger: true, secureCookies: process.env.SECURE_COOKIES === '1' });
+const app = await buildApp({ repo, projekte, benutzer, webDir, logger: true, secureCookies: process.env.SECURE_COOKIES === '1' });
 await app.listen({ port, host });
 app.log.info(`Betriebsart: ${modus}`);
