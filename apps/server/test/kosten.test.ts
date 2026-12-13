@@ -37,6 +37,15 @@ describe('Kosten, Abrechnung und Preisdatenbank (API)', async () => {
     const pdf = await app.inject(`/api/lvs/${a.id}/export/rechnung-pdf?nr=1`);
     expect(pdf.rawPayload.subarray(0, 4).toString()).toBe('%PDF');
     expect((await app.inject(`/api/lvs/${a.id}/export/rechnung-pdf?nr=9`)).statusCode).toBe(404);
+    const am = await app.inject(`/api/lvs/${a.id}/export/ausmass-pdf?nr=1`);
+    expect(am.rawPayload.subarray(0, 4).toString()).toBe('%PDF');
+    expect(am.headers['content-disposition']).toContain('Ausmass');
+    expect((await app.inject(`/api/lvs/${a.id}/export/ausmass-pdf?nr=7`)).statusCode).toBe(404);
+    const vv = await app.inject(`/api/lvs/${lv.id}/export/vergabevermerk-pdf`);
+    expect(vv.rawPayload.subarray(0, 4).toString()).toBe('%PDF');
+    const vd = await app.inject(`/api/lvs/${lv.id}/export/vergabevermerk-docx`);
+    expect(vd.rawPayload.subarray(0, 2).toString()).toBe('PK');
+    expect(vd.headers['content-disposition']).toContain('Vergabevermerk');
 
     const plan = { stufe: 'Kostenschätzung', eintraege: [{ id: 'k1', kg: '2', bezeichnung: 'Rohbau', betrag: '10000' }] };
     expect((await app.inject({ method: 'PUT', url: `/api/projekte/${p.id}/kostenplan`, payload: plan })).statusCode).toBe(200);

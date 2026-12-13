@@ -5,7 +5,9 @@ import {
   newId,
   normalizeDecimal,
   preisspiegel,
+  VERFAHRENSARTEN,
   type Bieter,
+  type Vergabevermerk,
   type Leistungsverzeichnis,
   type Pruefbericht,
 } from '@ausschreibung/core';
@@ -39,6 +41,17 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
   const vergabeAendern = (fn: (x: NonNullable<Leistungsverzeichnis['vergabe']>) => void) =>
     mutate((d) => { d.vergabe ??= leereVergabe(); fn(d.vergabe); });
 
+  const vermerk = v.vermerk ?? {};
+  const vermerkSetzen = <K extends keyof Vergabevermerk>(feld: K, wert: Vergabevermerk[K] | '') =>
+    vergabeAendern((x) => { x.vermerk ??= {}; if (wert === '' || wert === undefined) delete x.vermerk[feld]; else x.vermerk[feld] = wert as Vergabevermerk[K]; });
+  const lgNummern = lv.leistungsgruppen.map((l) => l.nr);
+  const teilangebotSetzen = (angebotId: string, text: string) => {
+    const lgs = text.split(/[\s,;]+/).map((t) => t.trim()).filter(Boolean).map((t) => lgNummern.find((n) => n === t || n === t.padStart(2, '0')) ?? t);
+    const unbekannt = lgs.filter((t) => !lgNummern.includes(t));
+    if (unbekannt.length) meldung(`Leistungsgruppe ${unbekannt.join(', ')} gibt es in diesem LV nicht.`, true);
+    vergabeAendern((x) => { const t = x.angebote.find((y) => y.id === angebotId); if (t) t.teilangebotLgs = lgs.filter((l) => lgNummern.includes(l)).length ? lgs.filter((l) => lgNummern.includes(l)) : undefined; });
+  };
+
   const bieterAnlegen = () => {
     if (!neu.name?.trim()) return meldung('Bitte einen Namen für den Bieter angeben.', true);
     vergabeAendern((x) => { x.bieter.push({ id: newId('bieter'), name: neu.name!.trim(), ort: neu.ort?.trim() || undefined, email: neu.email?.trim() || undefined, telefon: neu.telefon?.trim() || undefined }); });
@@ -61,6 +74,7 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
     }
   };
 
+  const zeigeLgRang = ps.bieter.some((b) => b.teilangebot);
   const zeilen = nurAuffaellig ? ps.zeilen.filter((z) => z.zellen.some((c) => c.auffaellig || (c.ep === undefined && z.zaehlt))) : ps.zeilen;
   const bester = ps.bieter.find((b) => b.rang === 1);
   const vorschlag = v.vorschlagBieterId ?? bester?.bieterId;
@@ -93,7 +107,10 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
                     <input type="date" disabled={!schreibrecht} value={b.versendetAm ?? ''} onChange={(e) => vergabeAendern((x) => { const t = x.bieter.find((y) => y.id === b.id); if (t) t.versendetAm = e.target.value || undefined; })} />
                   </td>
                   <td className="small">
-                    {a ? <>{a.quelle ?? 'eingelesen'}<br /><span className="muted">{a.eingelangtAm}</span></> : <span className="muted">fehlt</span>}
+                    {a ? <>{a.quelle ?? 'eingelesen'}<br /><span className="muted">{a.eingelangtAm}</span><br />
+                      <label className="inline muted" title="Nur diese Leistungsgruppen angeboten (z.B. 01, 03). Leer = vollständiges Angebot.">Teilangebot LG
+                        <input key={a.teilangebotLgs?.join(',') ?? ''} className="w6" disabled={!schreibrecht} defaultValue={a.teilangebotLgs?.join(', ') ?? ''} placeholder="alle" onBlur={(e) => teilangebotSetzen(a.id, e.target.value)} />
+                      </label></> : <span className="muted">fehlt</span>}
                   </td>
                   <td className="num">
                     {a?.lgNachlaesse && <span className="badge" title={Object.entries(a.lgNachlaesse).map(([lg, n]) => `LG ${lg}: ${n.prozent ?? ''}${n.pa1 ? ` Lohn ${n.pa1}` : ''}${n.pa2 ? ` Sonst. ${n.pa2}` : ''} %`).join('\n')}>+ LG-Nachlässe</span>}
@@ -102,8 +119,10 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
                   </td>
                   <td className="num">{p ? formatDecimal(p.netto) : ''}</td>
                   <td>
-                    {p?.rang ? `${p.rang}.` : a ? <span className="badge">{a.ausgeschieden ? 'ausgeschieden' : 'unvollständig'}</span> : ''}
+                    {p?.rang ? `${p.rang}.` : a ? <span className="badge">{a.ausgeschieden ? 'ausgeschieden' : p?.teilangebot ? 'Teilangebot' : 'unvollständig'}</span> : ''}
                     {p && p.auffaellig > 0 && <span className="badge warnbadge" title="Auffällige Einheitspreise">{p.auffaellig} auffällig</span>}
+                    {a && (a.ausgeschieden || a.anmerkung) && <input className="w12" disabled={!schreibrecht} defaultValue={a.anmerkung ?? ''} placeholder={a.ausgeschieden ? 'Grund des Ausscheidens' : 'Anmerkung'}
+                      onBlur={(e) => vergabeAendern((x) => { const t = x.angebote.find((y) => y.id === a.id); if (t) t.anmerkung = e.target.value.trim() || undefined; })} />}
                   </td>
                   <td className="nowrap">
                     {schreibrecht && <>
@@ -195,16 +214,42 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
               </tbody>
               <tfoot>
                 {ps.lgSummen.map((l) => (
-                  <tr key={l.nr}><td colSpan={4}>Summe LG {l.nr} {l.ueberschrift}</td>{l.summen.map((s, i) => <td key={i} className="num" colSpan={mitGb ? 2 : 1}>{formatDecimal(s)}</td>)}<td /></tr>
+                  <tr key={l.nr}><td colSpan={4}>Summe LG {l.nr} {l.ueberschrift}</td>{l.summen.map((s, i) => <td key={i} className={`num ${l.rang[i] === 1 && zeigeLgRang ? 'billigst' : ''}`} colSpan={mitGb ? 2 : 1}>{l.vollstaendig[i] ? formatDecimal(s) : <span className="muted" title="nicht vollständig angeboten">{formatDecimal(s)} *</span>}{zeigeLgRang && l.rang[i] ? <span className="muted small"> ({l.rang[i]}.)</span> : null}</td>)}<td /></tr>
                 ))}
                 <tr className="sum"><td colSpan={4}>Summe netto</td>{ps.bieter.map((b) => <td key={b.angebotId} className="num" colSpan={mitGb ? 2 : 1}>{formatDecimal(b.summe)}</td>)}<td /></tr>
                 <tr><td colSpan={4}>Nachlass</td>{ps.bieter.map((b) => <td key={b.angebotId} className="num" colSpan={mitGb ? 2 : 1}>{b.nachlassProzent === '0' ? '' : `${b.nachlassProzent} = `}{formatDecimal(b.nachlass)}</td>)}<td /></tr>
                 <tr className="sum"><td colSpan={4}>Gesamtpreis netto</td>{ps.bieter.map((b) => <td key={b.angebotId} className="num" colSpan={mitGb ? 2 : 1}>{formatDecimal(b.netto)}</td>)}<td /></tr>
-                <tr><td colSpan={4}>Differenz zum Billigstbieter</td>{ps.bieter.map((b) => <td key={b.angebotId} className="num" colSpan={mitGb ? 2 : 1}>{b.differenzZumBesten !== undefined ? `${formatDecimal(b.differenzZumBesten)} (${formatDecimal(b.differenzProzent, 1)} %)` : b.ausgeschieden ? 'ausgeschieden' : 'unvollständig'}</td>)}<td /></tr>
+                <tr><td colSpan={4}>Differenz zum Billigstbieter</td>{ps.bieter.map((b) => <td key={b.angebotId} className="num" colSpan={mitGb ? 2 : 1}>{b.differenzZumBesten !== undefined ? `${formatDecimal(b.differenzZumBesten)} (${formatDecimal(b.differenzProzent, 1)} %)` : b.ausgeschieden ? 'ausgeschieden' : b.teilangebot ? `Teilangebot LG ${b.teilangebot.join(', ')}` : 'unvollständig'}</td>)}<td /></tr>
               </tfoot>
             </table>
           </div>
-          <p className="muted small">Grün = billigster Einheitspreis. Rot = mehr als {formatDecimal(ps.grenzeProzent, 0)} % über dem Median, gelb = darunter oder 0 (Hinweis auf spekulative Preise). Eventual- und Wahlpositionen zählen nicht zur Summe.</p>
+          <p className="muted small">Grün = billigster Einheitspreis. Rot = mehr als {formatDecimal(ps.grenzeProzent, 0)} % über dem Median, gelb = darunter oder 0 (Hinweis auf spekulative Preise). Eventual- und Wahlpositionen zählen nicht zur Summe.{zeigeLgRang && ' Bei Teilangeboten steht hinter der LG-Summe der Rang je Leistungsgruppe (nur vollständig angebotene LG, * = unvollständig).'}</p>
+        </section>
+      )}
+
+      {ps.varianten.length > 0 && (
+        <section>
+          <h3>Variantenwertung</h3>
+          <p className="muted small">Gesamtpreis netto, wenn statt der Normalpositionen einer Zuordnungszahl (ZZ) die Wahlpositionen der jeweiligen Variante ausgeführt werden. Der Nachlass wird anteilig berücksichtigt.</p>
+          <table className="grid">
+            <thead>
+              <tr><th>Variante</th><th>Wahlpositionen</th>{ps.bieter.map((b) => <th key={b.angebotId} className="num">{b.name}</th>)}</tr>
+            </thead>
+            <tbody>
+              <tr className="muted"><td>Normalausführung</td><td />{ps.bieter.map((b) => <td key={b.angebotId} className="num">{b.rang ? `${formatDecimal(b.netto)} (${b.rang}.)` : '–'}</td>)}</tr>
+              {ps.varianten.map((x) => (
+                <tr key={`${x.zz}|${x.variantennummer}`}>
+                  <td>ZZ {x.zz}{x.variantennummer ? ` / Variante ${x.variantennummer}` : ''}</td>
+                  <td className="mono small">{x.positionen.join(', ')}</td>
+                  {x.netto.map((n, i) => (
+                    <td key={i} className={`num ${x.rang[i] === 1 ? 'billigst' : ''}`}>
+                      {n === undefined ? <span className="muted">–</span> : <>{formatDecimal(n)} ({x.rang[i]}.)<br /><span className="muted small">{x.differenz[i]!.startsWith('-') ? '' : '+'}{formatDecimal(x.differenz[i])}</span></>}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </section>
       )}
 
@@ -230,6 +275,72 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
             )}
           </div>
           <p className="muted small">Das Auftrags-LV ist eine Kopie dieses LV mit den Einheitspreisen und dem Nachlass des gewählten Bieters (Angebots-LV, als ONLV exportierbar).</p>
+        </section>
+      )}
+
+      {v.bieter.length > 0 && (
+        <section className="vermerk">
+          <h3>Vergabevermerk</h3>
+          <div className="formgrid">
+            <label>Verfahrensart
+              <select disabled={!schreibrecht} value={vermerk.verfahren ?? ''} onChange={(e) => vermerkSetzen('verfahren', e.target.value)}>
+                <option value="">– bitte wählen –</option>
+                {VERFAHRENSARTEN.map((x) => <option key={x}>{x}</option>)}
+                {vermerk.verfahren && !(VERFAHRENSARTEN as readonly string[]).includes(vermerk.verfahren) && <option>{vermerk.verfahren}</option>}
+              </select>
+            </label>
+            <label>Geschätzter Auftragswert netto (EUR)
+              <input className="num" disabled={!schreibrecht} defaultValue={vermerk.geschaetzterWert?.replace('.', ',') ?? ''} onBlur={(e) => vermerkSetzen('geschaetzterWert', normalizeDecimal(e.target.value) ?? '')} />
+            </label>
+            <label className="breit">Begründung der Verfahrenswahl
+              <textarea rows={2} disabled={!schreibrecht} defaultValue={vermerk.verfahrensbegruendung ?? ''} onBlur={(e) => vermerkSetzen('verfahrensbegruendung', e.target.value.trim())} />
+            </label>
+            <label>Bekanntmachung / Einladung am
+              <input type="date" disabled={!schreibrecht} value={vermerk.bekanntmachungAm ?? ''} onChange={(e) => vermerkSetzen('bekanntmachungAm', e.target.value)} />
+            </label>
+            <label>Ende der Angebotsfrist
+              <input type="datetime-local" disabled={!schreibrecht} value={vermerk.angebotsfristBis ?? ''} onChange={(e) => vermerkSetzen('angebotsfristBis', e.target.value)} />
+            </label>
+            <label>Angebotsöffnung am
+              <input type="datetime-local" disabled={!schreibrecht} value={vermerk.oeffnungAm ?? ''} onChange={(e) => vermerkSetzen('oeffnungAm', e.target.value)} />
+            </label>
+            <label>Teilnehmer der Öffnung
+              <input disabled={!schreibrecht} defaultValue={vermerk.oeffnungTeilnehmer ?? ''} onBlur={(e) => vermerkSetzen('oeffnungTeilnehmer', e.target.value.trim())} />
+            </label>
+            <label>Zuschlagsprinzip
+              <select disabled={!schreibrecht} value={vermerk.zuschlagsprinzip ?? ''} onChange={(e) => vermerkSetzen('zuschlagsprinzip', e.target.value as Vergabevermerk['zuschlagsprinzip'] & string)}>
+                <option value="">–</option>
+                <option value="billigst">Billigstbieterprinzip</option>
+                <option value="bestbieter">Bestbieterprinzip</option>
+              </select>
+            </label>
+            {vermerk.zuschlagsprinzip === 'bestbieter' && (
+              <label>Zuschlagskriterien und Gewichtung
+                <input disabled={!schreibrecht} defaultValue={vermerk.kriterien ?? ''} placeholder="z.B. Preis 90 %, Gewährleistung 10 %" onBlur={(e) => vermerkSetzen('kriterien', e.target.value.trim())} />
+              </label>
+            )}
+            <label className="breit">Begründung der Zuschlagsentscheidung
+              <textarea rows={2} disabled={!schreibrecht} defaultValue={vermerk.begruendung ?? ''} placeholder={vorschlag === bester?.bieterId ? 'Leer = „Billigstes Angebot nach Prüfung.“' : 'Bitte begründen, warum nicht der Billigstbieter.'} onBlur={(e) => vermerkSetzen('begruendung', e.target.value.trim())} />
+            </label>
+            <label>Zuschlagsentscheidung am
+              <input type="date" disabled={!schreibrecht} value={vermerk.zuschlagsentscheidungAm ?? ''} onChange={(e) => vermerkSetzen('zuschlagsentscheidungAm', e.target.value)} />
+            </label>
+            <label>Zuschlag erteilt am
+              <input type="date" disabled={!schreibrecht} value={vermerk.zuschlagAm ?? ''} onChange={(e) => vermerkSetzen('zuschlagAm', e.target.value)} />
+            </label>
+            <label>Verfasser
+              <input disabled={!schreibrecht} defaultValue={vermerk.verfasser ?? ''} onBlur={(e) => vermerkSetzen('verfasser', e.target.value.trim())} />
+            </label>
+            <label>Ort
+              <input disabled={!schreibrecht} defaultValue={vermerk.ort ?? ''} onBlur={(e) => vermerkSetzen('ort', e.target.value.trim())} />
+            </label>
+          </div>
+          <div className="row center">
+            <span className="muted small">Bieter, Angebotsöffnung, Prüfung, Reihung und Varianten werden aus den Angeboten übernommen. Gründe für ausgeschiedene Angebote tragen Sie in der Bieterliste ein.</span>
+            <span className="spacer" />
+            <a className="btn small" href={api.exportUrl(lv.id, 'vergabevermerk-pdf')} target="_blank" rel="noreferrer">Vergabevermerk PDF</a>
+            <a className="btn small" href={api.exportUrl(lv.id, 'vergabevermerk-docx')} target="_blank" rel="noreferrer">Vergabevermerk Word</a>
+          </div>
         </section>
       )}
     </main>

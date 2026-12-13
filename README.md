@@ -17,6 +17,13 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 - **Word-Export** (DOCX) mit und ohne Preise
 - **Fertiges Programmpaket** zum Ausprobieren, nur Node.js nötig ([ANLEITUNG-TEST.md](ANLEITUNG-TEST.md))
 
+**Ergänzungen**
+
+- **Teilangebote** und **Variantenwertung** im Preisspiegel, Rang je Leistungsgruppe
+- **Vergabevermerk** als PDF und Word aus den Vergabedaten und einem kurzen Formular
+- **Ausmaßblätter** als PDF (Mengenermittlung des LV, Ausmaß je Rechnung)
+- **Mandanten** am Server: getrennte Datenbereiche für mehrere Büros, Verwaltung unter „Benutzer“
+
 **Phase 4 (Kosten und Abrechnung)**
 
 - **Mengenermittlung** mit Rechenansätzen je Position (z.B. `2*3,50*(0,25+0,1)`, Abzüge als negative Zeile)

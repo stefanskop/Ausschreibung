@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import { api, type AuthStatus, type Benutzer, type LvSummary, type Projekt, type ProjektDaten } from './api';
+import { api, type AuthStatus, type Benutzer, type LvSummary, type Mandant, type Projekt, type ProjektDaten } from './api';
 import { LvEditor } from './LvEditor';
 import { Anmeldung } from './Anmeldung';
 import { Benutzerverwaltung } from './Benutzerverwaltung';
@@ -209,6 +209,10 @@ function Startseite({ tab, onOpen, onKosten }: { tab: 'lv' | 'lb'; onOpen: (id: 
 function ProjektDialog({ projekt, onClose, onSaved }: { projekt?: Projekt; onClose: () => void; onSaved: (p: Projekt | null) => void }) {
   const [d, setD] = useState<ProjektDaten>(projekt ?? { name: '' });
   const [fehler, setFehler] = useState<string | null>(null);
+  const ich = useBenutzer();
+  const [mandanten, setMandanten] = useState<Mandant[]>([]);
+  const system = ich?.rolle === 'admin' && ich.mandantId === null;
+  useEffect(() => { if (system) api.mandanten().then(setMandanten).catch(() => setMandanten([])); }, [system]);
   const feld = (k: keyof ProjektDaten, label: string, ph?: string) => (
     <label>{label}<input value={d[k] ?? ''} placeholder={ph} onChange={(e) => setD({ ...d, [k]: e.target.value })} /></label>
   );
@@ -230,6 +234,14 @@ function ProjektDialog({ projekt, onClose, onSaved }: { projekt?: Projekt; onClo
           <div className="row">{feld('nummer', 'Projektnummer', 'z.B. 2026-014')}{feld('name', 'Name *', 'z.B. Wohnhausanlage Linz')}</div>
           <div className="row">{feld('bauherr', 'Bauherr')}{feld('ort', 'Ort')}</div>
           <label>Beschreibung<textarea rows={3} value={d.beschreibung ?? ''} onChange={(e) => setD({ ...d, beschreibung: e.target.value })} /></label>
+          {system && mandanten.length > 0 && (
+            <label>Mandant
+              <select value={d.mandantId ?? ''} onChange={(e) => setD({ ...d, mandantId: e.target.value || null })}>
+                <option value="">kein Mandant (nur Systembenutzer)</option>
+                {mandanten.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            </label>
+          )}
           {fehler && <div className="error">{fehler}</div>}
         </div>
         <footer>

@@ -23,6 +23,7 @@ interface Row {
   lv_bezeichnung: string | null;
   quelle: string | null;
   projekt_id?: string | null;
+  mandant_id?: string | null;
   daten?: Leistungsverzeichnis | string;
   version: number;
   geaendert_am: Date | string;
@@ -42,7 +43,7 @@ export class PgLvRepository implements LvRepository {
     if (filter.projektId === '') where.push('l.projekt_id IS NULL');
     else if (filter.projektId !== undefined) { params.push(filter.projektId); where.push(`l.projekt_id = $${params.length}`); }
     const rows = await this.db.query<Row>(
-      `SELECT l.id, l.art, l.lv_code, l.vorhaben, l.lv_bezeichnung, l.quelle, l.projekt_id, l.version, l.geaendert_am,
+      `SELECT l.id, l.art, l.lv_code, l.vorhaben, l.lv_bezeichnung, l.quelle, l.projekt_id, l.mandant_id, l.version, l.geaendert_am,
               b.name AS geaendert_von_name
          FROM lvs l LEFT JOIN benutzer b ON b.id = l.geaendert_von
         ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
@@ -57,6 +58,7 @@ export class PgLvRepository implements LvRepository {
       lvBezeichnung: r.lv_bezeichnung ?? undefined,
       quelle: r.quelle ?? undefined,
       projektId: r.projekt_id ?? undefined,
+      mandantId: r.mandant_id ?? undefined,
       geaendertAm: iso(r.geaendert_am),
       geaendertVon: r.geaendert_von_name ?? undefined,
       version: r.version,
@@ -65,7 +67,7 @@ export class PgLvRepository implements LvRepository {
 
   async get(id: string): Promise<StoredLv | undefined> {
     const [r] = await this.db.query<Row>(
-      `SELECT l.daten, l.projekt_id, l.version, l.geaendert_am, b.name AS geaendert_von_name
+      `SELECT l.daten, l.projekt_id, l.mandant_id, l.version, l.geaendert_am, b.name AS geaendert_von_name
          FROM lvs l LEFT JOIN benutzer b ON b.id = l.geaendert_von WHERE l.id = $1`,
       [id],
     );
@@ -73,6 +75,7 @@ export class PgLvRepository implements LvRepository {
     const lv: Leistungsverzeichnis = typeof r.daten === 'string' ? JSON.parse(r.daten) : (r.daten as Leistungsverzeichnis);
     // Die Spalte ist maßgeblich (z.B. nachdem ein Projekt entfernt wurde)
     lv.projektId = r.projekt_id ?? undefined;
+    lv.mandantId = r.mandant_id ?? undefined;
     return {
       lv,
       version: r.version,
@@ -90,12 +93,12 @@ export class PgLvRepository implements LvRepository {
       const version = (cur?.version ?? 0) + 1;
       const params = [lv.id, lv.art, lv.kenndaten.lvCode ?? null, lv.kenndaten.vorhaben ?? null,
         lv.kenndaten.lvBezeichnung ?? null, lv.quelle?.dateiname ?? null, JSON.stringify(lv), version, von?.id ?? null,
-        lv.projektId || null];
+        lv.projektId || null, lv.mandantId || null];
       const [row] = await t.query<{ geaendert_am: Date | string }>(
-        `INSERT INTO lvs (id, art, lv_code, vorhaben, lv_bezeichnung, quelle, daten, version, geaendert_von, projekt_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10)
+        `INSERT INTO lvs (id, art, lv_code, vorhaben, lv_bezeichnung, quelle, daten, version, geaendert_von, projekt_id, mandant_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11)
          ON CONFLICT (id) DO UPDATE SET art = $2, lv_code = $3, vorhaben = $4, lv_bezeichnung = $5, quelle = $6,
-           daten = $7::jsonb, version = $8, geaendert_von = $9, projekt_id = $10, geaendert_am = now()
+           daten = $7::jsonb, version = $8, geaendert_von = $9, projekt_id = $10, mandant_id = $11, geaendert_am = now()
          RETURNING geaendert_am`,
         params,
       );
@@ -129,6 +132,7 @@ interface ProjektRow {
   beschreibung: string | null;
   erstellt_am: Date | string;
   kostenplan: Kostenplan | string | null;
+  mandant_id?: string | null;
 }
 
 const projekt = (r: ProjektRow): Projekt => ({
@@ -139,6 +143,7 @@ const projekt = (r: ProjektRow): Projekt => ({
   ort: r.ort ?? undefined,
   beschreibung: r.beschreibung ?? undefined,
   erstelltAm: iso(r.erstellt_am),
+  mandantId: r.mandant_id ?? undefined,
   kostenplan: r.kostenplan == null ? undefined : typeof r.kostenplan === 'string' ? JSON.parse(r.kostenplan) : r.kostenplan,
 });
 
@@ -156,10 +161,10 @@ export class PgProjektRepository implements ProjektRepository {
 
   async save(p: Projekt) {
     const [r] = await this.db.query<ProjektRow>(
-      `INSERT INTO projekte (id, nummer, name, bauherr, ort, beschreibung, kostenplan) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
-       ON CONFLICT (id) DO UPDATE SET nummer = $2, name = $3, bauherr = $4, ort = $5, beschreibung = $6, kostenplan = $7::jsonb
+      `INSERT INTO projekte (id, nummer, name, bauherr, ort, beschreibung, kostenplan, mandant_id) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
+       ON CONFLICT (id) DO UPDATE SET nummer = $2, name = $3, bauherr = $4, ort = $5, beschreibung = $6, kostenplan = $7::jsonb, mandant_id = $8
        RETURNING *`,
-      [p.id, p.nummer ?? null, p.name, p.bauherr ?? null, p.ort ?? null, p.beschreibung ?? null, p.kostenplan ? JSON.stringify(p.kostenplan) : null],
+      [p.id, p.nummer ?? null, p.name, p.bauherr ?? null, p.ort ?? null, p.beschreibung ?? null, p.kostenplan ? JSON.stringify(p.kostenplan) : null, p.mandantId ?? null],
     );
     return projekt(r!);
   }

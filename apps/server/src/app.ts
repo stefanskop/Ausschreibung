@@ -50,6 +50,8 @@ import { exportPdf } from '@ausschreibung/core/export/pdf';
 import { exportDocx } from '@ausschreibung/core/export/docx';
 import { exportPreisspiegelLgPdf, exportPreisspiegelPdf, exportPreisspiegelXlsx } from '@ausschreibung/core/export/preisspiegel';
 import { exportRechnungPdf } from '@ausschreibung/core/export/rechnung';
+import { exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibung/core/export/vergabevermerk';
+import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
 import { tabelleAusXlsx } from '@ausschreibung/core/angebot-xlsx';
 import { VersionConflictError, type Bearbeiter, type LvRepository, type Projekt, type ProjektRepository } from './repository.js';
 import { BenutzerService, darf, EingabeFehler, SESSION_COOKIE, SESSION_MAX_AGE, type Benutzer, type Rolle } from './auth.js';
@@ -73,7 +75,7 @@ declare module 'fastify' {
   }
 }
 
-const EINZELPLATZ: Benutzer = { id: 'lokal', email: '', name: 'Lokal', rolle: 'admin', aktiv: true };
+const EINZELPLATZ: Benutzer = { id: 'lokal', email: '', name: 'Lokal', rolle: 'admin', aktiv: true, mandantId: null };
 
 export async function buildApp({ repo, projekte, benutzer: users, webDir, logger = false, secureCookies = false }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger, bodyLimit: 100 * 1024 * 1024 });
@@ -98,6 +100,21 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
     if (!darf(req.benutzer, rolle)) { reply.code(403).send({ fehler: 'Dafür fehlt Ihnen die Berechtigung.' }); return false; }
     return true;
   };
+
+  // --- Mandanten: getrennte Datenbereiche ----------------------------------
+  // Benutzer mit Mandant sehen nur Projekte und LVs ihres Mandanten sowie
+  // Leistungsbücher ohne Mandant (gemeinsam genutzt, nur lesend).
+  // Benutzer ohne Mandant (Systembenutzer) sehen alles.
+  const mandantVon = (req: FastifyRequest): string | undefined => req.benutzer?.mandantId ?? undefined;
+  const sieht = (req: FastifyRequest, d: { mandantId?: string; art?: string }) => {
+    const m = mandantVon(req);
+    return !m || d.mandantId === m || (d.art === 'leistungsbuch' && !d.mandantId);
+  };
+  const darfAendern = (req: FastifyRequest, d: { mandantId?: string }) => {
+    const m = mandantVon(req);
+    return !m || d.mandantId === m;
+  };
+  const systemAdmin = (req: FastifyRequest) => darf(req.benutzer, 'admin') && !mandantVon(req);
 
   const setSession = (reply: FastifyReply, token: string) =>
     reply.setCookie(SESSION_COOKIE, token, { httpOnly: true, sameSite: 'strict', path: '/', maxAge: SESSION_MAX_AGE, secure: secureCookies });
@@ -143,21 +160,70 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
   app.get('/api/benutzer', async (req, reply) => {
     if (!users) return [];
     if (!erlaubt(req, reply, 'admin')) return;
-    return users.liste();
+    const m = mandantVon(req);
+    return (await users.liste()).filter((b) => !m || b.mandantId === m);
   });
 
-  app.post<{ Body: { email: string; name: string; rolle: Rolle; passwort: string } }>('/api/benutzer', async (req, reply) => {
+  // --- Mandanten (nur Systemadministratoren) ------------------------------
+  app.get('/api/mandanten', async (req, reply) => {
+    if (!users) return [];
+    if (!erlaubt(req, reply, 'leser')) return;
+    const alle = await users.mandanten();
+    const m = mandantVon(req);
+    return m ? alle.filter((x) => x.id === m) : alle;
+  });
+
+  app.post<{ Body: { name: string } }>('/api/mandanten', async (req, reply) => {
     if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
     if (!erlaubt(req, reply, 'admin')) return;
+    if (!systemAdmin(req)) return reply.code(403).send({ fehler: 'Mandanten verwalten nur Administratoren ohne Mandant.' });
     try {
-      return reply.code(201).send(await users.anlegen(req.body));
+      return reply.code(201).send(await users.mandantSpeichern({ name: req.body?.name }));
     } catch (e) {
       if (e instanceof EingabeFehler) return reply.code(400).send({ fehler: e.message });
       throw e;
     }
   });
 
-  app.patch<{ Params: { id: string }; Body: Partial<{ name: string; rolle: Rolle; aktiv: boolean; passwort: string }> }>(
+  app.patch<{ Params: { id: string }; Body: { name: string } }>('/api/mandanten/:id', async (req, reply) => {
+    if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
+    if (!erlaubt(req, reply, 'admin')) return;
+    if (!systemAdmin(req)) return reply.code(403).send({ fehler: 'Mandanten verwalten nur Administratoren ohne Mandant.' });
+    if (!(await users.mandant(req.params.id))) return reply.code(404).send({ fehler: 'Mandant nicht gefunden' });
+    try {
+      return await users.mandantSpeichern({ id: req.params.id, name: req.body?.name });
+    } catch (e) {
+      if (e instanceof EingabeFehler) return reply.code(400).send({ fehler: e.message });
+      throw e;
+    }
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/mandanten/:id', async (req, reply) => {
+    if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
+    if (!erlaubt(req, reply, 'admin')) return;
+    if (!systemAdmin(req)) return reply.code(403).send({ fehler: 'Mandanten verwalten nur Administratoren ohne Mandant.' });
+    try {
+      return reply.code((await users.mandantLoeschen(req.params.id)) ? 204 : 404).send();
+    } catch (e) {
+      if (e instanceof EingabeFehler) return reply.code(409).send({ fehler: e.message });
+      throw e;
+    }
+  });
+
+  app.post<{ Body: { email: string; name: string; rolle: Rolle; passwort: string; mandantId?: string | null } }>('/api/benutzer', async (req, reply) => {
+    if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
+    if (!erlaubt(req, reply, 'admin')) return;
+    // Mandanten-Administratoren legen Benutzer nur im eigenen Mandanten an
+    const mandantId = systemAdmin(req) ? req.body?.mandantId ?? null : mandantVon(req)!;
+    try {
+      return reply.code(201).send(await users.anlegen({ ...req.body, mandantId }));
+    } catch (e) {
+      if (e instanceof EingabeFehler) return reply.code(400).send({ fehler: e.message });
+      throw e;
+    }
+  });
+
+  app.patch<{ Params: { id: string }; Body: Partial<{ name: string; rolle: Rolle; aktiv: boolean; passwort: string; mandantId: string | null }> }>(
     '/api/benutzer/:id',
     async (req, reply) => {
       if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
@@ -167,6 +233,12 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
       if (!(selbst && nurPasswort) && !erlaubt(req, reply, 'admin')) return;
       if (selbst && (req.body.rolle && req.body.rolle !== 'admin' || req.body.aktiv === false) && req.benutzer?.rolle === 'admin') {
         return reply.code(400).send({ fehler: 'Sie können sich nicht selbst die Administratorrechte entziehen.' });
+      }
+      if (!selbst || !nurPasswort) {
+        const ziel = await users.get(req.params.id);
+        if (!ziel || (mandantVon(req) && ziel.mandantId !== mandantVon(req))) return reply.code(404).send({ fehler: 'Benutzer nicht gefunden' });
+        if (req.body?.mandantId !== undefined && !systemAdmin(req)) return reply.code(403).send({ fehler: 'Den Mandanten ändern nur Administratoren ohne Mandant.' });
+        if (selbst && req.body?.mandantId) return reply.code(400).send({ fehler: 'Sie können sich nicht selbst einem Mandanten zuordnen.' });
       }
       try {
         const b = await users.aendern(req.params.id, req.body ?? {});
@@ -181,13 +253,27 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
   // --- Leistungsverzeichnisse ---------------------------------------------
   app.get<{ Querystring: { art?: string; projekt?: string } }>('/api/lvs', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
-    return req.query.art === 'leistungsbuch'
-      ? repo.list({ art: 'leistungsbuch' })
-      : repo.list({ ohneLeistungsbuecher: true, projektId: req.query.projekt });
+    const liste = req.query.art === 'leistungsbuch'
+      ? await repo.list({ art: 'leistungsbuch' })
+      : await repo.list({ ohneLeistungsbuecher: true, projektId: req.query.projekt });
+    return liste.filter((l) => sieht(req, l));
   });
 
   // --- Projekte -------------------------------------------------------------
   type ProjektDaten = Partial<Omit<Projekt, 'id' | 'erstelltAm'>>;
+  /** Projekt laden und Sichtbarkeit prüfen (sonst 404) */
+  const projektLaden = async (req: FastifyRequest, reply: FastifyReply, id: string, schreiben = false) => {
+    const p = await projekte!.get(id);
+    if (!p || !sieht(req, p)) { reply.code(404).send({ fehler: 'Projekt nicht gefunden' }); return undefined; }
+    if (schreiben && !darfAendern(req, p)) { reply.code(403).send({ fehler: 'Dafür fehlt Ihnen die Berechtigung.' }); return undefined; }
+    return p;
+  };
+  /** Mandant für neue Daten: Systemadministratoren dürfen ihn wählen, sonst der eigene */
+  const mandantFuerNeu = async (req: FastifyRequest, gewuenscht?: string | null): Promise<string | undefined> => {
+    if (mandantVon(req)) return mandantVon(req);
+    if (gewuenscht && users && (await users.mandant(gewuenscht))) return gewuenscht;
+    return undefined;
+  };
   const projektPruefen = (d: ProjektDaten | undefined): string | undefined =>
     !d?.name?.trim() ? 'Bitte einen Projektnamen angeben.' : undefined;
   const sauber = (d: ProjektDaten) => ({
@@ -200,7 +286,7 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
 
   app.get('/api/projekte', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
-    return projekte ? projekte.list() : [];
+    return projekte ? (await projekte.list()).filter((p) => sieht(req, p)) : [];
   });
 
   app.post<{ Body: ProjektDaten }>('/api/projekte', async (req, reply) => {
@@ -208,31 +294,45 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
     if (!erlaubt(req, reply, 'bearbeiter')) return;
     const f = projektPruefen(req.body);
     if (f) return reply.code(400).send({ fehler: f });
-    return reply.code(201).send(await projekte.save({ id: newId('p'), erstelltAm: new Date().toISOString(), ...sauber(req.body) }));
+    const mandantId = await mandantFuerNeu(req, req.body?.mandantId);
+    return reply.code(201).send(await projekte.save({ id: newId('p'), erstelltAm: new Date().toISOString(), ...sauber(req.body), ...(mandantId ? { mandantId } : {}) }));
   });
 
   app.patch<{ Params: { id: string }; Body: ProjektDaten }>('/api/projekte/:id', async (req, reply) => {
     if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
     if (!erlaubt(req, reply, 'bearbeiter')) return;
-    const p = await projekte.get(req.params.id);
-    if (!p) return reply.code(404).send({ fehler: 'Projekt nicht gefunden' });
+    const p = await projektLaden(req, reply, req.params.id, true);
+    if (!p) return;
     const merged = { ...p, ...req.body };
     const f = projektPruefen(merged);
     if (f) return reply.code(400).send({ fehler: f });
-    return projekte.save({ id: p.id, erstelltAm: p.erstelltAm, kostenplan: p.kostenplan, ...sauber(merged) });
+    let mandantId = p.mandantId;
+    if (req.body?.mandantId !== undefined && (req.body.mandantId ?? undefined) !== p.mandantId) {
+      if (!systemAdmin(req)) return reply.code(403).send({ fehler: 'Den Mandanten ändern nur Administratoren ohne Mandant.' });
+      if (req.body.mandantId && !(await users?.mandant(req.body.mandantId))) return reply.code(400).send({ fehler: 'Unbekannter Mandant' });
+      mandantId = req.body.mandantId || undefined;
+      // LVs des Projekts wandern mit
+      for (const l of await repo.list({ projektId: p.id })) {
+        const s = await repo.get(l.id);
+        if (s) { s.lv.mandantId = mandantId; await repo.save(s.lv, undefined, bearbeiter(req)); }
+      }
+    }
+    return projekte.save({ id: p.id, erstelltAm: p.erstelltAm, kostenplan: p.kostenplan, ...sauber(merged), ...(mandantId ? { mandantId } : {}) });
   });
 
   app.delete<{ Params: { id: string } }>('/api/projekte/:id', async (req, reply) => {
     if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
     if (!erlaubt(req, reply, 'bearbeiter')) return;
+    if (!(await projektLaden(req, reply, req.params.id, true))) return;
     return reply.code((await projekte.remove(req.params.id)) ? 204 : 404).send();
   });
 
   /** Alle LVs (ohne Leistungsbücher) vollständig laden, optional eines Projekts */
-  const lvsLaden = async (projektId?: string) => {
+  const lvsLaden = async (projektId?: string, mandant?: string | null) => {
     const liste = await repo.list({ ohneLeistungsbuecher: true, projektId });
     const out: Leistungsverzeichnis[] = [];
     for (const l of liste) {
+      if (mandant !== undefined && (l.mandantId ?? null) !== mandant) continue;
       const s = await repo.get(l.id).catch(() => undefined);
       if (s) out.push(s.lv);
     }
@@ -242,8 +342,8 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
   app.put<{ Params: { id: string }; Body: Kostenplan }>('/api/projekte/:id/kostenplan', async (req, reply) => {
     if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
     if (!erlaubt(req, reply, 'bearbeiter')) return;
-    const p = await projekte.get(req.params.id);
-    if (!p) return reply.code(404).send({ fehler: 'Projekt nicht gefunden' });
+    const p = await projektLaden(req, reply, req.params.id, true);
+    if (!p) return;
     const plan = req.body;
     if (!plan || !Array.isArray(plan.eintraege)) return reply.code(400).send({ fehler: 'Ungültiger Kostenplan' });
     return projekte.save({ ...p, kostenplan: plan });
@@ -253,31 +353,35 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
   app.get<{ Params: { id: string } }>('/api/projekte/:id/kosten', async (req, reply) => {
     if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
     if (!erlaubt(req, reply, 'leser')) return;
-    const p = await projekte.get(req.params.id);
-    if (!p) return reply.code(404).send({ fehler: 'Projekt nicht gefunden' });
+    const p = await projektLaden(req, reply, req.params.id);
+    if (!p) return;
     const plan = p.kostenplan ?? leererKostenplan();
     const lvs = await lvsLaden(p.id);
     return { projekt: p, plan, verfolgung: kostenverfolgung(plan, lvs.map(lvKennzahlen)) };
   });
 
   // Preisdatenbank aus allen LVs (zwischengespeichert, nach Änderungen neu aufgebaut)
-  let preisCache: { zeit: number; db: Preisdatenbank; ohne: Map<string, Leistungsverzeichnis> } | undefined;
-  const preisDb = async () => {
-    if (preisCache && Date.now() - preisCache.zeit < 60_000) return preisCache;
-    const lvs = await lvsLaden();
-    preisCache = { zeit: Date.now(), db: preisdatenbank(lvs), ohne: new Map(lvs.map((l) => [l.id, l])) };
-    return preisCache;
+  // Je Mandant getrennt; Systembenutzer sehen die Preise aller Mandanten.
+  const preisCache = new Map<string, { zeit: number; db: Preisdatenbank; ohne: Map<string, Leistungsverzeichnis> }>();
+  const preisDb = async (req: FastifyRequest) => {
+    const m = mandantVon(req);
+    const c = preisCache.get(m ?? '');
+    if (c && Date.now() - c.zeit < 60_000) return c;
+    const lvs = await lvsLaden(undefined, m ?? undefined);
+    const neu = { zeit: Date.now(), db: preisdatenbank(lvs), ohne: new Map(lvs.map((l) => [l.id, l])) };
+    preisCache.set(m ?? '', neu);
+    return neu;
   };
   app.addHook('onResponse', async (req) => {
-    if (req.method !== 'GET' && req.url.startsWith('/api/lvs')) preisCache = undefined;
+    if (req.method !== 'GET' && (req.url.startsWith('/api/lvs') || req.url.startsWith('/api/projekte'))) preisCache.clear();
   });
 
   /** Preise aus früheren Vergaben zu den Positionen eines LV (ohne die Angebote dieses LV). */
   app.get<{ Params: { id: string } }>('/api/lvs/:id/preise', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
-    const s = await laden(req.params.id, reply);
+    const s = await laden(req.params.id, reply, req);
     if (!s) return;
-    const { ohne } = await preisDb();
+    const { ohne } = await preisDb(req);
     const andere = [...ohne.values()].filter((l) => l.id !== s.lv.id && l.ausschreibungId !== s.lv.id && s.lv.ausschreibungId !== l.id);
     const db = preisdatenbank(andere);
     const out: Record<string, Preisstatistik> = {};
@@ -290,16 +394,23 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
   });
 
   /** Prüft eine Projekt-ID aus der Anfrage; undefined = keine Zuordnung */
-  const projektAusAnfrage = async (id: string | undefined): Promise<string | undefined> => {
+  const projektAusAnfrage = async (req: FastifyRequest, id: string | undefined): Promise<Projekt | undefined> => {
     if (!id || !projekte) return undefined;
-    return (await projekte.get(id)) ? id : undefined;
+    const p = await projekte.get(id);
+    return p && darfAendern(req, p) ? p : undefined;
+  };
+  /** Ordnet ein neues LV dem Projekt und Mandanten zu */
+  const zuordnen = async (req: FastifyRequest, lv: Leistungsverzeichnis, projektId: string | undefined) => {
+    const p = lv.art === 'leistungsbuch' ? undefined : await projektAusAnfrage(req, projektId);
+    lv.projektId = p?.id;
+    lv.mandantId = p ? p.mandantId : mandantVon(req);
   };
 
   app.post<{ Body: { lvCode?: string; vorhaben?: string; lvBezeichnung?: string; projektId?: string } }>('/api/lvs', async (req, reply) => {
     if (!erlaubt(req, reply, 'bearbeiter')) return;
     const { projektId, ...init } = req.body ?? {};
     const lv = createLv(init);
-    lv.projektId = await projektAusAnfrage(projektId);
+    await zuordnen(req, lv, projektId);
     return reply.code(201).send(await repo.save(lv, undefined, bearbeiter(req)));
   });
 
@@ -309,7 +420,7 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
     if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ fehler: 'Datei als application/octet-stream senden' });
     try {
       const lv = importBytes(dateiname, new Uint8Array(req.body));
-      if (lv.art !== 'leistungsbuch') lv.projektId = await projektAusAnfrage(req.query.projekt);
+      await zuordnen(req, lv, req.query.projekt);
       const stored = await repo.save(lv, undefined, bearbeiter(req));
       return reply.code(201).send({ ...stored, statistik: statistik(lv) });
     } catch (e) {
@@ -318,15 +429,17 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
     }
   });
 
-  const laden = async (id: string, reply: FastifyReply) => {
+  /** LV laden und Sichtbarkeit prüfen; `schreiben` verlangt zusätzlich Schreibrecht im Mandanten */
+  const laden = async (id: string, reply: FastifyReply, req?: FastifyRequest, schreiben = false) => {
     const s = await repo.get(id).catch(() => undefined);
-    if (!s) reply.code(404).send({ fehler: 'LV nicht gefunden' });
+    if (!s || (req && !sieht(req, s.lv))) { reply.code(404).send({ fehler: 'LV nicht gefunden' }); return undefined; }
+    if (schreiben && req && !darfAendern(req, s.lv)) { reply.code(403).send({ fehler: 'Dieses Leistungsbuch wird gemeinsam genutzt und kann nur gelesen werden.' }); return undefined; }
     return s;
   };
 
   app.get<{ Params: { id: string } }>('/api/lvs/:id', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
-    return laden(req.params.id, reply);
+    return laden(req.params.id, reply, req);
   });
 
   app.put<{ Params: { id: string }; Body: { lv: Leistungsverzeichnis; version?: number } }>(
@@ -335,6 +448,15 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
       if (!erlaubt(req, reply, 'bearbeiter')) return;
       const { lv, version } = req.body ?? ({} as never);
       if (!lv || lv.id !== req.params.id) return reply.code(400).send({ fehler: 'LV-ID passt nicht' });
+      const alt = await repo.get(lv.id).catch(() => undefined);
+      if (alt) {
+        if (!sieht(req, alt.lv)) return reply.code(404).send({ fehler: 'LV nicht gefunden' });
+        if (!darfAendern(req, alt.lv)) return reply.code(403).send({ fehler: 'Dieses Leistungsbuch wird gemeinsam genutzt und kann nur gelesen werden.' });
+        // Mandant und Projekt-Mandant ändert nur der Server
+        lv.mandantId = alt.lv.mandantId;
+      } else {
+        lv.mandantId = mandantVon(req);
+      }
       try {
         const s = await repo.save(lv, version, bearbeiter(req));
         hub.publish(lv.id, { typ: 'gespeichert', version: s.version, von: req.benutzer?.name, verbindung: verbindungVon(req) });
@@ -348,6 +470,7 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
 
   app.delete<{ Params: { id: string } }>('/api/lvs/:id', async (req, reply) => {
     if (!erlaubt(req, reply, 'bearbeiter')) return;
+    if (!(await laden(req.params.id, reply, req, true))) return;
     const ok = await repo.delete(req.params.id).catch(() => false);
     if (ok) hub.publish(req.params.id, { typ: 'geloescht', von: req.benutzer?.name });
     return reply.code(ok ? 204 : 404).send();
@@ -355,6 +478,7 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
 
   app.get<{ Params: { id: string } }>('/api/lvs/:id/protokoll', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
+    if (!(await laden(req.params.id, reply, req))) return;
     const r = repo as LvRepository & { protokoll?: (id: string) => Promise<unknown[]> };
     return r.protokoll ? r.protokoll(req.params.id) : [];
   });
@@ -362,6 +486,7 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
   /** Live-Ereignisse (Server-Sent Events): Anwesenheit und Speichern anderer Benutzer. */
   app.get<{ Params: { id: string }; Querystring: { verbindung?: string } }>('/api/lvs/:id/events', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
+    if (!(await laden(req.params.id, reply, req))) return;
     reply.hijack();
     reply.raw.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
@@ -381,6 +506,7 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
   /** Positionssperren: der Client meldet, welche Positionen er gerade bearbeitet. */
   app.post<{ Params: { id: string }; Body: { positionen?: string[] } }>('/api/lvs/:id/sperre', async (req, reply) => {
     if (!erlaubt(req, reply, 'bearbeiter')) return;
+    if (!(await laden(req.params.id, reply, req, true))) return;
     const verbindung = verbindungVon(req);
     if (!verbindung) return reply.code(400).send({ fehler: 'Verbindungskennung fehlt' });
     const positionen = Array.isArray(req.body?.positionen) ? req.body.positionen.filter((p) => typeof p === 'string').slice(0, 500) : [];
@@ -391,7 +517,7 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
 
   app.get<{ Params: { id: string } }>('/api/lvs/:id/zusammenstellung', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
-    const s = await laden(req.params.id, reply);
+    const s = await laden(req.params.id, reply, req);
     return s && zusammenstellung(s.lv);
   });
 
@@ -400,12 +526,13 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
     '/api/lvs/:id/als-leistungsbuch',
     async (req, reply) => {
       if (!erlaubt(req, reply, 'bearbeiter')) return;
-      const s = await laden(req.params.id, reply);
+      const s = await laden(req.params.id, reply, req);
       if (!s) return;
       const kennung = req.body?.kennung?.trim().toUpperCase();
       if (!kennung || !/^[A-Z0-9]{1,6}$/.test(kennung)) return reply.code(400).send({ fehler: 'Kennung: 1–6 Buchstaben/Ziffern, z.B. „SKB“.' });
       if (!req.body.bezeichnung?.trim()) return reply.code(400).send({ fehler: 'Bitte eine Bezeichnung angeben.' });
       const lb = alsLeistungsbuch(s.lv, { kennung, bezeichnung: req.body.bezeichnung.trim(), version: req.body.version });
+      lb.mandantId = mandantVon(req) ?? s.lv.mandantId;
       return reply.code(201).send(await repo.save(lb, undefined, bearbeiter(req)));
     },
   );
@@ -419,7 +546,7 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
     '/api/lvs/:id/angebote/import',
     async (req, reply) => {
       if (!erlaubt(req, reply, 'bearbeiter')) return;
-      const s = await laden(req.params.id, reply);
+      const s = await laden(req.params.id, reply, req, true);
       if (!s) return;
       const bieterId = req.query.bieter ?? '';
       if (!s.lv.vergabe?.bieter.some((b) => b.id === bieterId)) return reply.code(400).send({ fehler: 'Bitte zuerst den Bieter anlegen und speichern.' });
@@ -459,7 +586,7 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
   /** Auftrags-LV aus dem Angebot eines Bieters erstellen (neues LV im selben Projekt). */
   app.post<{ Params: { id: string }; Body: { bieterId: string } }>('/api/lvs/:id/auftrag', async (req, reply) => {
     if (!erlaubt(req, reply, 'bearbeiter')) return;
-    const s = await laden(req.params.id, reply);
+    const s = await laden(req.params.id, reply, req, true);
     if (!s) return;
     try {
       const lv = auftragsLv(s.lv, req.body?.bieterId);
@@ -474,10 +601,10 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
     '/api/lvs/:id/uebernahme',
     async (req, reply) => {
       if (!erlaubt(req, reply, 'bearbeiter')) return;
-      const ziel = await laden(req.params.id, reply);
+      const ziel = await laden(req.params.id, reply, req, true);
       if (!ziel) return;
       const lb = await repo.get(req.body?.lbId).catch(() => undefined);
-      if (!lb || lb.lv.art !== 'leistungsbuch') return reply.code(404).send({ fehler: 'Leistungsbuch nicht gefunden' });
+      if (!lb || !sieht(req, lb.lv) || lb.lv.art !== 'leistungsbuch') return reply.code(404).send({ fehler: 'Leistungsbuch nicht gefunden' });
       const ergebnis = uebernehmeAusLeistungsbuch(ziel.lv, lb.lv, req.body.auswahl ?? []);
       try {
         const s = await repo.save(ziel.lv, req.body.version ?? ziel.version, bearbeiter(req));
@@ -494,15 +621,17 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
     '/api/lvs/:id/export/:format',
     async (req, reply) => {
       if (!erlaubt(req, reply, 'leser')) return;
-      const s = await laden(req.params.id, reply);
+      const s = await laden(req.params.id, reply, req);
       if (!s) return;
       const lv = s.lv;
       const base = safeFilename(`${lv.kenndaten.lvCode ?? 'LV'} ${lv.kenndaten.lvBezeichnung ?? ''}`.trim());
-      const send = (data: Buffer | string, type: string, ext: string) =>
-        reply
+      const send = (data: Buffer | string, type: string, ext: string, vorsatz = '') => {
+        const name = vorsatz ? safeFilename(`${vorsatz} ${base}`) : base;
+        return reply
           .header('Content-Type', type)
-          .header('Content-Disposition', `attachment; filename="${base.replace(/[^\x20-\x7e]/g, '_')}.${ext}"; filename*=UTF-8''${encodeURIComponent(base)}.${ext}`)
+          .header('Content-Disposition', `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_')}.${ext}"; filename*=UTF-8''${encodeURIComponent(name)}.${ext}`)
           .send(data);
+      };
       switch (req.params.format.toLowerCase()) {
         case 'onlv':
           return send(exportOnlv(lv, { dateiname: `${base}.onlv` }), 'application/xml; charset=utf-8', 'onlv');
@@ -527,6 +656,16 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
         case 'rechnung-pdf':
           try {
             return send(await exportRechnungPdf(lv, Number(req.query.nr)), 'application/pdf', 'pdf');
+          } catch (e) {
+            return reply.code(404).send({ fehler: (e as Error).message });
+          }
+        case 'vergabevermerk-pdf':
+          return send(await exportVergabevermerkPdf(lv), 'application/pdf', 'pdf', 'Vergabevermerk');
+        case 'vergabevermerk-docx':
+          return send(await exportVergabevermerkDocx(lv), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx', 'Vergabevermerk');
+        case 'ausmass-pdf':
+          try {
+            return send(await exportAusmassPdf(lv, req.query.nr ? Number(req.query.nr) : undefined), 'application/pdf', 'pdf', 'Ausmass');
           } catch (e) {
             return reply.code(404).send({ fehler: (e as Error).message });
           }

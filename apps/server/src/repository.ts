@@ -17,6 +17,7 @@ export interface LvSummary {
   quelle?: string;
   art: Leistungsverzeichnis['art'];
   projektId?: string;
+  mandantId?: string;
   geaendertAm: string;
   geaendertVon?: string;
   version: number;
@@ -48,6 +49,8 @@ export interface Projekt {
   ort?: string;
   beschreibung?: string;
   erstelltAm: string;
+  /** Mandant (getrennter Datenbereich); ohne = für Benutzer ohne Mandant */
+  mandantId?: string;
   /** Kostenplan nach ÖNORM B 1801-1 */
   kostenplan?: Kostenplan;
 }
@@ -74,6 +77,7 @@ export function summarize(s: StoredLv): LvSummary {
     quelle: s.lv.quelle?.dateiname,
     art: s.lv.art,
     projektId: s.lv.projektId,
+    mandantId: s.lv.mandantId,
     geaendertAm: s.geaendertAm,
     geaendertVon: s.geaendertVon,
     version: s.version,

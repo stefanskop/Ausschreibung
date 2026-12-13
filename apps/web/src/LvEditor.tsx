@@ -351,7 +351,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const aktuell = posId ? findPosition(lv, posId) : undefined;
   const zs = zusammenstellung(lv);
   const varianten = ansicht === 'zusammenstellung' ? variantenzusammenstellung(lv) : [];
-  const exp = (f: 'onlv' | 'onlb' | 'xlsx' | 'pdf' | 'docx' | 'x81' | 'x83' | 'x84' | 'x86', q = '') => {
+  const exp = (f: 'onlv' | 'onlb' | 'xlsx' | 'pdf' | 'docx' | 'x81' | 'x83' | 'x84' | 'x86' | 'ausmass-pdf', q = '') => {
     if (dirty) setMeldung({ text: 'Hinweis: Export verwendet den zuletzt gespeicherten Stand.', fehler: true });
     window.open(api.exportUrl(lv.id, f, q), '_blank');
   };
@@ -434,6 +434,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
             {!istLb && <button onClick={() => exp('pdf', '?preise=1')}>PDF mit Preisen</button>}
             <button onClick={() => exp('docx')}>Word (DOCX)</button>
             {!istLb && <button onClick={() => exp('docx', '?preise=1')}>Word mit Preisen</button>}
+            {!istLb && <button onClick={() => exp('ausmass-pdf')}>Mengenermittlung (PDF)</button>}
             {!istLb && schreibrecht && (
               <button onClick={async () => {
                 const kennung = prompt('Kennung des neuen Leistungsbuchs (1–6 Zeichen, z.B. SKB)');

@@ -12,7 +12,9 @@
     "./export/preisspiegel": "./src/export/preisspiegel.ts",
     "./export/rechnung": "./src/export/rechnung.ts",
     "./angebot-xlsx": "./src/angebot-xlsx.ts",
-    "./export/docx": "./src/export/docx.ts"
+    "./export/docx": "./src/export/docx.ts",
+    "./export/vergabevermerk": "./src/export/vergabevermerk.ts",
+    "./export/ausmass": "./src/export/ausmass.ts"
   },
   "scripts": {
     "test": "vitest run",
