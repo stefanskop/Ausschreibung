@@ -9,3 +9,4 @@ testdata/private/
 
 # Daten der Testinstallation (start.bat)
 daten/
+paket/

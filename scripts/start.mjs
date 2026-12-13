@@ -7,7 +7,6 @@
  *   node scripts/start.mjs                 Einzelplatz (ohne Anmeldung)
  *   node scripts/start.mjs --mehrbenutzer  Mehrbenutzer im lokalen Netzwerk (mit Anmeldung)
  *
- * Unter Windows erledigen das start.bat bzw. start-mehrbenutzer.bat.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { networkInterfaces } from 'node:os';

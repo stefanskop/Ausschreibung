@@ -15,5 +15,9 @@
     "dev:web": "pnpm --filter @ausschreibung/web dev",
     "dev": "pnpm -r --parallel dev",
     "start": "pnpm --filter @ausschreibung/web build && pnpm --filter @ausschreibung/server start"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "fflate": "0.8.4"
   }
 }

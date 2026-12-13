@@ -64,8 +64,10 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 
 ## Schnellstart
 
-Einfachster Weg: `node scripts/start.mjs` (Einzelplatz) bzw. `node scripts/start.mjs --mehrbenutzer`,
-unter Windows `start.bat` / `start-mehrbenutzer.bat` doppelklicken.
+Einfachster Weg: fertiges Paket unter [Releases](https://github.com/stefanskop/Ausschreibung/releases/latest)
+(nur Node.js nötig, `node start.mjs`), siehe [ANLEITUNG-TEST.md](ANLEITUNG-TEST.md).
+Aus dem Quellcode: `node scripts/start.mjs` (Einzelplatz) bzw. `node scripts/start.mjs --mehrbenutzer`;
+Paket bauen: `node scripts/paket.mjs`.
 
 Voraussetzungen: Node.js ≥ 22 und pnpm (`corepack enable`).
 
