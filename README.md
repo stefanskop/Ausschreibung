@@ -8,6 +8,16 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 
 ## Stand
 
+**Phase 3 (Ausschreibung und Vergabe)**
+
+- **Bieterverwaltung** je LV mit Versanddatum; Unterlagen für Bieter als ONLV, Excel zum Ausfüllen und PDF
+- **Angebote einlesen** als Angebots-ONLV oder ausgefüllte Excel-Datei, mit Prüfbericht
+  (fehlende Preise, nicht angeboten, geänderte Mengen, Rechenfehler, unbekannte Positionen)
+- **Preisspiegel** mit Rang, Nachlass, LG-Summen, Differenz zum Billigstbieter und
+  Spekulationsprüfung (Abweichung vom Median, Preise 0), Ausdruck als Excel und PDF
+- **Vergabevorschlag** und **Auftrags-LV** mit den Preisen des gewählten Bieters
+- Angebots-LV (ONLV) mit Einheitspreisen, Preisanteilen und Positionspreisen lesen und schreiben
+
 **Phase 2 (Mehrbenutzer, Leistungsbücher)**
 
 - Mehrbenutzerbetrieb mit Anmeldung und Rollen (Leser, Bearbeiter, Administrator), Ersteinrichtung im Browser

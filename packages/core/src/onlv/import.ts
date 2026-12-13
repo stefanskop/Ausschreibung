@@ -101,6 +101,7 @@ function readKenndaten(e: XmlElement): Kenndaten {
       case 'auftraggeber': k.auftraggeber = c; break;
       case 'vergebendestelle': k.vergebendeStelle = c; break;
       case 'lversteller': k.lvErsteller = c; break;
+      case 'bieter_auftragnehmer': k.bieter = c; break;
       case 'bearbeitungsstand': k.bearbeitungsstand = textOf(c); break;
       case 'preisanteilmodell': k.preisanteilmodell = c; break;
       case 'wkz': k.waehrung = textOf(c); break;
@@ -215,6 +216,12 @@ function readPosition(e: XmlElement): Position {
       case 'leistungsteil': p.leistungsteil = textOf(c); break;
       case 'lvmenge': p.menge = textOf(c); break;
       case 'nichtangeboten': p.nichtAngeboten = textOf(c) || true; break;
+      case 'preis':
+        p.einheitspreis = childText(c, 'gesamt');
+        p.preisanteilLohn = childText(c, 'preisanteil1');
+        p.preisanteilSonstiges = childText(c, 'preisanteil2');
+        break;
+      case 'pospreis': p.pospreis = textOf(c); break;
       default: extra.push(c);
     }
   }

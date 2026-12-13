@@ -41,6 +41,7 @@ import { RichTextView } from './RichTextView';
 import { RichTextEditor } from './RichTextEditor';
 import { darfBearbeiten, useBenutzer } from './App';
 import { LeistungsbuchDialog } from './LeistungsbuchDialog';
+import { Vergabe } from './Vergabe';
 
 type Auswahl = { lg?: string; ulg?: string };
 
@@ -65,7 +66,7 @@ function inEingabe(e: KeyboardEvent) {
   return t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName);
 }
 
-export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onOpen?: (id: string) => void }) {
+export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => void; onOpen?: (id: string) => void }) {
   const benutzer = useBenutzer();
   const schreibrecht = darfBearbeiten(benutzer);
   const [lv, setLvState] = useState<Leistungsverzeichnis | null>(null);
@@ -82,7 +83,7 @@ export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onO
   const [posId, setPosId] = useState<string | null>(null);
   const [markiert, setMarkiert] = useState<Set<string>>(new Set());
   const anker = useRef<string | null>(null);
-  const [ansicht, setAnsicht] = useState<'lv' | 'kenndaten' | 'zusammenstellung'>('lv');
+  const [ansicht, setAnsicht] = useState<'lv' | 'kenndaten' | 'zusammenstellung' | 'vergabe'>('lv');
   const [suche, setSuche] = useState('');
   const [projekte, setProjekte] = useState<Projekt[]>([]);
   const istLb = lv?.art === 'leistungsbuch';
@@ -389,6 +390,7 @@ export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onO
           <button className={ansicht === 'lv' ? 'active' : ''} onClick={() => setAnsicht('lv')}>{istLb ? 'Leistungsbuch' : 'LV'}</button>
           <button className={ansicht === 'kenndaten' ? 'active' : ''} onClick={() => setAnsicht('kenndaten')}>Projektdaten</button>
           {!istLb && <button className={ansicht === 'zusammenstellung' ? 'active' : ''} onClick={() => setAnsicht('zusammenstellung')}>Zusammenstellung</button>}
+          {lv.art === 'ausschreibungs-lv' && <button className={ansicht === 'vergabe' ? 'active' : ''} onClick={() => setAnsicht('vergabe')}>Vergabe</button>}
         </nav>
         <span className="spacer" />
         {anwesend.length > 0 && (
@@ -499,6 +501,17 @@ export function LvEditor({ id, onClose }: { id: string; onClose: () => void; onO
       )}
 
       {ansicht === 'kenndaten' && <fieldset className="plain" disabled={!schreibrecht}><Kenndaten lv={lv} mutate={mutate} projekte={projekte} /></fieldset>}
+      {ansicht === 'vergabe' && (
+        <Vergabe
+          lv={lv}
+          schreibrecht={schreibrecht}
+          mutate={mutate}
+          sichern={async () => (!dirty || (await speichern()) ? versionRef.current : null)}
+          uebernehmen={(neu, v) => { setLv(neu); setVersion(v); versionRef.current = v; setDirty(false); }}
+          meldung={(text, fehler) => setMeldung({ text, fehler })}
+          onOpen={onOpen}
+        />
+      )}
       {ansicht === 'zusammenstellung' && (
         <main className="pad">
           <table className="grid narrow">
@@ -829,7 +842,7 @@ function Kenndaten({ lv, mutate, projekte }: { lv: Leistungsverzeichnis; mutate:
         {feld('Preisbasis', 'preisbasis', 'date')}
         {feld('Währung', 'waehrung')}
       </>}
-      {lv.art !== 'leistungsbuch' && BETEILIGTE.map(({ rolle, titel }) => (
+      {lv.art !== 'leistungsbuch' && BETEILIGTE.filter((b) => !b.nurAngebot || lv.art === 'angebots-lv').map(({ rolle, titel }) => (
         <BeteiligterForm key={rolle} titel={titel} wert={beteiligterLesen(lv.kenndaten[rolle])}
           onChange={(b) => mutate((d) => beteiligterSetzen(d.kenndaten, rolle, b))} />
       ))}

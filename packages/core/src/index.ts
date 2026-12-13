@@ -15,3 +15,4 @@ export * from './bearbeiten.js';
 export * from './beteiligte.js';
 export * from './positionsarten.js';
 export * from './zusammenfuehren.js';
+export * from './vergabe.js';

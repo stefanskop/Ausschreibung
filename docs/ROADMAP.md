@@ -48,10 +48,11 @@ Einheit, Eventualposition).
 - Mandanten (getrennte Firmen auf einem Server)
 
 ### Phase 3 – Ausschreibung und Vergabe
-- Bieterverwaltung, Versand des Angebots-Datenträgers (ONLV) und Druckstücke
-- Import der Angebote (ONLV Angebots-LV, Excel), Rechenprüfung
-- **Preisspiegel** und Angebotsprüfung (Abweichungsanalyse, Spekulationsprüfung, Nachlässe)
-- Vergabevorschlag, Auftrags-LV
+- ✅ Bieterverwaltung, Unterlagen für Bieter (ONLV-Datenträger, Excel, PDF)
+- ✅ Import der Angebote (ONLV Angebots-LV, Excel), Rechen- und Vollständigkeitsprüfung
+- ✅ **Preisspiegel** und Angebotsprüfung (Abweichung vom Median, Spekulationsprüfung, Nachlässe), Ausdruck Excel/PDF
+- ✅ Vergabevorschlag, Auftrags-LV
+- Teilangebote, Variantenwertung im Preisspiegel, Vergabevermerk als Dokument
 
 ### Phase 4 – Kosten und Abrechnung
 - Kostenschätzung/-berechnung (ÖNORM B 1801-1), Preisdatenbank aus Vergaben

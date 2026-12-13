@@ -1,4 +1,4 @@
-import type { LbAuswahl, Leistungsverzeichnis } from '@ausschreibung/core';
+import type { LbAuswahl, Leistungsverzeichnis, Pruefbericht } from '@ausschreibung/core';
 
 export interface LvSummary {
   id: string;
@@ -111,5 +111,12 @@ export const api = {
   protokoll: (id: string) => fetch(`/api/lvs/${id}/protokoll`).then(json<{ version: number; aktion: string; zeitpunkt: string; name: string | null }[]>),
   sperre: (id: string, positionen: string[]) => post(`/api/lvs/${id}/sperre`, { positionen }).then(json<{ belegt: Record<string, string> }>),
   events: (id: string) => new EventSource(`/api/lvs/${id}/events?verbindung=${VERBINDUNG}`),
-  exportUrl: (id: string, format: 'onlv' | 'onlb' | 'xlsx' | 'pdf', query = '') => `/api/lvs/${id}/export/${format}${query}`,
+  angebotImport: (id: string, bieterId: string, file: File, version: number) =>
+    fetch(`/api/lvs/${id}/angebote/import?bieter=${encodeURIComponent(bieterId)}&dateiname=${encodeURIComponent(file.name)}&version=${version}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream', 'x-verbindung': VERBINDUNG },
+      body: file,
+    }).then(json<StoredLv & { bericht: Pruefbericht }>),
+  auftrag: (id: string, bieterId: string) => post(`/api/lvs/${id}/auftrag`, { bieterId }).then(json<StoredLv>),
+  exportUrl: (id: string, format: 'onlv' | 'onlb' | 'xlsx' | 'pdf' | 'preisspiegel-xlsx' | 'preisspiegel-pdf', query = '') => `/api/lvs/${id}/export/${format}${query}`,
 };

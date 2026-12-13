@@ -34,12 +34,13 @@ export interface Beteiligter extends Kommunikation {
   kontakt?: Kommunikation;
 }
 
-export type BeteiligtenRolle = 'auftraggeber' | 'vergebendeStelle' | 'lvErsteller';
+export type BeteiligtenRolle = 'auftraggeber' | 'vergebendeStelle' | 'lvErsteller' | 'bieter';
 
-export const BETEILIGTE: { rolle: BeteiligtenRolle; tag: string; titel: string }[] = [
+export const BETEILIGTE: { rolle: BeteiligtenRolle; tag: string; titel: string; nurAngebot?: boolean }[] = [
   { rolle: 'auftraggeber', tag: 'auftraggeber', titel: 'Auftraggeber' },
   { rolle: 'vergebendeStelle', tag: 'vergebendestelle', titel: 'Vergebende Stelle' },
   { rolle: 'lvErsteller', tag: 'lversteller', titel: 'LV-Ersteller (Planer)' },
+  { rolle: 'bieter', tag: 'bieter_auftragnehmer', titel: 'Bieter / Auftragnehmer', nurAngebot: true },
 ];
 
 const REIHENFOLGE: Record<string, string[]> = {

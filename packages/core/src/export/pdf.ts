@@ -259,6 +259,12 @@ function inlineToPdf(nodes: RichNode[], marks: Record<string, unknown>): Content
   return out;
 }
 
+/** Erzeugt ein PDF aus einer pdfmake-Dokumentdefinition (gemeinsam mit anderen Ausdrucken genutzt). */
+export async function pdfAusDefinition(def: Record<string, unknown>): Promise<Buffer> {
+  const buf: Uint8Array = await pdfmake().createPdf(def).getBuffer();
+  return Buffer.from(buf);
+}
+
 export async function exportPdf(lv: Leistungsverzeichnis, opts: PdfExportOptions = {}): Promise<Buffer> {
   const def = buildPdfDefinition(lv, opts);
   const buf: Uint8Array = await pdfmake().createPdf(def).getBuffer();
