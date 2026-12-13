@@ -86,7 +86,17 @@ Einheit, Eventualposition).
   Adressbuch über alle Projekte (auch in der Vergabe), Auftrags-/Rechnungsstand je Auftragnehmer, Zahlungen, Skonto, Abzüge
 - ✅ **Aufmaß mit Variablen und Mengenverweisen**: Zeilenvariablen und LV-weite Variablen, Hilfsansätze, Verweise auf
   Mengen anderer Positionen (`[01.12.02A]*0,1`), Zirkelbezugsprüfung, automatische Neuberechnung, auch im Rechnungsausmaß
-- Später: ÖNORM B 2062/B 2063 (Altformate), Datenaustausch ÖNORM B 2114, BIM/IFC, Desktop-App (benötigt signierte Windows-Builds)
+- Später: Desktop-App (benötigt signierte Windows-Builds)
+
+### Phase 7 – BIM und Altformate
+- ✅ **BIM-Mengenermittlung (IFC 2x3/4/4x3)**: IFC-Modell je LV einlesen (eigener STEP-Leser), Bauteile mit Klasse, Typ,
+  Geschoß, Material und Eigenschaften; Mengen aus den Mengensätzen oder aus der Geometrie (Tessellierung, Facetten-BREP,
+  Extrusion: Volumen, Oberfläche, Grund-/Seitenfläche, Länge/Breite/Höhe, je Schicht über IfcShapeAspect)
+- ✅ **Zuordnungsregeln** Bauteilfilter → Position mit Menge, Faktor und Gruppierung (je Bauteil/Geschoß/Typ/Summe);
+  Übernahme in die Mengenermittlung oder ins Rechnungsausmaß, erneut übernehmen nach neuem Modellstand; Bauteilliste als Excel
+- Offen: 3D-Ansicht des Modells, IFC-ZIP/IFC-XML, Abzug von Öffnungen bei Extrusionskörpern
+- ÖNORM B 2063 (1996, .dtn/.dta) einlesen: Satzaufbau nicht öffentlich, wartet auf Beispieldateien;
+  ÖNORM B 2114 (Datenaustausch für Kostenermittlung) ebenso
 
 ## Offene Punkte
 - **XSD-Schemas der ÖNORM A 2063**: liegen nicht öffentlich vor. Mit den Schemadateien kann

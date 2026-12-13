@@ -134,6 +134,12 @@ const MIGRATIONS: string[] = [
    ALTER TABLE lvs ADD COLUMN mandant_id TEXT REFERENCES mandanten(id) ON DELETE RESTRICT;
    CREATE INDEX lvs_mandant ON lvs (mandant_id);`,
   `ALTER TABLE projekte ADD COLUMN module JSONB;`,
+  `CREATE TABLE bim_modelle (
+     id TEXT PRIMARY KEY,
+     lv_id TEXT NOT NULL REFERENCES lvs(id) ON DELETE CASCADE,
+     daten JSONB NOT NULL
+   );
+   CREATE INDEX bim_modelle_lv ON bim_modelle (lv_id);`,
 ];
 
 async function migrate(db: Db): Promise<void> {

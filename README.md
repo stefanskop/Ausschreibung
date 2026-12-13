@@ -10,6 +10,11 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 
 > **Zum Ausprobieren unter Windows** (ohne Programmierkenntnisse): siehe [ANLEITUNG-TEST.md](ANLEITUNG-TEST.md).
 
+**Phase 7 (BIM)**
+
+- **BIM-Mengenermittlung**: IFC-Modelle (IFC 2x3, IFC 4) einlesen, Bauteile nach Klasse, Geschoß, Typ, Material und Eigenschaften filtern,
+  Mengen (aus dem Modell oder aus der Geometrie berechnet, auch je Schicht) über Regeln in Positionen oder ins Rechnungsausmaß übernehmen
+
 **Phase 6 (Abgleich mit dem Auer-Funktionsumfang)**
 
 - **Kalkulation nach ÖNORM B 2061**: Mittellohnpreis (K3), Gesamtzuschlag (K6), Positionskalkulation (K7),

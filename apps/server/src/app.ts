@@ -13,6 +13,9 @@ import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { unzipSync } from 'fflate';
 import {
+  bimModellInfo,
+  ifcLesen,
+  type BimModell,
   alsLeistungsbuch,
   allePositionen,
   kostenverfolgung,
@@ -60,6 +63,8 @@ import { exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibun
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
 import { exportKalkulationXlsx } from '@ausschreibung/core/export/kalkulation';
 import { exportBautagebuchPdf } from '@ausschreibung/core/export/bautagebuch';
+import { exportBimXlsx } from '@ausschreibung/core/export/bim';
+import type { BimRepository } from './bim-repository.js';
 import { tabelleAusXlsx } from '@ausschreibung/core/angebot-xlsx';
 import { VersionConflictError, PROJEKT_MODULE, type Bearbeiter, type LvRepository, type ProjektModul, type Projekt, type ProjektRepository } from './repository.js';
 import { BenutzerService, darf, EingabeFehler, SESSION_COOKIE, SESSION_MAX_AGE, type Benutzer, type Rolle } from './auth.js';
@@ -68,6 +73,8 @@ import { EventHub } from './events.js';
 export interface AppOptions {
   repo: LvRepository;
   projekte?: ProjektRepository;
+  /** Ablage der BIM-Modelle */
+  bim?: BimRepository;
   /** Benutzerverwaltung; ohne = Einzelplatzbetrieb ohne Anmeldung */
   benutzer?: BenutzerService;
   /** Verzeichnis mit der gebauten Web-Oberfläche (optional) */
@@ -85,7 +92,7 @@ declare module 'fastify' {
 
 const EINZELPLATZ: Benutzer = { id: 'lokal', email: '', name: 'Lokal', rolle: 'admin', aktiv: true, mandantId: null };
 
-export async function buildApp({ repo, projekte, benutzer: users, webDir, logger = false, secureCookies = false }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ repo, projekte, bim, benutzer: users, webDir, logger = false, secureCookies = false }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger, bodyLimit: 100 * 1024 * 1024 });
   await app.register(fastifyCookie);
   // Leistungsbücher sind als JSON >10 MB – komprimiert ca. 1 MB. SSE nicht komprimieren.
@@ -558,8 +565,60 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
     if (!erlaubt(req, reply, 'bearbeiter')) return;
     if (!(await laden(req.params.id, reply, req, true))) return;
     const ok = await repo.delete(req.params.id).catch(() => false);
+    if (ok) await bim?.alleLoeschen(req.params.id).catch(() => undefined);
     if (ok) hub.publish(req.params.id, { typ: 'geloescht', von: req.benutzer?.name });
     return reply.code(ok ? 204 : 404).send();
+  });
+
+  // --- BIM-Modelle (IFC) -----------------------------------------------------
+  app.post<{ Params: { id: string }; Querystring: { dateiname?: string } }>('/api/lvs/:id/bim', { bodyLimit: 1024 * 1024 * 1024 }, async (req, reply) => {
+    if (!bim) return reply.code(501).send({ fehler: 'BIM ist nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    if (!(await laden(req.params.id, reply, req, true))) return;
+    if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ fehler: 'IFC-Datei erwartet.' });
+    const dateiname = req.query.dateiname || 'modell.ifc';
+    if (/\.ifczip$|\.ifcxml$/i.test(dateiname) || req.body.subarray(0, 2).toString() === 'PK') {
+      return reply.code(400).send({ fehler: 'Bitte das Modell als IFC-Datei (.ifc, STEP) exportieren. IFC-ZIP und IFC-XML werden noch nicht gelesen.' });
+    }
+    let m: BimModell;
+    try { m = ifcLesen(req.body.toString('utf8'), dateiname); } catch (e) {
+      return reply.code(400).send({ fehler: `IFC-Datei konnte nicht gelesen werden: ${(e as Error).message}` });
+    }
+    if (!m.elemente.length) return reply.code(400).send({ fehler: 'Das Modell enthält keine Bauteile.' });
+    await bim.speichern(req.params.id, m);
+    return bimModellInfo(m);
+  });
+
+  const bimLaden = async (req: FastifyRequest<{ Params: { id: string; mid: string } }>, reply: FastifyReply) => {
+    if (!bim) { reply.code(501).send({ fehler: 'BIM ist nicht verfügbar.' }); return undefined; }
+    if (!erlaubt(req, reply, 'leser')) return undefined;
+    const s = await laden(req.params.id, reply, req);
+    if (!s) return undefined;
+    const m = await bim.laden(req.params.id, req.params.mid).catch(() => undefined);
+    if (!m) { reply.code(404).send({ fehler: 'Modell nicht gefunden.' }); return undefined; }
+    return { s, m };
+  };
+
+  app.get<{ Params: { id: string; mid: string } }>('/api/lvs/:id/bim/:mid', async (req, reply) => {
+    const x = await bimLaden(req, reply);
+    return x?.m;
+  });
+
+  app.get<{ Params: { id: string; mid: string } }>('/api/lvs/:id/bim/:mid/xlsx', async (req, reply) => {
+    const x = await bimLaden(req, reply);
+    if (!x) return;
+    const name = safeFilename(`BIM-Mengen ${x.m.dateiname.replace(/\.ifc$/i, '')}`);
+    return reply
+      .header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .header('Content-Disposition', `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_')}.xlsx"; filename*=UTF-8''${encodeURIComponent(name)}.xlsx`)
+      .send(await exportBimXlsx(x.m, (x.s.lv.bim?.regeln ?? []).filter((r) => r.modellId === x.m.id)));
+  });
+
+  app.delete<{ Params: { id: string; mid: string } }>('/api/lvs/:id/bim/:mid', async (req, reply) => {
+    if (!bim) return reply.code(501).send({ fehler: 'BIM ist nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    if (!(await laden(req.params.id, reply, req, true))) return;
+    return reply.code((await bim.loeschen(req.params.id, req.params.mid)) ? 204 : 404).send();
   });
 
   app.get<{ Params: { id: string } }>('/api/lvs/:id/protokoll', async (req, reply) => {
