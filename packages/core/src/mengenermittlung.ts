@@ -6,6 +6,10 @@
  * Funktionen pi, wurzel(x)/sqrt(x), rund(x; n). Abzugszeilen sind einfach
  * negative Ansätze („-1,2*0,8“). Gerechnet wird exakt mit Dezimalbrüchen,
  * das Ergebnis wird auf 3 Nachkommastellen gerundet.
+ *
+ * Zeilen können als Variable benannt werden („L“ = 12,40) und in anderen
+ * Ansätzen verwendet werden („L*2,5“), ebenso LV-weite Variablen. Mengen
+ * anderer Positionen werden mit eckigen Klammern verwiesen: „[01.12.02A]*0,1“.
  */
 import { fromScaled, toScaled } from './util/decimal.js';
 import { newId } from './model.js';
@@ -16,6 +20,26 @@ export interface AusmassZeile {
   text?: string;
   /** Rechenansatz */
   formel: string;
+  /** Variablenname: das Ergebnis der Zeile ist in anderen Ansätzen unter diesem Namen verwendbar */
+  variable?: string;
+  /** Hilfsansatz: wird gerechnet, zählt aber nicht zur Summe */
+  hilfe?: boolean;
+}
+
+/** LV-weite Variable (z.B. Raumhöhe, Geschoßfläche), in allen Ansätzen des LV verwendbar */
+export interface AusmassVariable {
+  id: string;
+  name: string;
+  formel: string;
+  text?: string;
+}
+
+/** Umgebung für Variablen und Mengenverweise */
+export interface RechenUmgebung {
+  /** Variablen von außerhalb der Zeilenliste (z.B. LV-weit) */
+  variablen?: AusmassVariable[];
+  /** Menge einer anderen Position zu ihrem Schlüssel (Positionsnummer ohne Punkte, z.B. „011202A“) */
+  menge?: (schluessel: string) => string | undefined;
 }
 
 export class FormelFehler extends Error {}
@@ -41,9 +65,28 @@ function runden(b: Bruch, stellen: number): string {
   return fromScaled(neg ? -q : q, stellen);
 }
 
-export function berechne(formel: string): string {
-  const s = formel.replace(/\s+/g, '').replace(/×|x(?=\d|\()/gi, '*').replace(/÷|:/g, '/').replace(/−/g, '-');
-  if (!s) return '0.000';
+const FUNKTIONEN = new Set(['pi', 'wurzel', 'sqrt', 'rund', 'round']);
+const NAME = /^[A-Za-zÄÖÜäöüß_][A-Za-z0-9ÄÖÜäöüß_]*/;
+
+/** Prüft einen Variablennamen; gibt eine Fehlermeldung zurück oder undefined */
+export function variablenNameFehler(name: string): string | undefined {
+  const m = NAME.exec(name);
+  if (!m || m[0] !== name) return 'Name muss mit einem Buchstaben beginnen und darf nur Buchstaben, Ziffern und _ enthalten';
+  if (FUNKTIONEN.has(name.toLowerCase()) || name.toLowerCase() === 'x') return `„${name}“ ist reserviert`;
+  return undefined;
+}
+
+/** Schlüssel eines Mengenverweises: „01.12.02 A“ → „011202A“ */
+export const verweisSchluessel = (ref: string) => ref.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+
+interface Aufloeser {
+  variable: (name: string) => Bruch;
+  menge: (ref: string) => Bruch;
+}
+
+function rechne(formel: string, env: Aufloeser): Bruch {
+  const s = formel.replace(/\s+/g, '').replace(/×/g, '*').replace(/(?<=[\d)\]])x(?=[\d(\[])/gi, '*').replace(/÷|:/g, '/').replace(/−/g, '-');
+  if (!s) return { z: 0n, n: 1n };
   let i = 0;
   const peek = () => s[i];
   const expect = (c: string) => { if (s[i] !== c) throw new FormelFehler(`„${c}“ erwartet an Stelle ${i + 1}`); i++; };
@@ -59,11 +102,20 @@ export function berechne(formel: string): string {
     if (c === '-') { i++; const v = faktor(); return { z: -v.z, n: v.n }; }
     if (c === '+') { i++; return faktor(); }
     if (c === '(') { i++; const v = ausdruck(); expect(')'); return v; }
-    const fn = /^[a-zA-Zäöü]+/.exec(s.slice(i));
+    if (c === '[') {
+      const ende = s.indexOf(']', i);
+      if (ende < 0) throw new FormelFehler('„]“ fehlt beim Mengenverweis');
+      const ref = s.slice(i + 1, ende);
+      i = ende + 1;
+      if (!verweisSchluessel(ref)) throw new FormelFehler('Leerer Mengenverweis');
+      return env.menge(ref);
+    }
+    const fn = NAME.exec(s.slice(i));
     if (fn) {
       const name = fn[0].toLowerCase();
       i += fn[0].length;
       if (name === 'pi') return ausNumber(Math.PI);
+      if (peek() !== '(') return env.variable(fn[0]);
       expect('(');
       const a = ausdruck();
       let b: Bruch | undefined;
@@ -110,20 +162,129 @@ export function berechne(formel: string): string {
   };
   const v = ausdruck();
   if (i < s.length) throw new FormelFehler(`Unerwartetes Zeichen „${s[i]}“ an Stelle ${i + 1}`);
-  return runden(v, 3);
+  return v;
 }
 
-/** Ergebnis einer Zeile oder undefined bei fehlerhaftem Ansatz */
+const ohneUmgebung: Aufloeser = {
+  variable: (n) => { throw new FormelFehler(`Unbekannte Variable „${n}“`); },
+  menge: (r) => { throw new FormelFehler(`Mengenverweis [${r}] ist hier nicht möglich`); },
+};
+
+/** Rechnet einen einzelnen Ansatz ohne Variablen (Ergebnis auf 3 Stellen) */
+export function berechne(formel: string): string {
+  return runden(rechne(formel, ohneUmgebung), 3);
+}
+
+export interface ZeilenWert { wert?: string; fehler?: string }
+
+export interface AusmassAuswertung {
+  /** Ergebnis je Zeilen-ID */
+  zeilen: Record<string, ZeilenWert>;
+  /** Summe der gültigen Zeilen ohne Hilfsansätze */
+  summe: string;
+  /** true, wenn mindestens eine Zeile fehlerhaft ist */
+  fehlerhaft: boolean;
+}
+
+/**
+ * Wertet eine Zeilenliste mit Variablen und Mengenverweisen aus.
+ * Variablen dürfen in beliebiger Reihenfolge definiert sein; Zirkelbezüge
+ * werden erkannt. Zeilenvariablen haben Vorrang vor Variablen der Umgebung.
+ */
+export function ausmassAuswerten(zeilen: AusmassZeile[] | undefined, umgebung: RechenUmgebung = {}): AusmassAuswertung {
+  type Def = { formel: string; ebene: 'zeile' | 'global'; doppelt?: boolean };
+  const defs = new Map<string, Def>();
+  for (const v of umgebung.variablen ?? []) {
+    const k = v.name.trim().toLowerCase();
+    if (k && !variablenNameFehler(v.name.trim())) defs.set(k, { formel: v.formel, ebene: 'global' });
+  }
+  const zeilenDefs = new Set<string>();
+  for (const z of zeilen ?? []) {
+    const k = z.variable?.trim().toLowerCase();
+    if (!k) continue;
+    if (zeilenDefs.has(k)) { defs.get(k)!.doppelt = true; continue; }
+    zeilenDefs.add(k);
+    defs.set(k, { formel: z.formel, ebene: 'zeile' });
+  }
+  const memo = new Map<string, Bruch | FormelFehler>();
+  const laufend = new Set<string>();
+  const env: Aufloeser = {
+    variable: (name) => {
+      const k = name.toLowerCase();
+      const d = defs.get(k);
+      if (!d) throw new FormelFehler(`Unbekannte Variable „${name}“`);
+      if (d.doppelt) throw new FormelFehler(`Variable „${name}“ ist mehrfach definiert`);
+      const m = memo.get(k);
+      if (m instanceof FormelFehler) throw new FormelFehler(`Variable „${name}“: ${m.message}`);
+      if (m) return m;
+      if (laufend.has(k)) throw new FormelFehler(`Zirkelbezug über „${name}“`);
+      laufend.add(k);
+      try {
+        const v = rechne(d.formel, env);
+        memo.set(k, v);
+        return v;
+      } catch (e) {
+        const f = e instanceof FormelFehler ? e : new FormelFehler(String(e));
+        memo.set(k, f);
+        throw e;
+      } finally {
+        laufend.delete(k);
+      }
+    },
+    menge: (ref) => {
+      if (!umgebung.menge) return ohneUmgebung.menge(ref);
+      const m = umgebung.menge(verweisSchluessel(ref));
+      if (m === undefined) throw new FormelFehler(`Position [${ref}] hat keine Menge`);
+      return ausZahl(m);
+    },
+  };
+  const erg: Record<string, ZeilenWert> = {};
+  let summe = 0n;
+  let fehlerhaft = false;
+  for (const z of zeilen ?? []) {
+    try {
+      const name = z.variable?.trim();
+      if (name) { const nf = variablenNameFehler(name); if (nf) throw new FormelFehler(nf); }
+      const v = name ? env.variable(name) : rechne(z.formel, env);
+      const w = runden(v, 3);
+      erg[z.id] = { wert: w };
+      if (!z.hilfe) summe += toScaled(w, 3);
+    } catch (e) {
+      erg[z.id] = { fehler: e instanceof FormelFehler ? e.message : 'Ungültiger Ansatz' };
+      fehlerhaft = true;
+    }
+  }
+  return { zeilen: erg, summe: fromScaled(summe, 3), fehlerhaft };
+}
+
+/** Ergebnis einer Zeile ohne Bezug zu anderen Zeilen oder undefined bei fehlerhaftem Ansatz */
 export function zeilenErgebnis(z: AusmassZeile): string | undefined {
   try { return berechne(z.formel); } catch { return undefined; }
 }
 
-export function ausmassSumme(zeilen: AusmassZeile[] | undefined): string {
-  let s = 0n;
-  for (const z of zeilen ?? []) s += toScaled(zeilenErgebnis(z) ?? '0', 3);
-  return fromScaled(s, 3);
+/** Summe einer Zeilenliste (Variablen innerhalb der Liste und aus der Umgebung werden aufgelöst) */
+export function ausmassSumme(zeilen: AusmassZeile[] | undefined, umgebung?: RechenUmgebung): string {
+  return ausmassAuswerten(zeilen, umgebung).summe;
 }
 
 export function neueAusmassZeile(formel = '', text?: string): AusmassZeile {
   return { id: newId('am'), formel, text };
+}
+
+export function newAusmassVariable(name = '', formel = '', text?: string): AusmassVariable {
+  return { id: newId('var'), name, formel, text };
+}
+
+/** Werte der Umgebungsvariablen je Variablen-ID (für Anzeige und Ausdruck) */
+export function variablenWerte(umgebung: RechenUmgebung): Record<string, ZeilenWert> {
+  const vars = umgebung.variablen ?? [];
+  const namen = new Map<string, number>();
+  for (const v of vars) { const k = v.name.trim().toLowerCase(); namen.set(k, (namen.get(k) ?? 0) + 1); }
+  const a = ausmassAuswerten(vars.map((v) => ({ id: v.id, formel: v.name.trim() || '?' })), umgebung).zeilen;
+  for (const v of vars) {
+    const nf = variablenNameFehler(v.name.trim());
+    if (nf) a[v.id] = { fehler: nf };
+    else if ((namen.get(v.name.trim().toLowerCase()) ?? 0) > 1) a[v.id] = { fehler: `Variable „${v.name.trim()}“ ist mehrfach definiert` };
+  }
+  return a;
 }

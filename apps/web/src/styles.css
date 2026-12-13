@@ -223,3 +223,11 @@ input.w4 { width: 52px; }
 .konto td.warn { color: #b45309; }
 .konto-buchen { margin: 8px 0; flex-wrap: wrap; }
 input.w8 { width: 110px; }
+
+/* Ausmaß mit Variablen */
+.ausmass tr.hilfsansatz td { background: #f9fafb; color: #6b7280; }
+.ausmass-tabelle { table-layout: fixed; width: 100%; }
+.ausmass-tabelle input { width: 100%; box-sizing: border-box; min-width: 0; }
+.ausmass-tabelle input[type=checkbox] { width: auto; }
+.ausmass-tabelle td { padding-left: 3px; padding-right: 3px; }
+input.var-name { width: 100%; }

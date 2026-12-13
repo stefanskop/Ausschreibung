@@ -5,7 +5,8 @@ import {
   addPosition,
   addUnterleistungsgruppe,
   allePositionen,
-  ausmassSumme,
+  lvUmgebung,
+  mengenAktualisieren,
   aufzahlungAnlegen,
   BETEILIGTE,
   beteiligterLesen,
@@ -33,7 +34,9 @@ import {
   zusammenstellung,
   type Beteiligter,
   type Kommunikation,
+  type AusmassVariable,
   type AusmassZeile,
+  type RechenUmgebung,
   type Leistungsverzeichnis,
   type Preisstatistik,
   type Position,
@@ -48,7 +51,7 @@ import { LeistungsbuchDialog } from './LeistungsbuchDialog';
 import { Vergabe } from './Vergabe';
 import { Abrechnung } from './Abrechnung';
 import { Kalkulation } from './Kalkulation';
-import { AusmassEditor } from './Ausmass';
+import { AusmassEditor, VariablenEditor } from './Ausmass';
 
 type Auswahl = { lg?: string; ulg?: string };
 
@@ -347,6 +350,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
     });
   }, [lv, auswahl, suche]);
 
+  const umgebung = useMemo(() => (lv ? lvUmgebung(lv) : {}), [lv]);
   if (!lv) return <div className="start-main">{meldung ? <div className="error">{meldung.text}</div> : 'Lade …'}</div>;
 
   const aktuell = posId ? findPosition(lv, posId) : undefined;
@@ -357,6 +361,13 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
     window.open(api.exportUrl(lv.id, f, q), '_blank');
   };
 
+  const mengenermittlungAendern = (z: AusmassZeile[]) => posId && mutate((d) => {
+    const k = findPosition(d, posId);
+    if (!k) return;
+    k.pos.mengenermittlung = z.length ? z : undefined;
+    mengenAktualisieren(d);
+  });
+  const variablenAendern = (v: AusmassVariable[]) => mutate((d) => { d.ausmassVariablen = v.length ? v : undefined; mengenAktualisieren(d); });
   const updatePos = (patch: Partial<Position>) => posId && mutate((d) => { const k = findPosition(d, posId); if (k) Object.assign(k.pos, patch); });
   const updateGrundtext = (langtext: RichText) => posId && mutate((d) => {
     const k = findPosition(d, posId);
@@ -689,6 +700,10 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
                 leistungsbuch={istLb}
                 nachtraege={lv.art === 'angebots-lv' ? lv.abrechnung?.nachtraege.map((n) => ({ nr: n.nr, bezeichnung: n.bezeichnung })) : undefined}
                 preis={preise?.[aktuell.pos.id]}
+                umgebung={umgebung}
+                variablen={lv.ausmassVariablen ?? []}
+                mengenermittlungAendern={mengenermittlungAendern}
+                variablenAendern={variablenAendern}
                 preiseLaden={preise === null && lv.art !== 'leistungsbuch' ? () => { setPreise({}); api.preise(lv.id).then(setPreise).catch(() => setPreise({})); } : undefined}
               />
             ) : (
@@ -703,7 +718,12 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
 
 function PositionDetail({
   nr, pos, grundtext, anzahlImGrundtext, update, updateGrundtext, readOnly, leistungsbuch, gesperrtVon, nachtraege, preis, preiseLaden,
+  umgebung, variablen, mengenermittlungAendern, variablenAendern,
 }: {
+  umgebung: RechenUmgebung;
+  variablen: AusmassVariable[];
+  mengenermittlungAendern: (z: AusmassZeile[]) => void;
+  variablenAendern: (v: AusmassVariable[]) => void;
   nachtraege?: { nr: string; bezeichnung: string }[];
   preis?: Preisstatistik;
   preiseLaden?: () => void;
@@ -719,6 +739,7 @@ function PositionDetail({
 }) {
   const [bearbeiten, setBearbeiten] = useState<'langtext' | 'grundtext' | null>(null);
   const [ausmassOffen, setAusmassOffen] = useState(!!pos.mengenermittlung?.length);
+  const [variablenOffen, setVariablenOffen] = useState(false);
   useEffect(() => { preiseLaden?.(); }, [preiseLaden]);
   const istMenge = pos.einheit !== undefined;
   const standard = pos.herkunftskennzeichen !== 'Z';
@@ -774,12 +795,18 @@ function PositionDetail({
           <button type="button" className="btn small" onClick={() => setAusmassOffen(!ausmassOffen)}>
             {ausmassOffen ? '▾' : '▸'} Mengenermittlung{pos.mengenermittlung?.length ? ` (${pos.mengenermittlung.length} ${pos.mengenermittlung.length === 1 ? "Zeile" : "Zeilen"})` : ''}
           </button>
+          {' '}
+          <button type="button" className="btn small" onClick={() => setVariablenOffen(!variablenOffen)} title="LV-weite Variablen für alle Mengenermittlungen">
+            {variablenOffen ? '▾' : '▸'} LV-Variablen{variablen.length ? ` (${variablen.length})` : ''}
+          </button>
+          {variablenOffen && <VariablenEditor variablen={variablen} umgebung={umgebung} readOnly={readOnly} onChange={variablenAendern} />}
           {ausmassOffen && (
             <AusmassEditor
               zeilen={pos.mengenermittlung ?? []}
               einheit={pos.einheit}
               readOnly={readOnly}
-              onChange={(z: AusmassZeile[]) => update(z.length ? { mengenermittlung: z, menge: ausmassSumme(z) } : { mengenermittlung: undefined })}
+              umgebung={umgebung}
+              onChange={mengenermittlungAendern}
             />
           )}
         </div>

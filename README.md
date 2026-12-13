@@ -16,6 +16,7 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
   Einheitspreise mit Preisanteilen Lohn/Sonstiges ins LV übernehmen, K-Blätter als Excel
 - **Bautagebuch** je Projekt mit Tagesabschluss, Auswertung (Personentage, Behinderungen, Schlechtwetter) und PDF
 - **Projektpartner** je Projekt und Adressbuch über alle Projekte, **Projektkonto** mit Zahlungen, Skonto und offenen Beträgen je Auftragnehmer
+- **Aufmaß mit Variablen und Mengenverweisen**: Zeilen- und LV-Variablen, Hilfsansätze, Verweise auf Mengen anderer Positionen, auch im Rechnungsausmaß und in den Ausmaßblättern
 
 **Phase 5 (Weitere Formate)**
 

@@ -84,7 +84,8 @@ Einheit, Eventualposition).
   Vorkommnisse/Behinderungen, Besuche, Lieferungen; Tagesabschluss (danach nur Administratoren), Auswertung, PDF
 - ✅ **Projektpartner und Projektkonto**: Beteiligte je Projekt mit Rollen (Auftragnehmer aus den LVs übernehmbar),
   Adressbuch über alle Projekte (auch in der Vergabe), Auftrags-/Rechnungsstand je Auftragnehmer, Zahlungen, Skonto, Abzüge
-- Aufmaß mit Variablen und Mengenverweisen
+- ✅ **Aufmaß mit Variablen und Mengenverweisen**: Zeilenvariablen und LV-weite Variablen, Hilfsansätze, Verweise auf
+  Mengen anderer Positionen (`[01.12.02A]*0,1`), Zirkelbezugsprüfung, automatische Neuberechnung, auch im Rechnungsausmaß
 - Später: ÖNORM B 2062/B 2063 (Altformate), Datenaustausch ÖNORM B 2114, BIM/IFC, Desktop-App (benötigt signierte Windows-Builds)
 
 ## Offene Punkte

@@ -5,7 +5,9 @@
  */
 import type { Leistungsverzeichnis } from '../model.js';
 import { allePositionen } from '../lv-ops.js';
-import { ausmassSumme, zeilenErgebnis, type AusmassZeile } from '../mengenermittlung.js';
+import { ausmassAuswerten, variablenWerte, type AusmassZeile } from '../mengenermittlung.js';
+import { lvUmgebung } from '../ausmass-lv.js';
+import { rechnungsUmgebung } from '../abrechnung.js';
 import { formatDecimal } from '../util/decimal.js';
 import { positionsSchluessel } from '../vergabe.js';
 import { pdfAusDefinition } from './pdf.js';
@@ -14,7 +16,7 @@ export interface AusmassBlatt {
   schluessel: string;
   stichwort: string;
   einheit: string;
-  zeilen: { nr: number; text: string; formel: string; ergebnis?: string }[];
+  zeilen: { nr: number; text: string; formel: string; ergebnis?: string; variable?: string; hilfe?: boolean }[];
   summe: string;
   /** LV-Menge bzw. geprüfte Menge zum Vergleich */
   vergleich?: string;
@@ -24,6 +26,7 @@ export function ausmassBlaetter(lv: Leistungsverzeichnis, rechnungNr?: number): 
   const r = rechnungNr === undefined ? undefined : lv.abrechnung?.rechnungen.find((x) => x.nr === rechnungNr);
   if (rechnungNr !== undefined && !r) throw new Error(`Rechnung ${rechnungNr} nicht gefunden`);
   const blaetter: AusmassBlatt[] = [];
+  const umg = r ? rechnungsUmgebung(r, lv) : lvUmgebung(lv);
   for (const k of allePositionen(lv)) {
     const key = positionsSchluessel(k.nr, k.pos.mfv);
     const zeilen: AusmassZeile[] | undefined = r ? r.mengen[key]?.ausmass : k.pos.mengenermittlung;
@@ -32,8 +35,13 @@ export function ausmassBlaetter(lv: Leistungsverzeichnis, rechnungNr?: number): 
       schluessel: key,
       stichwort: k.pos.stichwort ?? [k.pos.stichwortKurz, k.pos.stichwortLuecke].filter(Boolean).join(' '),
       einheit: k.pos.einheit ?? '',
-      zeilen: zeilen.map((z, i) => ({ nr: i + 1, text: z.text ?? '', formel: z.formel, ergebnis: zeilenErgebnis(z) })),
-      summe: ausmassSumme(zeilen),
+      ...(() => {
+        const a = ausmassAuswerten(zeilen, umg);
+        return {
+          zeilen: zeilen.map((z, i) => ({ nr: i + 1, text: z.text ?? '', formel: z.formel, ergebnis: a.zeilen[z.id]?.wert, variable: z.variable?.trim() || undefined, hilfe: z.hilfe })),
+          summe: a.summe,
+        };
+      })(),
       vergleich: r ? r.mengen[key]?.geprueft : k.pos.menge,
     });
   }
@@ -52,15 +60,32 @@ export async function exportAusmassPdf(lv: Leistungsverzeichnis, rechnungNr?: nu
     { text: [k.vorhaben, [k.lvCode, k.lvBezeichnung].filter(Boolean).join(' ')].filter(Boolean).join(' – '), margin: [0, 0, 0, 12] },
   ];
   if (!blaetter.length) content.push({ text: 'Keine Ausmaße erfasst.', italics: true });
+  const vars = lv.ausmassVariablen ?? [];
+  if (vars.length && blaetter.length) {
+    const re = rechnungNr === undefined ? undefined : lv.abrechnung?.rechnungen.find((x) => x.nr === rechnungNr);
+    const werte = variablenWerte(re ? rechnungsUmgebung(re, lv) : lvUmgebung(lv));
+    content.push({ text: 'Variablen', bold: true, margin: [0, 0, 0, 4] });
+    content.push({
+      table: {
+        headerRows: 1, widths: [70, '*', 170, 70],
+        body: [
+          [{ text: 'Name', bold: true }, { text: 'Beschreibung', bold: true }, { text: 'Ansatz', bold: true }, { text: 'Wert', bold: true, alignment: 'right' }],
+          ...vars.map((v) => [v.name, v.text ?? '', v.formel, werte[v.id]?.wert === undefined ? { text: 'Fehler', color: '#b91c1c', alignment: 'right' } : { text: f3(werte[v.id]!.wert), alignment: 'right' }]),
+        ],
+      },
+      layout: 'lightHorizontalLines',
+      margin: [0, 0, 0, 12],
+    });
+  }
   const vergleichText = rechnungNr === undefined ? 'LV-Menge' : 'geprüft';
   for (const b of blaetter) {
     const body: unknown[][] = [
       [{ text: `${b.schluessel}  ${b.stichwort}`, bold: true, colSpan: 4, fillColor: '#f3f4f6' }, {}, {}, { text: b.einheit, bold: true, alignment: 'right', fillColor: '#f3f4f6' }],
       ...b.zeilen.map((z) => [
         { text: String(z.nr), color: '#6b7280' },
-        z.text,
-        { text: z.formel, font: 'Roboto', characterSpacing: 0.2 },
-        z.ergebnis === undefined ? { text: 'Fehler', color: '#b91c1c', alignment: 'right' } : { text: f3(z.ergebnis), alignment: 'right' },
+        { text: [z.text, z.hilfe ? '(Hilfsansatz)' : ''].filter(Boolean).join(' '), color: z.hilfe ? '#6b7280' : undefined },
+        { text: z.variable ? `${z.variable} = ${z.formel}` : z.formel, font: 'Roboto', characterSpacing: 0.2 },
+        z.ergebnis === undefined ? { text: 'Fehler', color: '#b91c1c', alignment: 'right' } : { text: z.hilfe ? `(${f3(z.ergebnis)})` : f3(z.ergebnis), alignment: 'right', color: z.hilfe ? '#6b7280' : undefined },
       ]),
       [{ text: 'Summe', bold: true, colSpan: 3 }, {}, {}, { text: `${f3(b.summe)} ${b.einheit}`, bold: true, alignment: 'right' }],
     ];

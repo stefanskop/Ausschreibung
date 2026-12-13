@@ -3,7 +3,7 @@
  * Deckblatt mit Rechnungsaufbau und Positionsliste mit kumulierten Mengen.
  */
 import type { Leistungsverzeichnis } from '../model.js';
-import { abrechnungsstand, rechnungsMenge } from '../abrechnung.js';
+import { abrechnungsstand, eingereichteMenge } from '../abrechnung.js';
 import { betrag, formatDecimal } from '../util/decimal.js';
 import { pdfAusDefinition } from './pdf.js';
 
@@ -52,7 +52,7 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number): P
       { text: f(p.ep), alignment: 'right', fontSize: 7 },
       { text: f(p.auftragsmenge, 3), alignment: 'right', fontSize: 7 },
       { text: f(bisher, 3), alignment: 'right', fontSize: 7 },
-      { text: f(rm?.eingereicht ?? (rm?.ausmass ? rechnungsMenge({ ...r, status: 'eingereicht' }, p.key) : undefined), 3), alignment: 'right', fontSize: 7 },
+      { text: f(eingereichteMenge(r, p.key, lv), 3), alignment: 'right', fontSize: 7 },
       { text: f(rm?.geprueft, 3), alignment: 'right', fontSize: 7, color: ueber ? '#b91c1c' : undefined },
       { text: f(betrag(m, p.ep ?? '0')), alignment: 'right', fontSize: 7 },
     ]);
