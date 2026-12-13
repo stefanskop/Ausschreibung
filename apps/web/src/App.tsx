@@ -130,8 +130,8 @@ function Startseite({ tab, onOpen, onKosten }: { tab: 'lv' | 'lb'; onOpen: (id: 
       {darf && (
         <div className="actions">
           <label className="btn primary">
-            {busy ? 'Importiere …' : lb ? 'Leistungsbuch importieren (ONLB / ZIP)' : 'Datei importieren (ONLV / ONLB)'}
-            <input type="file" accept=".onlv,.onlb,.zip,.xml" hidden onChange={(e) => onImport(e.target.files)} />
+            {busy ? 'Importiere …' : lb ? 'Leistungsbuch importieren (ONLB / ZIP)' : 'Datei importieren (ONLV / ONLB / GAEB)'}
+            <input type="file" accept=".onlv,.onlb,.zip,.xml,.x81,.x82,.x83,.x84,.x85,.x86" hidden onChange={(e) => onImport(e.target.files)} />
           </label>
           {!lb && <button className="btn" onClick={onNeu}>Neues LV</button>}
           {!lb && projektAktiv && <span className="muted">Neue und importierte LVs werden dem Projekt „{projektAktiv.name}“ zugeordnet.</span>}

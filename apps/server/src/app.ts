@@ -28,6 +28,8 @@ import {
   auftragsLv,
   createLv,
   decodeXml,
+  exportGaebXml,
+  type GaebPhase,
   exportOnlb,
   newId,
   detectFormat,
@@ -508,6 +510,10 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
           return send(await exportPdf(lv, { mitPreisen: req.query.preise === '1', langtext: req.query.kurz !== '1' }), 'application/pdf', 'pdf');
         case 'onlb':
           return send(exportOnlb(lv, { dateiname: `${base}.onlb` }), 'application/xml; charset=utf-8', 'onlb');
+        case 'x81': case 'x83': case 'x84': case 'x86': {
+          const phase = req.params.format.slice(1) as GaebPhase;
+          return send(exportGaebXml(lv, { phase }), 'application/xml; charset=utf-8', `x${phase}`);
+        }
         case 'preisspiegel-xlsx':
           return send(await exportPreisspiegelXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
         case 'preisspiegel-pdf':
@@ -538,7 +544,7 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
 /** Importiert Einzeldateien und ZIP-Archive (z.B. Leistungsbuch-Downloads mit mehreren ONLB-Dateien). */
 export function importBytes(dateiname: string, bytes: Uint8Array): Leistungsverzeichnis {
   if (!isZip(bytes)) return importFile(dateiname, decodeXml(bytes));
-  const files = unzipSync(bytes, { filter: (f) => /\.(onlb|onlv|xml)$/i.test(f.name) });
+  const files = unzipSync(bytes, { filter: (f) => /\.(onlb|onlv|xml|x8\d)$/i.test(f.name) });
   const namen = Object.keys(files).sort();
   if (!namen.length) throw new Error('Das ZIP-Archiv enthält keine ONLB-/ONLV-Datei.');
   const teile = namen.map((n) => importFile(n.split('/').pop()!, decodeXml(files[n]!)));

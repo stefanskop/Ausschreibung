@@ -74,7 +74,7 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
           <a href={api.exportUrl(lv.id, 'onlv')} target="_blank" rel="noreferrer">ONLV-Datenträger</a> ·{' '}
           <a href={api.exportUrl(lv.id, 'xlsx')} target="_blank" rel="noreferrer">Excel zum Ausfüllen</a> ·{' '}
           <a href={api.exportUrl(lv.id, 'pdf')} target="_blank" rel="noreferrer">PDF Langtext</a>.
-          Angebote lesen Sie als Angebots-ONLV oder ausgefüllte Excel-Datei ein.
+          Angebote lesen Sie als Angebots-ONLV, GAEB X84 oder ausgefüllte Excel-Datei ein.
         </p>
         <table className="grid">
           <thead>
@@ -109,7 +109,7 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
                     {schreibrecht && <>
                       <label className="btn small">
                         {busy === b.id ? 'Lese …' : a ? 'Neu einlesen' : 'Angebot einlesen'}
-                        <input type="file" hidden accept=".onlv,.xml,.xlsx,.zip" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) angebotEinlesen(b, f); }} />
+                        <input type="file" hidden accept=".onlv,.xml,.xlsx,.zip,.x84,.x85,.x86" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) angebotEinlesen(b, f); }} />
                       </label>{' '}
                       {a && <button className="btn small" onClick={() => vergabeAendern((x) => { const t = x.angebote.find((y) => y.id === a.id); if (t) t.ausgeschieden = !t.ausgeschieden || undefined; })}>{a.ausgeschieden ? 'Wieder aufnehmen' : 'Ausscheiden'}</button>}{' '}
                       <button className="btn small danger" onClick={() => { if (confirm(`Bieter „${b.name}“${a ? ' samt Angebot' : ''} entfernen?`)) vergabeAendern((x) => { x.bieter = x.bieter.filter((y) => y.id !== b.id); x.angebote = x.angebote.filter((y) => y.bieterId !== b.id); }); }}>Entfernen</button>

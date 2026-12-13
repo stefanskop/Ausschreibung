@@ -115,7 +115,15 @@ export interface Pruefbericht {
 export function angebotAusLv(ausschreibung: Leistungsverzeichnis, datei: Leistungsverzeichnis, bieterId: string, quelle?: string): { angebot: Angebot; bericht: Pruefbericht } {
   const preise: Record<string, AngebotsPreis> = {};
   const bieterPos = new Map<string, Position>();
-  for (const k of allePositionen(datei)) bieterPos.set(positionsSchluessel(k.nr, k.pos.mfv), k.pos);
+  // Formate ohne Mehrfachverwendungskennzeichen (GAEB): Position über die Nummer zuordnen, wenn eindeutig
+  const nachNr = new Map<string, string[]>();
+  for (const k of allePositionen(ausschreibung)) nachNr.set(k.nr, [...(nachNr.get(k.nr) ?? []), positionsSchluessel(k.nr, k.pos.mfv)]);
+  for (const k of allePositionen(datei)) {
+    let key = positionsSchluessel(k.nr, k.pos.mfv);
+    const kandidaten = nachNr.get(k.nr);
+    if (!k.pos.mfv && kandidaten?.length === 1 && !kandidaten.includes(key)) key = kandidaten[0]!;
+    bieterPos.set(key, k.pos);
+  }
   for (const [key, p] of bieterPos) {
     if (p.einheit === undefined) continue;
     const ep = normalizeDecimal(p.einheitspreis);

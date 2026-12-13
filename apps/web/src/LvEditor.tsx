@@ -351,7 +351,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const aktuell = posId ? findPosition(lv, posId) : undefined;
   const zs = zusammenstellung(lv);
   const varianten = ansicht === 'zusammenstellung' ? variantenzusammenstellung(lv) : [];
-  const exp = (f: 'onlv' | 'onlb' | 'xlsx' | 'pdf', q = '') => {
+  const exp = (f: 'onlv' | 'onlb' | 'xlsx' | 'pdf' | 'x81' | 'x83' | 'x84' | 'x86', q = '') => {
     if (dirty) setMeldung({ text: 'Hinweis: Export verwendet den zuletzt gespeicherten Stand.', fehler: true });
     window.open(api.exportUrl(lv.id, f, q), '_blank');
   };
@@ -422,6 +422,12 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
           <div className="menu">
             {!istLb && <button onClick={() => exp('onlv')}>ONLV (ÖNORM A 2063)</button>}
             <button onClick={() => exp('onlb')}>ONLB (Leistungsbuch)</button>
+            {!istLb && <>
+              <button onClick={() => exp('x83')}>GAEB X83 (Angebotsaufforderung)</button>
+              <button onClick={() => exp('x81')}>GAEB X81 (Leistungsbeschreibung)</button>
+              <button onClick={() => exp(lv.art === 'angebots-lv' ? 'x84' : 'x86')}>{lv.art === 'angebots-lv' ? 'GAEB X84 (Angebotsabgabe)' : 'GAEB X86 (mit Preisen)'}</button>
+              {lv.art === 'angebots-lv' && <button onClick={() => exp('x86')}>GAEB X86 (Auftrag)</button>}
+            </>}
             <button onClick={() => exp('xlsx')}>Excel (XLSX)</button>
             <button onClick={() => exp('pdf')}>PDF Langtext</button>
             <button onClick={() => exp('pdf', '?kurz=1')}>PDF Kurztext</button>

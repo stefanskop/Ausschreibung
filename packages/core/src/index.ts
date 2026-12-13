@@ -19,3 +19,5 @@ export * from './vergabe.js';
 export * from './mengenermittlung.js';
 export * from './abrechnung.js';
 export * from './kosten.js';
+export * from './gaeb/xml-import.js';
+export * from './gaeb/xml-export.js';
