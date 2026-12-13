@@ -18,6 +18,8 @@ export * from './zusammenfuehren.js';
 export * from './vergabe.js';
 export * from './mengenermittlung.js';
 export * from './ausmass-lv.js';
+export * from './bim/ifc.js';
+export * from './bim/zuordnung.js';
 export * from './abrechnung.js';
 export * from './kalkulation.js';
 export * from './bautagebuch.js';

@@ -1,4 +1,4 @@
-import type { Bautagebuch, KontoAuswertung, Kostenplan, Kostenverfolgung, Partner, Projektkonto, Projektpartner, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht } from '@ausschreibung/core';
+import type { BimModell, BimModellInfo, Bautagebuch, KontoAuswertung, Kostenplan, Kostenverfolgung, Partner, Projektkonto, Projektpartner, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht } from '@ausschreibung/core';
 
 export interface LvSummary {
   id: string;
@@ -133,6 +133,11 @@ export const api = {
       headers: { 'content-type': 'application/octet-stream', 'x-verbindung': VERBINDUNG },
       body: file,
     }).then(json<StoredLv & { bericht: Pruefbericht }>),
+  bimHochladen: (id: string, file: File) =>
+    fetch(`/api/lvs/${id}/bim?dateiname=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }).then(json<BimModellInfo>),
+  bimModell: (id: string, mid: string) => fetch(`/api/lvs/${id}/bim/${mid}`).then(json<BimModell>),
+  bimLoeschen: (id: string, mid: string) => fetch(`/api/lvs/${id}/bim/${mid}`, { method: 'DELETE' }),
+  bimXlsxUrl: (id: string, mid: string) => `/api/lvs/${id}/bim/${mid}/xlsx`,
   preise: (id: string) => fetch(`/api/lvs/${id}/preise`).then(json<Record<string, Preisstatistik>>),
   konto: (id: string) => fetch(`/api/projekte/${id}/konto`).then(json<{ konto: Projektkonto; auswertung: KontoAuswertung; partnerVorschlaege: Partner[] }>),
   adressbuch: () => fetch('/api/partner').then(json<(Partner & { projekt: string })[]>),

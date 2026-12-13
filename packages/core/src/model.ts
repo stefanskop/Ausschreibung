@@ -15,6 +15,7 @@ import type { XmlElement } from './xml/tree.js';
 import type { Vergabe } from './vergabe.js';
 import type { Abrechnung } from './abrechnung.js';
 import type { AusmassVariable, AusmassZeile } from './mengenermittlung.js';
+import type { LvBim } from './bim/zuordnung.js';
 import type { Kalkulation } from './kalkulation.js';
 
 /** Formatierter Text (Langtext, Vorbemerkung). Spiegelt das ÖNORM-Textmodell. */
@@ -184,6 +185,8 @@ export interface Leistungsverzeichnis {
   kalkulation?: Kalkulation;
   /** LV-weite Variablen für Mengenermittlung und Ausmaß */
   ausmassVariablen?: AusmassVariable[];
+  /** BIM-Modelle (Kurzinfo) und Zuordnungsregeln */
+  bim?: LvBim;
   /** Auftrags-LV: ID des Ausschreibungs-LV, aus dem es erstellt wurde */
   ausschreibungId?: string;
   /** Kostengruppe nach ÖNORM B 1801-1 für die Kostenverfolgung (z.B. „2“ oder „2C“) */

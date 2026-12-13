@@ -24,6 +24,8 @@ export interface AusmassZeile {
   variable?: string;
   /** Hilfsansatz: wird gerechnet, zählt aber nicht zur Summe */
   hilfe?: boolean;
+  /** Aus dem BIM-Modell übernommen (ID der Zuordnungsregel) */
+  bim?: string;
 }
 
 /** LV-weite Variable (z.B. Raumhöhe, Geschoßfläche), in allen Ansätzen des LV verwendbar */
