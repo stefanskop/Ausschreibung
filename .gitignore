@@ -6,3 +6,6 @@ coverage/
 apps/server/data/
 # Echte Projektdateien (Kundendaten) niemals committen:
 testdata/private/
+
+# Daten der Testinstallation (start.bat)
+daten/

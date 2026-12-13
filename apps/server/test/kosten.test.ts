@@ -1,0 +1,56 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { buildApp } from '../src/app.js';
+import { FileLvRepository, FileProjektRepository } from '../src/repository.js';
+
+const dir = mkdtempSync(join(tmpdir(), 'ausschreibung-k-'));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const fixture = readFileSync(join(__dirname, '../../../packages/core/test/fixtures/beispiel.onlv'), 'utf8');
+
+describe('Kosten, Abrechnung und Preisdatenbank (API)', async () => {
+  const repo = new FileLvRepository(join(dir, 'lvs'));
+  const app = await buildApp({ repo, projekte: new FileProjektRepository(join(dir, 'projekte.json'), repo) });
+
+  it('verfolgt Kosten eines Projekts und rechnet ab', async () => {
+    const p = (await app.inject({ method: 'POST', url: '/api/projekte', payload: { name: 'Testprojekt' } })).json();
+    const imp = await app.inject({ method: 'POST', url: `/api/lvs/import?dateiname=lv.onlv&projekt=${p.id}`, payload: fixture, headers: { 'content-type': 'application/octet-stream' } });
+    const { lv, version } = imp.json();
+    lv.kostengruppe = '2';
+    lv.vergabe = {
+      bieter: [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }],
+      angebote: [
+        { id: 'x', bieterId: 'a', preise: { '011202B': { ep: '100' }, '033301A1': { ep: '80' } } },
+        { id: 'y', bieterId: 'b', preise: { '011202B': { ep: '120' }, '033301A1': { ep: '90' } } },
+      ],
+    };
+    await app.inject({ method: 'PUT', url: `/api/lvs/${lv.id}`, payload: { lv, version } });
+    const auftrag = (await app.inject({ method: 'POST', url: `/api/lvs/${lv.id}/auftrag`, payload: { bieterId: 'a' } })).json();
+    expect(auftrag.lv.projektId).toBe(p.id);
+
+    // Abrechnung am Auftrags-LV
+    const a = auftrag.lv;
+    a.abrechnung = { rechnungen: [{ id: 'r1', nr: 1, art: 'teil', status: 'geprueft', mengen: { '033301A1': { eingereicht: '50', geprueft: '40' } } }], regie: [], nachtraege: [], deckungsruecklassProzent: '10' };
+    const gesp = await app.inject({ method: 'PUT', url: `/api/lvs/${a.id}`, payload: { lv: a, version: auftrag.version } });
+    expect(gesp.statusCode).toBe(200);
+    const pdf = await app.inject(`/api/lvs/${a.id}/export/rechnung-pdf?nr=1`);
+    expect(pdf.rawPayload.subarray(0, 4).toString()).toBe('%PDF');
+    expect((await app.inject(`/api/lvs/${a.id}/export/rechnung-pdf?nr=9`)).statusCode).toBe(404);
+
+    const plan = { stufe: 'Kostenschätzung', eintraege: [{ id: 'k1', kg: '2', bezeichnung: 'Rohbau', betrag: '10000' }] };
+    expect((await app.inject({ method: 'PUT', url: `/api/projekte/${p.id}/kostenplan`, payload: plan })).statusCode).toBe(200);
+    // Projektdaten ändern lässt den Kostenplan unberührt
+    await app.inject({ method: 'PATCH', url: `/api/projekte/${p.id}`, payload: { ort: 'Linz' } });
+    const k = (await app.inject(`/api/projekte/${p.id}/kosten`)).json();
+    expect(k.plan.eintraege).toHaveLength(1);
+    const kg2 = k.verfolgung.zeilen.find((z: { kg: string }) => z.kg === '2');
+    expect(kg2).toMatchObject({ budget: '10000.00', auftrag: '9960.00', abgerechnet: '3200.00', prognose: '9960.00' });
+
+    // Preisdatenbank: das Auftrags-LV sieht die Angebote des Ausschreibungs-LV nicht als „fremde“ Preise
+    const neu = await app.inject({ method: 'POST', url: '/api/lvs/import?dateiname=lv2.onlv', payload: fixture, headers: { 'content-type': 'application/octet-stream' } });
+    const preise = (await app.inject(`/api/lvs/${neu.json().lv.id}/preise`)).json();
+    const st = Object.values(preise).find((x) => (x as { einheit: string }).einheit === 'Stk') as { anzahl: number; median: string };
+    expect(st).toMatchObject({ anzahl: 3, median: '100.00' });
+  });
+});

@@ -123,6 +123,7 @@ const MIGRATIONS: string[] = [
    );
    ALTER TABLE lvs ADD COLUMN projekt_id TEXT REFERENCES projekte(id) ON DELETE SET NULL;
    CREATE INDEX lvs_projekt ON lvs (projekt_id);`,
+  `ALTER TABLE projekte ADD COLUMN kostenplan JSONB;`,
 ];
 
 async function migrate(db: Db): Promise<void> {

@@ -3,17 +3,19 @@ import { api, type AuthStatus, type Benutzer, type LvSummary, type Projekt, type
 import { LvEditor } from './LvEditor';
 import { Anmeldung } from './Anmeldung';
 import { Benutzerverwaltung } from './Benutzerverwaltung';
+import { Kosten } from './Kosten';
 
 export const BenutzerContext = createContext<Benutzer | null>(null);
 export const useBenutzer = () => useContext(BenutzerContext);
 export const darfBearbeiten = (b: Benutzer | null) => !b || b.rolle !== 'leser';
 
-type Seite = { typ: 'start'; tab: 'lv' | 'lb' } | { typ: 'lv'; id: string } | { typ: 'benutzer' };
+type Seite = { typ: 'start'; tab: 'lv' | 'lb' } | { typ: 'lv'; id: string } | { typ: 'benutzer' } | { typ: 'kosten'; projektId: string };
 
 function seiteAusUrl(): Seite {
   const q = new URLSearchParams(location.search);
   if (q.get('lv')) return { typ: 'lv', id: q.get('lv')! };
   if (q.get('seite') === 'benutzer') return { typ: 'benutzer' };
+  if (q.get('kosten')) return { typ: 'kosten', projektId: q.get('kosten')! };
   return { typ: 'start', tab: q.get('seite') === 'lb' ? 'lb' : 'lv' };
 }
 
@@ -26,7 +28,7 @@ export function App() {
 
   const setSeite = (s: Seite) => {
     setSeiteState(s);
-    const q = s.typ === 'lv' ? `?lv=${s.id}` : s.typ === 'benutzer' ? '?seite=benutzer' : s.tab === 'lb' ? '?seite=lb' : location.pathname;
+    const q = s.typ === 'lv' ? `?lv=${s.id}` : s.typ === 'kosten' ? `?kosten=${s.projektId}` : s.typ === 'benutzer' ? '?seite=benutzer' : s.tab === 'lb' ? '?seite=lb' : location.pathname;
     history.replaceState(null, '', q);
   };
 
@@ -59,8 +61,10 @@ export function App() {
           </header>
           {seite.typ === 'benutzer' ? (
             <Benutzerverwaltung />
+          ) : seite.typ === 'kosten' ? (
+            <Kosten projektId={seite.projektId} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} onOpen={(id) => setSeite({ typ: 'lv', id })} />
           ) : (
-            <Startseite key={seite.tab} tab={seite.tab} onOpen={(id) => setSeite({ typ: 'lv', id })} />
+            <Startseite key={seite.tab} tab={seite.tab} onOpen={(id) => setSeite({ typ: 'lv', id })} onKosten={(projektId) => setSeite({ typ: 'kosten', projektId })} />
           )}
         </div>
       )}
@@ -73,7 +77,7 @@ export const ROLLEN_TEXT = { admin: 'Administrator', bearbeiter: 'Bearbeiter', l
 /** '' = alle, '-' = ohne Projekt, sonst Projekt-ID */
 type ProjektFilter = string;
 
-function Startseite({ tab, onOpen }: { tab: 'lv' | 'lb'; onOpen: (id: string) => void }) {
+function Startseite({ tab, onOpen, onKosten }: { tab: 'lv' | 'lb'; onOpen: (id: string) => void; onKosten: (projektId: string) => void }) {
   const benutzer = useBenutzer();
   const [lvs, setLvs] = useState<LvSummary[] | null>(null);
   const [projekte, setProjekte] = useState<Projekt[]>([]);
@@ -180,6 +184,9 @@ function Startseite({ tab, onOpen }: { tab: 'lv' | 'lb'; onOpen: (id: string) =>
             {p.nummer && <span className="nr">{p.nummer}</span>} {p.name}
           </div>
         ))}
+        {projektAktiv && !lb && (
+          <div className="row pad-s"><button className="btn small" onClick={() => onKosten(projektAktiv.id)}>Kosten &amp; Budget</button></div>
+        )}
         {darf && (
           <div className="row pad-s">
             <button className="btn small" onClick={() => setProjektDialog('neu')}>+ Neues Projekt</button>

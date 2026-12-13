@@ -14,6 +14,15 @@ import { randomUUID } from 'node:crypto';
 import { unzipSync } from 'fflate';
 import {
   alsLeistungsbuch,
+  allePositionen,
+  kostenverfolgung,
+  leererKostenplan,
+  lvKennzahlen,
+  preisdatenbank,
+  preisSchluessel,
+  type Kostenplan,
+  type Preisdatenbank,
+  type Preisstatistik,
   angebotAusLv,
   angebotAusTabelle,
   auftragsLv,
@@ -35,7 +44,8 @@ import {
 } from '@ausschreibung/core';
 import { exportXlsx } from '@ausschreibung/core/export/xlsx';
 import { exportPdf } from '@ausschreibung/core/export/pdf';
-import { exportPreisspiegelPdf, exportPreisspiegelXlsx } from '@ausschreibung/core/export/preisspiegel';
+import { exportPreisspiegelLgPdf, exportPreisspiegelPdf, exportPreisspiegelXlsx } from '@ausschreibung/core/export/preisspiegel';
+import { exportRechnungPdf } from '@ausschreibung/core/export/rechnung';
 import { tabelleAusXlsx } from '@ausschreibung/core/angebot-xlsx';
 import { VersionConflictError, type Bearbeiter, type LvRepository, type Projekt, type ProjektRepository } from './repository.js';
 import { BenutzerService, darf, EingabeFehler, SESSION_COOKIE, SESSION_MAX_AGE, type Benutzer, type Rolle } from './auth.js';
@@ -205,13 +215,74 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
     const merged = { ...p, ...req.body };
     const f = projektPruefen(merged);
     if (f) return reply.code(400).send({ fehler: f });
-    return projekte.save({ id: p.id, erstelltAm: p.erstelltAm, ...sauber(merged) });
+    return projekte.save({ id: p.id, erstelltAm: p.erstelltAm, kostenplan: p.kostenplan, ...sauber(merged) });
   });
 
   app.delete<{ Params: { id: string } }>('/api/projekte/:id', async (req, reply) => {
     if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
     if (!erlaubt(req, reply, 'bearbeiter')) return;
     return reply.code((await projekte.remove(req.params.id)) ? 204 : 404).send();
+  });
+
+  /** Alle LVs (ohne Leistungsbücher) vollständig laden, optional eines Projekts */
+  const lvsLaden = async (projektId?: string) => {
+    const liste = await repo.list({ ohneLeistungsbuecher: true, projektId });
+    const out: Leistungsverzeichnis[] = [];
+    for (const l of liste) {
+      const s = await repo.get(l.id).catch(() => undefined);
+      if (s) out.push(s.lv);
+    }
+    return out;
+  };
+
+  app.put<{ Params: { id: string }; Body: Kostenplan }>('/api/projekte/:id/kostenplan', async (req, reply) => {
+    if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    const p = await projekte.get(req.params.id);
+    if (!p) return reply.code(404).send({ fehler: 'Projekt nicht gefunden' });
+    const plan = req.body;
+    if (!plan || !Array.isArray(plan.eintraege)) return reply.code(400).send({ fehler: 'Ungültiger Kostenplan' });
+    return projekte.save({ ...p, kostenplan: plan });
+  });
+
+  /** Kostenverfolgung: Kostenplan des Projekts gegen Kostenberechnung, Aufträge und Abrechnung der LVs */
+  app.get<{ Params: { id: string } }>('/api/projekte/:id/kosten', async (req, reply) => {
+    if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'leser')) return;
+    const p = await projekte.get(req.params.id);
+    if (!p) return reply.code(404).send({ fehler: 'Projekt nicht gefunden' });
+    const plan = p.kostenplan ?? leererKostenplan();
+    const lvs = await lvsLaden(p.id);
+    return { projekt: p, plan, verfolgung: kostenverfolgung(plan, lvs.map(lvKennzahlen)) };
+  });
+
+  // Preisdatenbank aus allen LVs (zwischengespeichert, nach Änderungen neu aufgebaut)
+  let preisCache: { zeit: number; db: Preisdatenbank; ohne: Map<string, Leistungsverzeichnis> } | undefined;
+  const preisDb = async () => {
+    if (preisCache && Date.now() - preisCache.zeit < 60_000) return preisCache;
+    const lvs = await lvsLaden();
+    preisCache = { zeit: Date.now(), db: preisdatenbank(lvs), ohne: new Map(lvs.map((l) => [l.id, l])) };
+    return preisCache;
+  };
+  app.addHook('onResponse', async (req) => {
+    if (req.method !== 'GET' && req.url.startsWith('/api/lvs')) preisCache = undefined;
+  });
+
+  /** Preise aus früheren Vergaben zu den Positionen eines LV (ohne die Angebote dieses LV). */
+  app.get<{ Params: { id: string } }>('/api/lvs/:id/preise', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    const s = await laden(req.params.id, reply);
+    if (!s) return;
+    const { ohne } = await preisDb();
+    const andere = [...ohne.values()].filter((l) => l.id !== s.lv.id && l.ausschreibungId !== s.lv.id && s.lv.ausschreibungId !== l.id);
+    const db = preisdatenbank(andere);
+    const out: Record<string, Preisstatistik> = {};
+    for (const k of allePositionen(s.lv)) {
+      if (k.pos.einheit === undefined) continue;
+      const st = db.get(preisSchluessel(k.nr, k.pos));
+      if (st) out[k.pos.id] = st;
+    }
+    return out;
   });
 
   /** Prüft eine Projekt-ID aus der Anfrage; undefined = keine Zuordnung */
@@ -415,7 +486,7 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
     },
   );
 
-  app.get<{ Params: { id: string; format: string }; Querystring: { preise?: string; kurz?: string } }>(
+  app.get<{ Params: { id: string; format: string }; Querystring: { preise?: string; kurz?: string; nr?: string } }>(
     '/api/lvs/:id/export/:format',
     async (req, reply) => {
       if (!erlaubt(req, reply, 'leser')) return;
@@ -441,6 +512,14 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
           return send(await exportPreisspiegelXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
         case 'preisspiegel-pdf':
           return send(await exportPreisspiegelPdf(lv), 'application/pdf', 'pdf');
+        case 'preisspiegel-lg-pdf':
+          return send(await exportPreisspiegelLgPdf(lv), 'application/pdf', 'pdf');
+        case 'rechnung-pdf':
+          try {
+            return send(await exportRechnungPdf(lv, Number(req.query.nr)), 'application/pdf', 'pdf');
+          } catch (e) {
+            return reply.code(404).send({ fehler: (e as Error).message });
+          }
         default:
           return reply.code(400).send({ fehler: `Unbekanntes Exportformat: ${req.params.format}` });
       }

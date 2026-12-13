@@ -64,12 +64,57 @@ export async function exportPreisspiegelXlsx(lv: Leistungsverzeichnis, ps: Preis
     werte.forEach((_, i) => { r.getCell(7 + 2 * i).numFmt = '#,##0.00'; });
   };
   zeile('Summe netto', ps.bieter.map((b) => num(b.summe)));
-  zeile('Nachlass %', ps.bieter.map((b) => num(b.nachlassProzent)));
+  zeile('Nachlässe', ps.bieter.map((b) => (b.nachlassProzent === '0' ? '–' : b.nachlassProzent)));
+  zeile('Nachlass-Betrag', ps.bieter.map((b) => num(b.nachlass)));
   zeile('Gesamtpreis netto', ps.bieter.map((b) => num(b.netto)));
   zeile('Differenz zum Billigstbieter', ps.bieter.map((b) => num(b.differenzZumBesten)));
   ws.addRow([]);
   ws.addRow(['', '', `Auffällig: Einheitspreis weicht mehr als ${formatDecimal(ps.grenzeProzent, 0)} % vom Median ab (rot = höher, gelb = niedriger oder 0).`]);
   return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+/** Preisspiegel nach LG-Summen: je LG Lohn, Sonstiges, Summe und Differenz zum Vergleichsangebot */
+export async function exportPreisspiegelLgPdf(lv: Leistungsverzeichnis, ps: Preisspiegel = preisspiegel(lv)): Promise<Buffer> {
+  const f = (v?: string) => (v === undefined ? '' : formatDecimal(v));
+  const ref = ps.referenz;
+  const diff = (werte: string[], i: number) => {
+    if (ref === undefined) return '';
+    const r = Number(werte[ref]);
+    if (!r) return '';
+    return `${formatDecimal(String(((Number(werte[i]) - r) / r) * 100), 2)} %`;
+  };
+  const kopf = [{ text: '', border: [false, false, false, true] }, ...ps.bieter.map((b, i) => ({
+    text: `${b.rang ? `${b.rang}. ` : ''}${b.name}${i === ref ? ' (Vergleich)' : ''}${b.ausgeschieden ? ' (ausgeschieden)' : ''}`, bold: true, alignment: 'center', colSpan: 2,
+  })).flatMap((k) => [k, {}])];
+  const body: unknown[][] = [kopf];
+  const block = (titel: string, lohn: string[], sonst: string[], nachlass: string[], summe: string[]) => {
+    body.push([{ text: titel, bold: true, colSpan: 1 + 2 * ps.bieter.length, fillColor: '#f3f4f6' }, ...Array(2 * ps.bieter.length).fill({})]);
+    body.push(['Lohn', ...lohn.flatMap((x) => [{ text: f(x), alignment: 'right' }, ''])]);
+    body.push(['Sonstiges', ...sonst.flatMap((x) => [{ text: f(x), alignment: 'right' }, ''])]);
+    if (nachlass.some((x) => Number(x) !== 0)) body.push(['Nachlass', ...nachlass.flatMap((x) => [{ text: f(x), alignment: 'right' }, ''])]);
+    body.push([{ text: 'Summe / Differenz', bold: true }, ...summe.flatMap((x, i) => [
+      { text: f(x), alignment: 'right', bold: true, color: ps.bieter[i]?.rang === 1 ? '#166534' : undefined },
+      { text: diff(summe, i), alignment: 'right', fontSize: 7 },
+    ])]);
+  };
+  for (const l of ps.lgSummen) {
+    const netto = l.summen.map((s, i) => String((Number(s) + Number(l.nachlaesse[i])).toFixed(2)));
+    block(`LG ${l.nr} ${l.ueberschrift}`, l.lohn, l.sonstiges, l.nachlaesse, netto);
+  }
+  const sumUeber = (k: 'lohn' | 'sonstiges') => ps.bieter.map((_, i) => ps.lgSummen.reduce((a, l) => a + Number(l[k][i]), 0).toFixed(2));
+  block('Summe LV (Nachlässe eingerechnet)', sumUeber('lohn'), sumUeber('sonstiges'), ps.bieter.map((b) => b.nachlass), ps.bieter.map((b) => b.netto));
+  return pdfAusDefinition({
+    pageSize: 'A4',
+    pageOrientation: 'landscape',
+    pageMargins: [30, 40, 30, 35],
+    header: { text: `Preisspiegel nach LG-Summen – ${lv.kenndaten.vorhaben ?? ''} – ${[lv.kenndaten.lvCode, lv.kenndaten.lvBezeichnung].filter(Boolean).join(' ')}`, margin: [30, 15, 30, 0], fontSize: 9 },
+    footer: (current: number, total: number) => ({ text: `Seite ${current} von ${total}`, alignment: 'right', fontSize: 8, margin: [30, 10, 30, 0] }),
+    content: [
+      { table: { headerRows: 1, widths: [110, ...ps.bieter.flatMap(() => ['*', 38])], body }, layout: { hLineWidth: () => 0.3, vLineWidth: () => 0, hLineColor: () => '#d1d5db' } },
+      { text: `Alle Preise in EUR ohne USt. Differenz in % zum Vergleichsangebot${ref !== undefined ? ` (${ps.bieter[ref]!.name})` : ''}. Grün = Billigstbieter.`, fontSize: 7, margin: [0, 8, 0, 0] },
+    ],
+    defaultStyle: { font: 'Roboto', fontSize: 8 },
+  });
 }
 
 export async function exportPreisspiegelPdf(lv: Leistungsverzeichnis, ps: Preisspiegel = preisspiegel(lv)): Promise<Buffer> {
@@ -96,7 +141,7 @@ export async function exportPreisspiegelPdf(lv: Leistungsverzeichnis, ps: Preiss
     body.push([{ text: titel, bold: true, colSpan: 3 }, {}, {}, ...werte.flatMap((w) => [{ text: w, bold: true, alignment: 'right', colSpan: 2 }, {}])]);
   for (const l of ps.lgSummen) summe(`Summe LG ${l.nr} ${l.ueberschrift}`, l.summen.map(f));
   summe('Summe netto', ps.bieter.map((b) => f(b.summe)));
-  summe('Nachlass', ps.bieter.map((b) => `${f(b.nachlassProzent)} % = ${f(b.nachlass)}`));
+  summe('Nachlass', ps.bieter.map((b) => `${b.nachlassProzent === '0' ? '' : `${b.nachlassProzent} = `}${f(b.nachlass)}`));
   summe('Gesamtpreis netto', ps.bieter.map((b) => f(b.netto)));
   summe('Differenz zum Billigstbieter', ps.bieter.map((b) => (b.differenzZumBesten !== undefined ? `${f(b.differenzZumBesten)} (${formatDecimal(b.differenzProzent, 1)} %)` : b.ausgeschieden ? 'ausgeschieden' : 'unvollständig')));
 

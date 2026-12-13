@@ -8,6 +8,17 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 
 ## Stand
 
+> **Zum Ausprobieren unter Windows** (ohne Programmierkenntnisse): siehe [ANLEITUNG-TEST.md](ANLEITUNG-TEST.md).
+
+**Phase 4 (Kosten und Abrechnung)**
+
+- **Mengenermittlung** mit Rechenansätzen je Position (z.B. `2*3,50*(0,25+0,1)`, Abzüge als negative Zeile)
+- **Abrechnung** im Auftrags-LV: Teil- und Schlussrechnungen mit kumulierten Mengen oder Ausmaß,
+  Rechnungsprüfung (eingereicht/geprüft), Deckungs-/Haftrücklass, Nachlass, USt., Rechnungs-PDF
+- **Regieleistungen** und **Nachträge** (Positionen werden einem Nachtrag zugeordnet und zählen erst nach Beauftragung)
+- **Kosten & Budget** je Projekt: Kostenplan nach ÖNORM B 1801-1, Kostenverfolgung mit Prognose und Abweichung
+- **Preisdatenbank** aus allen Angeboten und Aufträgen: Preisspanne und Median direkt bei der Position
+
 **Phase 3 (Ausschreibung und Vergabe)**
 
 - **Bieterverwaltung** je LV mit Versanddatum; Unterlagen für Bieter als ONLV, Excel zum Ausfüllen und PDF
@@ -52,6 +63,9 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 - REST-API mit optimistischer Sperre (gleichzeitiges Bearbeiten erkennt Konflikte)
 
 ## Schnellstart
+
+Einfachster Weg: `node scripts/start.mjs` (Einzelplatz) bzw. `node scripts/start.mjs --mehrbenutzer`,
+unter Windows `start.bat` / `start-mehrbenutzer.bat` doppelklicken.
 
 Voraussetzungen: Node.js ≥ 22 und pnpm (`corepack enable`).
 

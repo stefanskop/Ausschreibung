@@ -96,6 +96,7 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
                     {a ? <>{a.quelle ?? 'eingelesen'}<br /><span className="muted">{a.eingelangtAm}</span></> : <span className="muted">fehlt</span>}
                   </td>
                   <td className="num">
+                    {a?.lgNachlaesse && <span className="badge" title={Object.entries(a.lgNachlaesse).map(([lg, n]) => `LG ${lg}: ${n.prozent ?? ''}${n.pa1 ? ` Lohn ${n.pa1}` : ''}${n.pa2 ? ` Sonst. ${n.pa2}` : ''} %`).join('\n')}>+ LG-Nachlässe</span>}
                     {a && <input className="num w6" disabled={!schreibrecht} defaultValue={a.nachlassProzent?.replace('.', ',') ?? ''} placeholder="0"
                       onBlur={(e) => vergabeAendern((x) => { const t = x.angebote.find((y) => y.id === a.id); if (t) t.nachlassProzent = normalizeDecimal(e.target.value) || undefined; })} />}
                   </td>
@@ -134,6 +135,12 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
           <h3>Prüfbericht: {bericht.bieter} <span className="muted small">({bericht.datei})</span> <button className="btn small" onClick={() => setBericht(null)}>Schließen</button></h3>
           <ul>
             <li>{bericht.b.anzahlPreise} Positionen bepreist.</li>
+            {bericht.b.nachlaesse.length > 0 && <li>Nachlässe laut Angebot: {bericht.b.nachlaesse.join('; ')}</li>}
+            {bericht.b.summeBieter !== undefined && (
+              bericht.b.summeGeprueft === bericht.b.summeBieter
+                ? <li className="gut">Angebotssumme laut Bieter {formatDecimal(bericht.b.summeBieter)} € stimmt mit der Nachrechnung überein.</li>
+                : <li className="zero">Angebotssumme laut Bieter {formatDecimal(bericht.b.summeBieter)} €, nachgerechnet {formatDecimal(bericht.b.summeGeprueft)} €.</li>
+            )}
             {bericht.b.ohnePreis.length > 0 && <li className="zero">Ohne Preis: {bericht.b.ohnePreis.join(', ')}</li>}
             {bericht.b.nichtAngeboten.length > 0 && <li>Nicht angeboten: {bericht.b.nichtAngeboten.join(', ')}</li>}
             {bericht.b.mengenAbweichungen.length > 0 && <li className="zero">Mengen geändert: {bericht.b.mengenAbweichungen.map((m) => `${m.pos} (LV ${formatDecimal(m.lv, 3)}, Bieter ${formatDecimal(m.bieter, 3)})`).join(', ')} – gerechnet wird mit der LV-Menge.</li>}
@@ -155,7 +162,8 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
             </label>
             <span className="spacer" />
             <a className="btn small" href={api.exportUrl(lv.id, 'preisspiegel-xlsx')} target="_blank" rel="noreferrer">Excel</a>
-            <a className="btn small" href={api.exportUrl(lv.id, 'preisspiegel-pdf')} target="_blank" rel="noreferrer">PDF</a>
+            <a className="btn small" href={api.exportUrl(lv.id, 'preisspiegel-pdf')} target="_blank" rel="noreferrer">PDF nach Positionen</a>
+            <a className="btn small" href={api.exportUrl(lv.id, 'preisspiegel-lg-pdf')} target="_blank" rel="noreferrer">PDF nach LG-Summen</a>
           </div>
           <div className="ps-wrap">
             <table className="grid preisspiegel">
@@ -190,7 +198,7 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
                   <tr key={l.nr}><td colSpan={4}>Summe LG {l.nr} {l.ueberschrift}</td>{l.summen.map((s, i) => <td key={i} className="num" colSpan={mitGb ? 2 : 1}>{formatDecimal(s)}</td>)}<td /></tr>
                 ))}
                 <tr className="sum"><td colSpan={4}>Summe netto</td>{ps.bieter.map((b) => <td key={b.angebotId} className="num" colSpan={mitGb ? 2 : 1}>{formatDecimal(b.summe)}</td>)}<td /></tr>
-                <tr><td colSpan={4}>Nachlass</td>{ps.bieter.map((b) => <td key={b.angebotId} className="num" colSpan={mitGb ? 2 : 1}>{formatDecimal(b.nachlassProzent)} % = {formatDecimal(b.nachlass)}</td>)}<td /></tr>
+                <tr><td colSpan={4}>Nachlass</td>{ps.bieter.map((b) => <td key={b.angebotId} className="num" colSpan={mitGb ? 2 : 1}>{b.nachlassProzent === '0' ? '' : `${b.nachlassProzent} = `}{formatDecimal(b.nachlass)}</td>)}<td /></tr>
                 <tr className="sum"><td colSpan={4}>Gesamtpreis netto</td>{ps.bieter.map((b) => <td key={b.angebotId} className="num" colSpan={mitGb ? 2 : 1}>{formatDecimal(b.netto)}</td>)}<td /></tr>
                 <tr><td colSpan={4}>Differenz zum Billigstbieter</td>{ps.bieter.map((b) => <td key={b.angebotId} className="num" colSpan={mitGb ? 2 : 1}>{b.differenzZumBesten !== undefined ? `${formatDecimal(b.differenzZumBesten)} (${formatDecimal(b.differenzProzent, 1)} %)` : b.ausgeschieden ? 'ausgeschieden' : 'unvollständig'}</td>)}<td /></tr>
               </tfoot>

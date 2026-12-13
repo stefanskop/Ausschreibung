@@ -140,3 +140,32 @@ label.inline { display: inline-flex; align-items: center; gap: 4px; }
 .bericht { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
 .bericht ul { margin: 0; padding-left: 18px; }
 a.btn { text-decoration: none; color: inherit; }
+
+/* Phase 4: Abrechnung, Ausmaß, Kosten */
+.w8 { width: 8em; }
+.breit { width: 100%; box-sizing: border-box; }
+.btn.tiny { padding: 1px 6px; font-size: 11px; border-radius: 4px; }
+.kacheln { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.kachel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; display: flex; flex-direction: column; gap: 3px; min-width: 190px; }
+.kachel strong { font-size: 18px; }
+.kachel.einstellungen { flex-direction: row; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.kachel.einstellungen label { display: flex; flex-direction: column; font-size: 11px; color: var(--muted); }
+.kachel.einstellungen input { width: 5.5em; }
+.abrechnung section { margin-bottom: 22px; }
+.rechnung { display: flex; flex-direction: column; gap: 8px; }
+.rechnung-grid { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; align-items: start; }
+.ab-wrap { max-height: 60vh; overflow: auto; }
+.grid tr.ueber td { background: #f1f3f6; font-weight: 600; }
+.mengen-feld { display: inline-flex; gap: 3px; align-items: center; }
+.mengen-feld input { width: 6.5em; }
+.aufbau { width: 100%; }
+.ausmass input.fehlerhaft, input.fehlerhaft { border-color: var(--danger); background: #fdecec; }
+.fehlertext { color: var(--danger); font-size: 11px; }
+.ausmass { margin: 8px 0; }
+.preishinweis { background: #f4f8ec; border: 1px solid #d7e5c2; border-radius: 6px; padding: 6px 10px; font-size: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.kosten section { margin-bottom: 22px; }
+.kosten .ueberschritten { color: var(--danger); font-weight: 600; }
+.balken { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; min-width: 80px; }
+.balken > span { display: block; height: 100%; background: var(--accent); }
+.balken > span.ueber { background: var(--danger); }
+@media (max-width: 1100px) { .rechnung-grid { grid-template-columns: 1fr; } }

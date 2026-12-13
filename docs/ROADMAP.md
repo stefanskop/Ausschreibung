@@ -27,13 +27,13 @@ Einheit, Eventualposition).
 
 ## Phasen
 
-### Phase 1 – Fundament ✅ (dieser Stand)
+### Phase 1 – Fundament ✅
 - Datenmodell, ONLV-Import/-Export (Ausschreibungs-LV)
 - LV-Editor im Browser, Projektdaten, Zusammenstellung
 - Export XLSX und PDF
 - REST-API, Dateiablage, Konflikterkennung beim Speichern
 
-### Phase 2 – Mehrbenutzer und vollständige LV-Erstellung
+### Phase 2 – Mehrbenutzer und vollständige LV-Erstellung ✅
 - ✅ PostgreSQL/PGlite, Benutzer, Rollen, Anmeldung, Ersteinrichtung
 - ✅ Gleichzeitiges Arbeiten: Anwesenheit, Live-Aktualisierung, Konflikterkennung, Änderungsprotokoll
 - ✅ **ONLB-Import** (auch ZIP, Schema 2015 und 2021) und Übernahme von Positionen ins LV – geprüft mit LB-HB 023 (19.688 Positionen)
@@ -47,18 +47,22 @@ Einheit, Eventualposition).
 - ✅ ONLV/ONLB-Schemaversionen 2009, 2015 und 2021 lesen und schreiben (Umwandlung zwischen Versionen folgt, sobald eine echte 2021-ONLV als Testdatei vorliegt)
 - Mandanten (getrennte Firmen auf einem Server)
 
-### Phase 3 – Ausschreibung und Vergabe
+### Phase 3 – Ausschreibung und Vergabe ✅
 - ✅ Bieterverwaltung, Unterlagen für Bieter (ONLV-Datenträger, Excel, PDF)
 - ✅ Import der Angebote (ONLV Angebots-LV, Excel), Rechen- und Vollständigkeitsprüfung
 - ✅ **Preisspiegel** und Angebotsprüfung (Abweichung vom Median, Spekulationsprüfung, Nachlässe), Ausdruck Excel/PDF
 - ✅ Vergabevorschlag, Auftrags-LV
 - Teilangebote, Variantenwertung im Preisspiegel, Vergabevermerk als Dokument
 
-### Phase 4 – Kosten und Abrechnung
-- Kostenschätzung/-berechnung (ÖNORM B 1801-1), Preisdatenbank aus Vergaben
-- Mengenermittlung mit Rechenansätzen, Ausmaßblätter
-- Abrechnung: Teil- und Schlussrechnungen, Rechnungsprüfung, Regie, Nachträge (Zusatzangebote)
-- Kostenverfolgung und Budget-Controlling
+### Phase 4 – Kosten und Abrechnung ✅
+- ✅ Kostenplan je Projekt nach ÖNORM B 1801-1 (Kostengruppen 0–9, Kostenstufen, Kennwerte je m² BGF)
+- ✅ **Preisdatenbank** aus Angeboten und Aufträgen (min/Median/max je Position, Median als EP übernehmen)
+- ✅ **Mengenermittlung** mit Rechenansätzen (exakte Bruchrechnung, Klammern, Potenzen, pi, Wurzel, Rundung)
+- ✅ **Abrechnung**: Teil- und Schlussrechnungen (kumuliert), Ausmaß je Rechnung, Rechnungsprüfung
+  (eingereicht/geprüft), Deckungs- und Haftrücklass, Nachlass, USt., Rechnungs-PDF
+- ✅ Regieleistungen und Nachträge (Zusatzangebote, zählen erst nach Beauftragung)
+- ✅ Kostenverfolgung: Budget, Kostenberechnung, Auftrag, Abgerechnet, Prognose, Abweichung je Kostengruppe
+- Ausmaßblätter als eigener Ausdruck, Abrechnung als ONLV-Datenaustausch (Abrechnungs-LV), Bauzeitplan
 
 ### Phase 5 – Weitere Formate und Desktop
 - GAEB DA XML (X81–X86) und GAEB 90, ÖNORM B 2063 (Altformat), Word/DOCX-Export
@@ -66,6 +70,6 @@ Einheit, Eventualposition).
 
 ## Offene Punkte
 - **XSD-Schemas der ÖNORM A 2063**: liegen nicht öffentlich vor. Mit den Schemadateien kann
-  der Export zusätzlich formal validiert werden. Die Angebots-LV-Elemente (Preisfelder) werden
-  erst nach Abgleich mit der Norm ins ONLV geschrieben; bis dahin stehen Preise in XLSX/PDF zur Verfügung.
-- Weitere Beispieldateien (ONLB, Angebots-ONLV, GAEB) für die nächsten Phasen.
+  der Export zusätzlich formal validiert werden. Angebots-LVs mit Preisen werden bereits geschrieben
+  und mit echten Angebotsdateien verlustfrei geprüft.
+- Weitere Beispieldateien (Abrechnungsdaten, GAEB) für die nächsten Phasen.

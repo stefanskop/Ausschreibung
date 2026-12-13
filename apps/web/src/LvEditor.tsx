@@ -5,6 +5,7 @@ import {
   addPosition,
   addUnterleistungsgruppe,
   allePositionen,
+  ausmassSumme,
   aufzahlungAnlegen,
   BETEILIGTE,
   beteiligterLesen,
@@ -15,6 +16,7 @@ import {
   formatDecimal,
   gruppeAendern,
   gruppeLoeschen,
+  KOSTENGRUPPEN,
   kopieren,
   lgSumme,
   loeschen,
@@ -31,7 +33,9 @@ import {
   zusammenstellung,
   type Beteiligter,
   type Kommunikation,
+  type AusmassZeile,
   type Leistungsverzeichnis,
+  type Preisstatistik,
   type Position,
   type RichText,
   type Zwischenablage,
@@ -42,6 +46,8 @@ import { RichTextEditor } from './RichTextEditor';
 import { darfBearbeiten, useBenutzer } from './App';
 import { LeistungsbuchDialog } from './LeistungsbuchDialog';
 import { Vergabe } from './Vergabe';
+import { Abrechnung } from './Abrechnung';
+import { AusmassEditor } from './Ausmass';
 
 type Auswahl = { lg?: string; ulg?: string };
 
@@ -83,7 +89,8 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const [posId, setPosId] = useState<string | null>(null);
   const [markiert, setMarkiert] = useState<Set<string>>(new Set());
   const anker = useRef<string | null>(null);
-  const [ansicht, setAnsicht] = useState<'lv' | 'kenndaten' | 'zusammenstellung' | 'vergabe'>('lv');
+  const [ansicht, setAnsicht] = useState<'lv' | 'kenndaten' | 'zusammenstellung' | 'vergabe' | 'abrechnung'>('lv');
+  const [preise, setPreise] = useState<Record<string, Preisstatistik> | null>(null);
   const [suche, setSuche] = useState('');
   const [projekte, setProjekte] = useState<Projekt[]>([]);
   const istLb = lv?.art === 'leistungsbuch';
@@ -391,6 +398,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
           <button className={ansicht === 'kenndaten' ? 'active' : ''} onClick={() => setAnsicht('kenndaten')}>Projektdaten</button>
           {!istLb && <button className={ansicht === 'zusammenstellung' ? 'active' : ''} onClick={() => setAnsicht('zusammenstellung')}>Zusammenstellung</button>}
           {lv.art === 'ausschreibungs-lv' && <button className={ansicht === 'vergabe' ? 'active' : ''} onClick={() => setAnsicht('vergabe')}>Vergabe</button>}
+          {lv.art === 'angebots-lv' && <button className={ansicht === 'abrechnung' ? 'active' : ''} onClick={() => setAnsicht('abrechnung')}>Abrechnung</button>}
         </nav>
         <span className="spacer" />
         {anwesend.length > 0 && (
@@ -511,6 +519,9 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
           meldung={(text, fehler) => setMeldung({ text, fehler })}
           onOpen={onOpen}
         />
+      )}
+      {ansicht === 'abrechnung' && (
+        <Abrechnung lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} />
       )}
       {ansicht === 'zusammenstellung' && (
         <main className="pad">
@@ -662,6 +673,9 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
                 readOnly={!schreibrecht || fremdeSperren.has(aktuell.pos.id)}
                 gesperrtVon={fremdeSperren.get(aktuell.pos.id)}
                 leistungsbuch={istLb}
+                nachtraege={lv.art === 'angebots-lv' ? lv.abrechnung?.nachtraege.map((n) => ({ nr: n.nr, bezeichnung: n.bezeichnung })) : undefined}
+                preis={preise?.[aktuell.pos.id]}
+                preiseLaden={preise === null && lv.art !== 'leistungsbuch' ? () => { setPreise({}); api.preise(lv.id).then(setPreise).catch(() => setPreise({})); } : undefined}
               />
             ) : (
               <div className="muted pad">Position auswählen (Strg/Umschalt-Klick für Mehrfachauswahl)</div>
@@ -674,8 +688,11 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
 }
 
 function PositionDetail({
-  nr, pos, grundtext, anzahlImGrundtext, update, updateGrundtext, readOnly, leistungsbuch, gesperrtVon,
+  nr, pos, grundtext, anzahlImGrundtext, update, updateGrundtext, readOnly, leistungsbuch, gesperrtVon, nachtraege, preis, preiseLaden,
 }: {
+  nachtraege?: { nr: string; bezeichnung: string }[];
+  preis?: Preisstatistik;
+  preiseLaden?: () => void;
   gesperrtVon?: string;
   nr: string;
   pos: Position;
@@ -687,6 +704,8 @@ function PositionDetail({
   leistungsbuch: boolean;
 }) {
   const [bearbeiten, setBearbeiten] = useState<'langtext' | 'grundtext' | null>(null);
+  const [ausmassOffen, setAusmassOffen] = useState(!!pos.mengenermittlung?.length);
+  useEffect(() => { preiseLaden?.(); }, [preiseLaden]);
   const istMenge = pos.einheit !== undefined;
   const standard = pos.herkunftskennzeichen !== 'Z';
   const hinweisStandard = standard && !leistungsbuch && (
@@ -701,7 +720,11 @@ function PositionDetail({
       </label>
       {istMenge && !leistungsbuch && (
         <div className="row">
-          <label>Menge<input className="num" defaultValue={pos.menge?.replace('.', ',')} onBlur={(e) => update({ menge: normalizeDecimal(e.target.value) })} /></label>
+          <label>Menge
+            {pos.mengenermittlung?.length
+              ? <input className="num" readOnly title="Summe der Mengenermittlung" value={formatDecimal(pos.menge, 3)} />
+              : <input className="num" key={pos.menge} defaultValue={pos.menge?.replace('.', ',')} onBlur={(e) => update({ menge: normalizeDecimal(e.target.value) })} />}
+          </label>
           <label>EH<input value={pos.einheit ?? ''} onChange={(e) => update({ einheit: e.target.value })} /></label>
           <label>Positionsart
             <select value={pos.positionsart ?? 'normalposition'} onChange={(e) => {
@@ -732,13 +755,43 @@ function PositionDetail({
           ) : <label />}
         </div>
       )}
+      {istMenge && !leistungsbuch && (
+        <div className="mengenermittlung">
+          <button type="button" className="btn small" onClick={() => setAusmassOffen(!ausmassOffen)}>
+            {ausmassOffen ? '▾' : '▸'} Mengenermittlung{pos.mengenermittlung?.length ? ` (${pos.mengenermittlung.length} ${pos.mengenermittlung.length === 1 ? "Zeile" : "Zeilen"})` : ''}
+          </button>
+          {ausmassOffen && (
+            <AusmassEditor
+              zeilen={pos.mengenermittlung ?? []}
+              einheit={pos.einheit}
+              readOnly={readOnly}
+              onChange={(z: AusmassZeile[]) => update(z.length ? { mengenermittlung: z, menge: ausmassSumme(z) } : { mengenermittlung: undefined })}
+            />
+          )}
+        </div>
+      )}
+      {istMenge && nachtraege && (
+        <label>Nachtrag
+          <select value={pos.nachtrag ?? ''} onChange={(e) => update({ nachtrag: e.target.value || undefined })}>
+            <option value="">– Hauptauftrag –</option>
+            {nachtraege.map((n) => <option key={n.nr} value={n.nr}>{n.nr} {n.bezeichnung}</option>)}
+            {pos.nachtrag && !nachtraege.some((n) => n.nr === pos.nachtrag) && <option value={pos.nachtrag}>{pos.nachtrag}</option>}
+          </select>
+        </label>
+      )}
       {istMenge && leistungsbuch && (
         <label>Einheit<input value={pos.einheit ?? ''} onChange={(e) => update({ einheit: e.target.value })} /></label>
       )}
       {istMenge && !leistungsbuch && (
         <div className="row">
-          <label>Einheitspreis (EUR)<input className="num" defaultValue={pos.einheitspreis?.replace('.', ',')} onBlur={(e) => update({ einheitspreis: normalizeDecimal(e.target.value) })} /></label>
+          <label>Einheitspreis (EUR)<input className="num" key={pos.einheitspreis} defaultValue={pos.einheitspreis?.replace('.', ',')} onBlur={(e) => update({ einheitspreis: normalizeDecimal(e.target.value) })} /></label>
           <label>Gesamtbetrag<input className="num" readOnly value={formatDecimal(positionsbetrag(pos))} /></label>
+        </div>
+      )}
+      {istMenge && !leistungsbuch && preis && (
+        <div className="preishinweis" title={preis.werte.map((w) => `${formatDecimal(w.ep)} € – ${w.quelle}`).join('\n')}>
+          <span>Preisdatenbank ({preis.anzahl} Preis{preis.anzahl === 1 ? '' : 'e'}): min {formatDecimal(preis.min)} · <strong>Median {formatDecimal(preis.median)}</strong> · max {formatDecimal(preis.max)} €</span>
+          {!readOnly && <button type="button" className="btn tiny" onClick={() => update({ einheitspreis: preis.median })}>Median als EP übernehmen</button>}
         </div>
       )}
       {(grundtext?.length || bearbeiten === 'grundtext') ? (
@@ -831,6 +884,14 @@ function Kenndaten({ lv, mutate, projekte }: { lv: Leistungsverzeichnis; mutate:
           <select value={lv.projektId ?? ''} onChange={(e) => mutate((d) => { d.projektId = e.target.value || undefined; })}>
             <option value="">– ohne Projekt –</option>
             {projekte.map((p) => <option key={p.id} value={p.id}>{p.nummer ? `${p.nummer} · ` : ''}{p.name}</option>)}
+          </select>
+        </label>
+      )}
+      {lv.art !== 'leistungsbuch' && (
+        <label title="Kostengruppe nach ÖNORM B 1801-1 für die Kostenverfolgung im Projekt">Kostengruppe
+          <select value={lv.kostengruppe ?? ''} onChange={(e) => mutate((d) => { d.kostengruppe = e.target.value || undefined; })}>
+            <option value="">– keine –</option>
+            {KOSTENGRUPPEN.map((g) => <option key={g.kg} value={g.kg}>{g.kg} {g.titel}</option>)}
           </select>
         </label>
       )}

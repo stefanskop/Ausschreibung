@@ -47,8 +47,9 @@ export function buildOnlvTree(lv: Leistungsverzeichnis, opts: OnlvExportOptions 
     textEl('programmversion', PROGRAMMVERSION),
   ]));
 
-  const kopf = lv.kopfbereiche.filter((k) => k.name !== '__lv__');
+  const kopf = lv.kopfbereiche.filter((k) => k.name !== '__lv__' && k.name !== '__lvnach__');
   const lvExtra = lv.kopfbereiche.find((k) => k.name === '__lv__')?.children ?? [];
+  const lvNach = lv.kopfbereiche.find((k) => k.name === '__lvnach__')?.children ?? [];
 
   const gliederung = el('gliederung-lg', {}, compact([
     textEl('preiserstellungsverfahren', lv.preiserstellungsverfahren),
@@ -62,6 +63,7 @@ export function buildOnlvTree(lv: Leistungsverzeichnis, opts: OnlvExportOptions 
     writeKenndaten(lv.kenndaten),
     ...(lvExtra as XmlElement[]),
     gliederung,
+    ...(lvNach as XmlElement[]),
   ]);
 
   // Pflicht-Kopfbereiche bei neu erstellten LVs ergänzen
