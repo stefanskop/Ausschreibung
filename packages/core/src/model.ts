@@ -126,6 +126,8 @@ export interface Kenndaten {
 
 export interface Leistungsverzeichnis {
   id: string;
+  /** Zuordnung zu einem Projekt (Verwaltung am Server) */
+  projektId?: string;
   /** Dateityp/Phase, aus dem das LV stammt */
   art: 'ausschreibungs-lv' | 'angebots-lv' | 'leistungsbuch';
   quelle?: {

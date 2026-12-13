@@ -97,3 +97,15 @@ describe.runIf(lbDateien.length > 0)('Echte ONLB-Dateien (testdata/private)', ()
     }, 30000);
   }
 });
+
+describe.runIf(lbDateien.length > 0)('ONLB-Round-Trip echter Dateien (testdata/private)', () => {
+  for (const f of lbDateien) {
+    it(`${f} wird verlustfrei exportiert`, async () => {
+      const { exportOnlb } = await import('../src/index.js');
+      const { parseXml } = await import('../src/xml/tree.js');
+      const src = readFileSync(join(privatDir, f), 'utf8');
+      const strip = (x: string) => { const r = parseXml(x).root; return r.children.filter((c) => typeof c === 'string' || c.name !== 'metadaten'); };
+      expect(strip(exportOnlb(importFile(f, src)))).toEqual(strip(src));
+    }, 60000);
+  }
+});

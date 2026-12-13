@@ -10,3 +10,5 @@ export type { XmlElement } from './xml/tree.js';
 export { importOnlb, mergeLeistungsbuecher, OnlbImportError } from './onlb/import.js';
 export * from './lb-uebernahme.js';
 export { decodeXml, isZip } from './util/bytes.js';
+export { exportOnlb } from './onlb/export.js';
+export * from './bearbeiten.js';

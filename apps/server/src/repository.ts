@@ -16,6 +16,7 @@ export interface LvSummary {
   lvBezeichnung?: string;
   quelle?: string;
   art: Leistungsverzeichnis['art'];
+  projektId?: string;
   geaendertAm: string;
   geaendertVon?: string;
   version: number;
@@ -35,6 +36,26 @@ export interface ListFilter {
   art?: Leistungsverzeichnis['art'];
   /** Leistungsbücher ausschließen (Standard bei der LV-Übersicht) */
   ohneLeistungsbuecher?: boolean;
+  /** Nur LVs dieses Projekts; '' = ohne Projekt */
+  projektId?: string;
+}
+
+export interface Projekt {
+  id: string;
+  nummer?: string;
+  name: string;
+  bauherr?: string;
+  ort?: string;
+  beschreibung?: string;
+  erstelltAm: string;
+}
+
+export interface ProjektRepository {
+  list(): Promise<Projekt[]>;
+  get(id: string): Promise<Projekt | undefined>;
+  save(p: Projekt): Promise<Projekt>;
+  /** Entfernt das Projekt; zugeordnete LVs bleiben ohne Projekt erhalten. */
+  remove(id: string): Promise<boolean>;
 }
 
 export interface Bearbeiter {
@@ -50,13 +71,16 @@ export function summarize(s: StoredLv): LvSummary {
     lvBezeichnung: s.lv.kenndaten.lvBezeichnung,
     quelle: s.lv.quelle?.dateiname,
     art: s.lv.art,
+    projektId: s.lv.projektId,
     geaendertAm: s.geaendertAm,
     geaendertVon: s.geaendertVon,
     version: s.version,
   };
 }
 
-export function matches(art: Leistungsverzeichnis['art'], f: ListFilter = {}): boolean {
+export function matches(lv: Pick<Leistungsverzeichnis, 'art' | 'projektId'>, f: ListFilter = {}): boolean {
+  const art = lv.art;
+  if (f.projektId !== undefined && (lv.projektId ?? '') !== f.projektId) return false;
   if (f.art && art !== f.art) return false;
   if (f.ohneLeistungsbuecher && art === 'leistungsbuch') return false;
   return true;
@@ -92,7 +116,7 @@ export class FileLvRepository implements LvRepository {
     const out: LvSummary[] = [];
     for (const f of files) {
       const s = await this.get(f.slice(0, -5)).catch(() => undefined);
-      if (!s || !matches(s.lv.art, filter)) continue;
+      if (!s || !matches(s.lv, filter)) continue;
       out.push(summarize(s));
     }
     return out.sort((a, b) => b.geaendertAm.localeCompare(a.geaendertAm));
@@ -130,6 +154,52 @@ export class FileLvRepository implements LvRepository {
     const exists = await this.get(id);
     if (!exists) return false;
     await rm(this.path(id));
+    return true;
+  }
+}
+
+export class FileProjektRepository implements ProjektRepository {
+  constructor(private file: string, private lvs: FileLvRepository) {}
+
+  private async all(): Promise<Projekt[]> {
+    try {
+      return JSON.parse(await readFile(this.file, 'utf8')) as Projekt[];
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw e;
+    }
+  }
+
+  private async write(list: Projekt[]) {
+    await mkdir(join(this.file, '..'), { recursive: true });
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    await writeFile(tmp, JSON.stringify(list, null, 1));
+    await rename(tmp, this.file);
+  }
+
+  async list() {
+    return (await this.all()).sort((a, b) => (a.nummer ?? a.name).localeCompare(b.nummer ?? b.name));
+  }
+
+  async get(id: string) {
+    return (await this.all()).find((p) => p.id === id);
+  }
+
+  async save(p: Projekt) {
+    const list = (await this.all()).filter((x) => x.id !== p.id);
+    list.push(p);
+    await this.write(list);
+    return p;
+  }
+
+  async remove(id: string) {
+    const list = await this.all();
+    if (!list.some((p) => p.id === id)) return false;
+    await this.write(list.filter((p) => p.id !== id));
+    for (const s of await this.lvs.list({ projektId: id })) {
+      const stored = await this.lvs.get(s.id);
+      if (stored) { stored.lv.projektId = undefined; await this.lvs.save(stored.lv); }
+    }
     return true;
   }
 }

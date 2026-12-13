@@ -13,8 +13,11 @@ import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { unzipSync } from 'fflate';
 import {
+  alsLeistungsbuch,
   createLv,
   decodeXml,
+  exportOnlb,
+  newId,
   detectFormat,
   exportOnlv,
   FormatNichtUnterstuetzt,
@@ -29,12 +32,13 @@ import {
 } from '@ausschreibung/core';
 import { exportXlsx } from '@ausschreibung/core/export/xlsx';
 import { exportPdf } from '@ausschreibung/core/export/pdf';
-import { VersionConflictError, type Bearbeiter, type LvRepository } from './repository.js';
+import { VersionConflictError, type Bearbeiter, type LvRepository, type Projekt, type ProjektRepository } from './repository.js';
 import { BenutzerService, darf, EingabeFehler, SESSION_COOKIE, SESSION_MAX_AGE, type Benutzer, type Rolle } from './auth.js';
 import { EventHub } from './events.js';
 
 export interface AppOptions {
   repo: LvRepository;
+  projekte?: ProjektRepository;
   /** Benutzerverwaltung; ohne = Einzelplatzbetrieb ohne Anmeldung */
   benutzer?: BenutzerService;
   /** Verzeichnis mit der gebauten Web-Oberfläche (optional) */
@@ -52,7 +56,7 @@ declare module 'fastify' {
 
 const EINZELPLATZ: Benutzer = { id: 'lokal', email: '', name: 'Lokal', rolle: 'admin', aktiv: true };
 
-export async function buildApp({ repo, benutzer: users, webDir, logger = false, secureCookies = false }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ repo, projekte, benutzer: users, webDir, logger = false, secureCookies = false }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger, bodyLimit: 100 * 1024 * 1024 });
   await app.register(fastifyCookie);
   // Leistungsbücher sind als JSON >10 MB – komprimiert ca. 1 MB. SSE nicht komprimieren.
@@ -156,25 +160,76 @@ export async function buildApp({ repo, benutzer: users, webDir, logger = false, 
   );
 
   // --- Leistungsverzeichnisse ---------------------------------------------
-  app.get<{ Querystring: { art?: string } }>('/api/lvs', async (req, reply) => {
+  app.get<{ Querystring: { art?: string; projekt?: string } }>('/api/lvs', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
     return req.query.art === 'leistungsbuch'
       ? repo.list({ art: 'leistungsbuch' })
-      : repo.list({ ohneLeistungsbuecher: true });
+      : repo.list({ ohneLeistungsbuecher: true, projektId: req.query.projekt });
   });
 
-  app.post<{ Body: { lvCode?: string; vorhaben?: string; lvBezeichnung?: string } }>('/api/lvs', async (req, reply) => {
+  // --- Projekte -------------------------------------------------------------
+  type ProjektDaten = Partial<Omit<Projekt, 'id' | 'erstelltAm'>>;
+  const projektPruefen = (d: ProjektDaten | undefined): string | undefined =>
+    !d?.name?.trim() ? 'Bitte einen Projektnamen angeben.' : undefined;
+  const sauber = (d: ProjektDaten) => ({
+    nummer: d.nummer?.trim() || undefined,
+    name: d.name!.trim(),
+    bauherr: d.bauherr?.trim() || undefined,
+    ort: d.ort?.trim() || undefined,
+    beschreibung: d.beschreibung?.trim() || undefined,
+  });
+
+  app.get('/api/projekte', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    return projekte ? projekte.list() : [];
+  });
+
+  app.post<{ Body: ProjektDaten }>('/api/projekte', async (req, reply) => {
+    if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
     if (!erlaubt(req, reply, 'bearbeiter')) return;
-    const lv = createLv(req.body ?? {});
+    const f = projektPruefen(req.body);
+    if (f) return reply.code(400).send({ fehler: f });
+    return reply.code(201).send(await projekte.save({ id: newId('p'), erstelltAm: new Date().toISOString(), ...sauber(req.body) }));
+  });
+
+  app.patch<{ Params: { id: string }; Body: ProjektDaten }>('/api/projekte/:id', async (req, reply) => {
+    if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    const p = await projekte.get(req.params.id);
+    if (!p) return reply.code(404).send({ fehler: 'Projekt nicht gefunden' });
+    const merged = { ...p, ...req.body };
+    const f = projektPruefen(merged);
+    if (f) return reply.code(400).send({ fehler: f });
+    return projekte.save({ id: p.id, erstelltAm: p.erstelltAm, ...sauber(merged) });
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/projekte/:id', async (req, reply) => {
+    if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    return reply.code((await projekte.remove(req.params.id)) ? 204 : 404).send();
+  });
+
+  /** Prüft eine Projekt-ID aus der Anfrage; undefined = keine Zuordnung */
+  const projektAusAnfrage = async (id: string | undefined): Promise<string | undefined> => {
+    if (!id || !projekte) return undefined;
+    return (await projekte.get(id)) ? id : undefined;
+  };
+
+  app.post<{ Body: { lvCode?: string; vorhaben?: string; lvBezeichnung?: string; projektId?: string } }>('/api/lvs', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    const { projektId, ...init } = req.body ?? {};
+    const lv = createLv(init);
+    lv.projektId = await projektAusAnfrage(projektId);
     return reply.code(201).send(await repo.save(lv, undefined, bearbeiter(req)));
   });
 
-  app.post<{ Querystring: { dateiname?: string }; Body: Buffer }>('/api/lvs/import', async (req, reply) => {
+  app.post<{ Querystring: { dateiname?: string; projekt?: string }; Body: Buffer }>('/api/lvs/import', async (req, reply) => {
     if (!erlaubt(req, reply, 'bearbeiter')) return;
     const dateiname = req.query.dateiname ?? 'import.onlv';
     if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ fehler: 'Datei als application/octet-stream senden' });
     try {
       const lv = importBytes(dateiname, new Uint8Array(req.body));
+      if (lv.art !== 'leistungsbuch') lv.projektId = await projektAusAnfrage(req.query.projekt);
       const stored = await repo.save(lv, undefined, bearbeiter(req));
       return reply.code(201).send({ ...stored, statistik: statistik(lv) });
     } catch (e) {
@@ -249,6 +304,21 @@ export async function buildApp({ repo, benutzer: users, webDir, logger = false, 
     return s && zusammenstellung(s.lv);
   });
 
+  /** Erstellt aus einem LV ein eigenes Leistungsbuch (Textbausteine ohne Mengen). */
+  app.post<{ Params: { id: string }; Body: { kennung: string; bezeichnung: string; version?: string } }>(
+    '/api/lvs/:id/als-leistungsbuch',
+    async (req, reply) => {
+      if (!erlaubt(req, reply, 'bearbeiter')) return;
+      const s = await laden(req.params.id, reply);
+      if (!s) return;
+      const kennung = req.body?.kennung?.trim().toUpperCase();
+      if (!kennung || !/^[A-Z0-9]{1,6}$/.test(kennung)) return reply.code(400).send({ fehler: 'Kennung: 1–6 Buchstaben/Ziffern, z.B. „SKB“.' });
+      if (!req.body.bezeichnung?.trim()) return reply.code(400).send({ fehler: 'Bitte eine Bezeichnung angeben.' });
+      const lb = alsLeistungsbuch(s.lv, { kennung, bezeichnung: req.body.bezeichnung.trim(), version: req.body.version });
+      return reply.code(201).send(await repo.save(lb, undefined, bearbeiter(req)));
+    },
+  );
+
   /** Positionen aus einem Leistungsbuch in das LV übernehmen. */
   app.post<{ Params: { id: string }; Body: { lbId: string; auswahl: LbAuswahl[]; version?: number } }>(
     '/api/lvs/:id/uebernahme',
@@ -291,7 +361,7 @@ export async function buildApp({ repo, benutzer: users, webDir, logger = false, 
         case 'pdf':
           return send(await exportPdf(lv, { mitPreisen: req.query.preise === '1', langtext: req.query.kurz !== '1' }), 'application/pdf', 'pdf');
         case 'onlb':
-          return reply.code(501).send({ fehler: 'ONLB-Export folgt (siehe Roadmap).' });
+          return send(exportOnlb(lv, { dateiname: `${base}.onlb` }), 'application/xml; charset=utf-8', 'onlb');
         default:
           return reply.code(400).send({ fehler: `Unbekanntes Exportformat: ${req.params.format}` });
       }

@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Synthetische Testdatei. Struktur angelehnt an ONLV (A 2063); wird gegen eine echte ONLB abgeglichen. -->
+<!-- Synthetische Testdatei. Struktur wie die ONLB-Dateien des Ministeriums (LB-HB 023). -->
 <on:onlb xmlns:on="http://www.oenorm.at/schema/A2063/2015-07-15">
   <on:metadaten>
     <on:erstelltam>2025-12-31T00:00:00</on:erstelltam>
     <on:dateiname>test.onlb</on:dateiname>
     <on:programmsystem>Testgenerator</on:programmsystem>
   </on:metadaten>
-  <on:leistungsbeschreibung>
-    <on:lb>
+  <on:lbkenndaten>
       <on:bezeichnung>Leistungsbeschreibung Test</on:bezeichnung>
       <on:lbkennung>TB</on:lbkennung>
       <on:versionsnummer>7</on:versionsnummer>
       <on:versionsdatum>2025-12-31</on:versionsdatum>
       <on:status>freigegeben</on:status>
-    </on:lb>
+  </on:lbkenndaten>
+  <on:svb />
     <on:lg-liste>
       <on:lg nr="07">
         <on:lg-eigenschaften>
@@ -55,5 +55,4 @@
         </on:ulg-liste>
       </on:lg>
     </on:lg-liste>
-  </on:leistungsbeschreibung>
 </on:onlb>

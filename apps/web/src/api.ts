@@ -10,7 +10,18 @@ export interface LvSummary {
   geaendertAm: string;
   geaendertVon?: string;
   version: number;
+  projektId?: string;
 }
+export interface Projekt {
+  id: string;
+  nummer?: string;
+  name: string;
+  bauherr?: string;
+  ort?: string;
+  beschreibung?: string;
+  erstelltAm: string;
+}
+export type ProjektDaten = Partial<Omit<Projekt, 'id' | 'erstelltAm'>>;
 export interface StoredLv {
   lv: Leistungsverzeichnis;
   version: number;
@@ -70,11 +81,23 @@ export const api = {
   benutzerAendern: (id: string, d: Partial<{ name: string; rolle: Rolle; aktiv: boolean; passwort: string }>) =>
     post(`/api/benutzer/${id}`, d, 'PATCH').then(json<Benutzer>),
 
-  list: (art?: 'leistungsbuch') => fetch(`/api/lvs${art ? `?art=${art}` : ''}`).then(json<LvSummary[]>),
+  list: (art?: 'leistungsbuch', projekt?: string) => {
+    const q = new URLSearchParams();
+    if (art) q.set('art', art);
+    if (projekt !== undefined) q.set('projekt', projekt);
+    const qs = q.toString();
+    return fetch(`/api/lvs${qs ? `?${qs}` : ''}`).then(json<LvSummary[]>);
+  },
+  projekte: () => fetch('/api/projekte').then(json<Projekt[]>),
+  projektAnlegen: (d: ProjektDaten) => post('/api/projekte', d).then(json<Projekt>),
+  projektAendern: (id: string, d: ProjektDaten) => post(`/api/projekte/${id}`, d, 'PATCH').then(json<Projekt>),
+  projektEntfernen: (id: string) => fetch(`/api/projekte/${id}`, { method: 'DELETE' }),
+  alsLeistungsbuch: (id: string, d: { kennung: string; bezeichnung: string; version?: string }) =>
+    post(`/api/lvs/${id}/als-leistungsbuch`, d).then(json<StoredLv>),
   get: (id: string) => fetch(`/api/lvs/${id}`).then(json<StoredLv>),
-  create: (data: { lvCode?: string; vorhaben?: string; lvBezeichnung?: string }) => post('/api/lvs', data).then(json<StoredLv>),
-  importFile: (file: File) =>
-    fetch(`/api/lvs/import?dateiname=${encodeURIComponent(file.name)}`, {
+  create: (data: { lvCode?: string; vorhaben?: string; lvBezeichnung?: string; projektId?: string }) => post('/api/lvs', data).then(json<StoredLv>),
+  importFile: (file: File, projekt?: string) =>
+    fetch(`/api/lvs/import?dateiname=${encodeURIComponent(file.name)}${projekt ? `&projekt=${encodeURIComponent(projekt)}` : ''}`, {
       method: 'POST',
       headers: { 'content-type': 'application/octet-stream' },
       body: file,
@@ -87,5 +110,5 @@ export const api = {
     ),
   protokoll: (id: string) => fetch(`/api/lvs/${id}/protokoll`).then(json<{ version: number; aktion: string; zeitpunkt: string; name: string | null }[]>),
   events: (id: string) => new EventSource(`/api/lvs/${id}/events?verbindung=${VERBINDUNG}`),
-  exportUrl: (id: string, format: 'onlv' | 'xlsx' | 'pdf', query = '') => `/api/lvs/${id}/export/${format}${query}`,
+  exportUrl: (id: string, format: 'onlv' | 'onlb' | 'xlsx' | 'pdf', query = '') => `/api/lvs/${id}/export/${format}${query}`,
 };

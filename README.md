@@ -16,6 +16,14 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
   Konflikte beim gleichzeitigen Speichern werden erkannt; Änderungsprotokoll je LV
 - **ONLB-Import** (Standardleistungsbücher, auch als ZIP) und Übernahme von Positionen ins LV
   inkl. LG/ULG-Überschriften und Vorbemerkungen
+- **Projekte**: LVs nach Bauvorhaben ordnen (Projektnummer, Bauherr, Ort), Filter auf der Startseite
+- **Langtext-Editor** mit Fett/Kursiv/Unterstrichen, Hoch-/Tiefstellung, Aufzählungen sowie
+  Ausschreiberlücken und Bieterlücken (werden ÖNORM-konform als ONLV/ONLB exportiert)
+- **Bearbeiten**: Mehrfachauswahl, Kopieren/Einfügen (auch zwischen LVs), Verschieben in andere ULG,
+  Umnummerieren frei formulierter Positionen, Löschen, Rückgängig/Wiederherstellen (Strg+Z/Y),
+  LG/ULG-Nummer, Überschrift und Vorbemerkung bearbeiten
+- **ONLB-Export** und „Als eigenes Leistungsbuch speichern“ (Textbausteine ohne Mengen und Preise);
+  verlustfreier Round-Trip für LB-HB 023 (2015 und 2021)
 
 **Phase 1 (Fundament)**
 

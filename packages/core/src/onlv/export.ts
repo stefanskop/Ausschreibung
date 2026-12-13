@@ -49,7 +49,7 @@ export function buildOnlvTree(lv: Leistungsverzeichnis, opts: OnlvExportOptions 
     textEl('preiserstellungsverfahren', lv.preiserstellungsverfahren),
     ...lv.leistungsbuecher,
     ...(lv.gliederungExtra ?? []),
-    el('lg-liste', {}, lv.leistungsgruppen.map(writeLg)),
+    el('lg-liste', {}, lv.leistungsgruppen.map((lg) => writeLg(lg))),
   ]));
   // Schema-Reihenfolge: svb liegt zwischen erglb und lg-liste und ist in gliederungExtra
 
@@ -133,23 +133,26 @@ function writeEigenschaften(name: string, g: GruppenEigenschaften): XmlElement {
   ));
 }
 
-function writeLg(lg: Leistungsgruppe): XmlElement {
+/** 'lv' = Leistungsverzeichnis (ONLV), 'lb' = Leistungsbeschreibung (ONLB, ohne Mengen) */
+export type Modus = 'lv' | 'lb';
+
+export function writeLg(lg: Leistungsgruppe, modus: Modus = 'lv'): XmlElement {
   return el('lg', { nr: lg.nr }, [
     writeEigenschaften('lg-eigenschaften', lg),
-    el('ulg-liste', {}, lg.ulgs.map(writeUlg)),
+    el('ulg-liste', {}, lg.ulgs.map((u) => writeUlg(u, modus))),
     ...(lg.extraOuter ?? []),
   ]);
 }
 
-function writeUlg(ulg: Unterleistungsgruppe): XmlElement {
+function writeUlg(ulg: Unterleistungsgruppe, modus: Modus): XmlElement {
   return el('ulg', { nr: ulg.nr }, [
     writeEigenschaften('ulg-eigenschaften', ulg),
-    el('positionen', {}, ulg.grundtexte.map(writeGrundtext)),
+    el('positionen', {}, ulg.grundtexte.map((g) => writeGrundtext(g, modus))),
     ...(ulg.extraOuter ?? []),
   ]);
 }
 
-function writeGrundtext(gt: Grundtextnummer): XmlElement {
+function writeGrundtext(gt: Grundtextnummer, modus: Modus): XmlElement {
   const children: XmlElement[] = [];
   if (gt.grundtext) {
     const g = gt.grundtext;
@@ -163,17 +166,18 @@ function writeGrundtext(gt: Grundtextnummer): XmlElement {
       ['langtext', 'herkunftskennzeichen'],
     )));
   }
-  children.push(...gt.positionen.map(writePosition));
+  children.push(...gt.positionen.map((p) => writePosition(p, modus)));
   children.push(...(gt.extra ?? []));
   return el('grundtextnr', { nr: gt.nr }, children);
 }
 
-function writePosition(p: Position): XmlElement {
+function writePosition(p: Position, modus: Modus = 'lv'): XmlElement {
   const attrs: Record<string, string> = {};
   if (p.typ === 'folgeposition') attrs.ftnr = p.ftnr ?? '';
-  attrs.mfv = p.mfv ?? '';
+  if (modus === 'lv' || p.mfv !== undefined) attrs.mfv = p.mfv ?? '';
   const hasPzzvExtra = p.extra?.some((e) => e.name === 'pzzv');
-  const mengenPos = p.einheit !== undefined || p.menge !== undefined;
+  // Im Leistungsbuch gibt es keine Mengen, Positionsarten oder Leistungsteile
+  const mengenPos = modus === 'lv' && (p.einheit !== undefined || p.menge !== undefined);
   const eig = el('pos-eigenschaften', {}, ordered(
     {
       stichwort: p.stichwortKurz === undefined ? textEl('stichwort', p.stichwort ?? '') : undefined,
@@ -184,13 +188,13 @@ function writePosition(p: Position): XmlElement {
       vorbemerkungskennzeichen: textEl('vorbemerkungskennzeichen', p.vorbemerkungskennzeichen),
       einheit: textEl('einheit', p.einheit),
       pzzv: !hasPzzvExtra && mengenPos ? el('pzzv', {}, [el(p.positionsart ?? 'normalposition')]) : undefined,
-      leistungsteil: textEl('leistungsteil', p.leistungsteil ?? (mengenPos ? '1' : undefined)),
-      lvmenge: textEl('lvmenge', p.menge),
-      nichtangeboten: p.nichtAngeboten
+      leistungsteil: modus === 'lv' ? textEl('leistungsteil', p.leistungsteil ?? (mengenPos ? '1' : undefined)) : undefined,
+      lvmenge: modus === 'lv' ? textEl('lvmenge', p.menge) : undefined,
+      nichtangeboten: modus === 'lv' && p.nichtAngeboten
         ? textEl('nichtangeboten', typeof p.nichtAngeboten === 'string' ? p.nichtAngeboten : '')
         : undefined,
     },
-    p.extra,
+    modus === 'lb' ? p.extra?.filter((e) => e.name !== 'pzzv') : p.extra,
     p.order,
     ['stichwort', 'stichwort-kurz', 'stichwort-luecke', 'langtext', 'herkunftskennzeichen', 'vorbemerkungskennzeichen',
       'einheit', 'pzzv', 'leistungsteil', 'lvmenge', 'nichtangeboten'],
@@ -208,7 +212,7 @@ function compact<T>(arr: (T | undefined)[]): T[] {
   return arr.filter((x): x is T => x !== undefined);
 }
 
-function formatDateTime(d: Date): string {
+export function formatDateTime(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }

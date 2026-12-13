@@ -112,6 +112,17 @@ const MIGRATIONS: string[] = [
      zeitpunkt TIMESTAMPTZ NOT NULL DEFAULT now()
    );
    CREATE INDEX lv_protokoll_lv ON lv_protokoll (lv_id, id);`,
+  `CREATE TABLE projekte (
+     id TEXT PRIMARY KEY,
+     nummer TEXT,
+     name TEXT NOT NULL,
+     bauherr TEXT,
+     ort TEXT,
+     beschreibung TEXT,
+     erstellt_am TIMESTAMPTZ NOT NULL DEFAULT now()
+   );
+   ALTER TABLE lvs ADD COLUMN projekt_id TEXT REFERENCES projekte(id) ON DELETE SET NULL;
+   CREATE INDEX lvs_projekt ON lvs (projekt_id);`,
 ];
 
 async function migrate(db: Db): Promise<void> {
