@@ -98,6 +98,17 @@ Einheit, Eventualposition).
 - ÖNORM B 2063 (1996, .dtn/.dta) einlesen: Satzaufbau nicht öffentlich, wartet auf Beispieldateien;
   ÖNORM B 2114 (Datenaustausch für Kostenermittlung) ebenso
 
+### Phase 8 – Anbindung an das Projektmanagement
+- ✅ **Gemeinsame Anmeldung**: Token des Projektmanagements wird dort geprüft (`/api/me`), Benutzer und Rolle werden übernommen
+- ✅ **Einbetten als Projekt-Reiter** (`?einbetten=1`, `postMessage`-Abstimmung, nur erlaubte Seiten per CSP `frame-ancestors`)
+- ✅ **Externe IDs** für Projekte und LVs, `PUT /api/projekte/extern/{id}` (idempotent)
+- ✅ **Firmen und Kontakte** des Projektmanagements in Vergabe und Projektpartnern
+- ✅ **API-Schlüssel** (Bearer), **Webhooks** mit HMAC-Signatur und Wiederholung, **OpenAPI** unter `/api/docs`
+- ✅ **Docker-Image** `ghcr.io/stefanskop/ausschreibung` + Compose-Vorlage für die Synology (mit PostgreSQL);
+  IFC-Leser liest Massengeometrie bei Bedarf (Speicherbedarf beim Einlesen großer Modelle ca. halbiert)
+- Anleitung und Vorschläge für die Gegenseite: [INTEGRATION.md](INTEGRATION.md)
+- Offen (im Projektmanagement): Reiter „Ausschreibung“, Webhook-Empfänger für `auftrag.erteilt` → Kostenverfolgung
+
 ## Offene Punkte
 - **XSD-Schemas der ÖNORM A 2063**: liegen nicht öffentlich vor. Mit den Schemadateien kann
   der Export zusätzlich formal validiert werden. Angebots-LVs mit Preisen werden bereits geschrieben

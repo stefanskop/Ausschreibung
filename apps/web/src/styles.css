@@ -249,3 +249,16 @@ input.var-name { width: 100%; }
 td.nowrap { white-space: nowrap; }
 .bim-regel .row { gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 8px; }
 .bim-regel .row label { display: flex; flex-direction: column; gap: 2px; }
+
+/* Schnittstellen */
+code.token { background: #fff; border: 1px solid var(--line); padding: 3px 6px; border-radius: 4px; word-break: break-all; user-select: all; }
+.row.wrap { flex-wrap: wrap; align-items: center; }
+.form label.check { display: inline-flex; flex-direction: row; flex: 0 0 auto; align-items: center; gap: 4px; margin: 0 10px 0 0; font-size: 13px; color: var(--text); }
+.form label.check input { width: auto; }
+.form.breit { max-width: none; }
+section + section { margin-top: 28px; }
+
+/* Eingebettet im Projektmanagement: kompakter, ohne eigene Kopfzeile */
+.eingebettet .start-main { margin-top: 10px; }
+.eingebettet .topbar.eingebettet-leiste { padding: 4px 10px; }
+.hinweis { background: #f4f8ec; border: 1px solid #d7e5c2; border-radius: 6px; padding: 8px 10px; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }

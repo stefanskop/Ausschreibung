@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type AuthStatus, type Benutzer, type LvSummary, type Mandant, type Projekt, type ProjektDaten } from './api';
 import { LvEditor } from './LvEditor';
 import { Anmeldung } from './Anmeldung';
@@ -7,6 +7,7 @@ import { Kosten } from './Kosten';
 import { BautagebuchSeite } from './Bautagebuch';
 import { PartnerSeite } from './Partner';
 import { ProjektkontoSeite } from './Projektkonto';
+import { Schnittstellen } from './Schnittstellen';
 
 export const BenutzerContext = createContext<Benutzer | null>(null);
 export const useBenutzer = () => useContext(BenutzerContext);
@@ -14,32 +15,99 @@ export const darfBearbeiten = (b: Benutzer | null) => !b || b.rolle !== 'leser';
 
 export type ProjektModulSeite = 'kosten' | 'bautagebuch' | 'partner' | 'konto';
 export const PROJEKT_MODUL_TITEL: Record<ProjektModulSeite, string> = { kosten: 'Kosten & Budget', bautagebuch: 'Bautagebuch', partner: 'Projektpartner', konto: 'Projektkonto' };
-type Seite = { typ: 'start'; tab: 'lv' | 'lb' } | { typ: 'lv'; id: string } | { typ: 'benutzer' } | { typ: 'projekt'; projektId: string; modul: ProjektModulSeite };
+type Seite = { typ: 'start'; tab: 'lv' | 'lb' } | { typ: 'lv'; id: string } | { typ: 'benutzer' } | { typ: 'schnittstellen' } | { typ: 'projekt'; projektId: string; modul: ProjektModulSeite };
 
 function seiteAusUrl(): Seite {
   const q = new URLSearchParams(location.search);
   if (q.get('lv')) return { typ: 'lv', id: q.get('lv')! };
   if (q.get('seite') === 'benutzer') return { typ: 'benutzer' };
+  if (q.get('seite') === 'schnittstellen') return { typ: 'schnittstellen' };
   if (q.get('kosten')) return { typ: 'projekt', projektId: q.get('kosten')!, modul: 'kosten' };
   if (q.get('projekt')) return { typ: 'projekt', projektId: q.get('projekt')!, modul: (q.get('modul') as ProjektModulSeite) ?? 'kosten' };
   return { typ: 'start', tab: q.get('seite') === 'lb' ? 'lb' : 'lv' };
 }
 
+/** Eingebettet in ein anderes Programm (z.B. als Projekt-Reiter im Projektmanagement): ?einbetten=1 */
+const EINGEBETTET = (() => {
+  const q = new URLSearchParams(location.search);
+  if (q.has('einbetten')) sessionStorage.setItem('ausschreibung.einbetten', '1');
+  return sessionStorage.getItem('ausschreibung.einbetten') === '1';
+})();
+const IM_RAHMEN = window.parent !== window;
+
+/** Projektdaten, wie das Projektmanagement sie schickt (oder per URL übergibt) */
+interface PmProjekt { id: string; number?: string; name?: string; address?: string; clientName?: string }
+function pmProjektAusUrl(): PmProjekt | null {
+  const q = new URLSearchParams(location.search);
+  const id = q.get('pm-projekt');
+  return id ? { id, number: q.get('nummer') ?? undefined, name: q.get('name') ?? undefined, address: q.get('ort') ?? undefined, clientName: q.get('bauherr') ?? undefined } : null;
+}
+
 export function App() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const [seite, setSeiteState] = useState<Seite>(seiteAusUrl);
+  /** Im eingebetteten Betrieb: das im Projektmanagement geöffnete Projekt (Ausschreibungs-ID) */
+  const [festesProjekt, setFestesProjekt] = useState<string | null>(() => (EINGEBETTET ? sessionStorage.getItem('ausschreibung.pmProjekt') : null));
+  const [offenesPmProjekt, setOffenesPmProjekt] = useState<PmProjekt | null>(pmProjektAusUrl);
+  const [pmFehler, setPmFehler] = useState<string | null>(null);
 
   const laden = () => api.status().then(setStatus).catch(() => setStatus({ anmeldungAktiv: false, einrichtungNoetig: false, benutzer: null }));
   useEffect(() => { laden(); }, []);
 
   const setSeite = (s: Seite) => {
     setSeiteState(s);
-    const q = s.typ === 'lv' ? `?lv=${s.id}` : s.typ === 'projekt' ? `?projekt=${s.projektId}&modul=${s.modul}` : s.typ === 'benutzer' ? '?seite=benutzer' : s.tab === 'lb' ? '?seite=lb' : location.pathname;
+    const q = s.typ === 'lv' ? `?lv=${s.id}` : s.typ === 'projekt' ? `?projekt=${s.projektId}&modul=${s.modul}` : s.typ === 'benutzer' ? '?seite=benutzer' : s.typ === 'schnittstellen' ? '?seite=schnittstellen' : s.tab === 'lb' ? '?seite=lb' : location.pathname;
     history.replaceState(null, '', q);
   };
 
+  // Verbindung zum Projektmanagement: Anmeldung mit dessen Token, Projekt öffnen
+  const pmOrigins = status?.pm ? (status.pm.origins ?? [status.pm.origin]) : [];
+  const pmOrigin = useMemo(() => pmOrigins.join(' '), [pmOrigins.join(' ')]);
+  /** Absender, von dem das Projektmanagement zuletzt geschrieben hat */
+  const pmPartner = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pmOrigin || !IM_RAHMEN) return;
+    const erlaubt = pmOrigin.split(' ');
+    let angemeldetMit: string | null = null;
+    const onMsg = async (e: MessageEvent) => {
+      if (!erlaubt.includes(e.origin) || e.source !== window.parent) return;
+      pmPartner.current = e.origin;
+      const d = e.data as { type?: string; token?: string; projekt?: PmProjekt };
+      if (d?.type === 'asp-token' && d.token && d.token !== angemeldetMit) {
+        angemeldetMit = d.token;
+        try { await api.pmAnmelden(d.token); setPmFehler(null); await laden(); } catch (err) { setPmFehler((err as Error).message); }
+      }
+      if (d?.type === 'asp-open' && d.projekt?.id) setOffenesPmProjekt(d.projekt);
+    };
+    window.addEventListener('message', onMsg);
+    // Nachricht geht nur an die Seite, die tatsächlich einbettet (andere Adressen verwirft der Browser)
+    for (const o of erlaubt) window.parent.postMessage({ type: 'asp-ready' }, o);
+    return () => window.removeEventListener('message', onMsg);
+  }, [pmOrigin]);
+
+  const angemeldet = !!status && (!status.anmeldungAktiv || !!status.benutzer);
+  useEffect(() => {
+    if (!angemeldet || !offenesPmProjekt) return;
+    const p = offenesPmProjekt;
+    api.projektExtern(p.id, { nummer: p.number, name: p.name, ort: p.address, bauherr: p.clientName })
+      .then((projekt) => {
+        localStorage.setItem('ausschreibung.projektfilter', projekt.id);
+        if (EINGEBETTET) { sessionStorage.setItem('ausschreibung.pmProjekt', projekt.id); setFestesProjekt(projekt.id); }
+        setSeite({ typ: 'start', tab: 'lv' });
+        if (pmPartner.current && IM_RAHMEN) window.parent.postMessage({ type: 'asp-opened', pid: p.id, projektId: projekt.id }, pmPartner.current);
+      })
+      .catch((e) => setPmFehler(`Projekt konnte nicht geöffnet werden: ${(e as Error).message}`));
+  }, [angemeldet, offenesPmProjekt]);
+
   if (!status) return <div className="start-main">Lade …</div>;
-  if (status.anmeldungAktiv && !status.benutzer) return <Anmeldung einrichtung={status.einrichtungNoetig} onAngemeldet={laden} />;
+  if (status.anmeldungAktiv && !status.benutzer) {
+    return (
+      <>
+        {pmOrigin && IM_RAHMEN && <div className="start-main muted">{pmFehler ? <div className="error">{pmFehler}</div> : 'Anmeldung über das Projektmanagement …'}</div>}
+        <Anmeldung einrichtung={status.einrichtungNoetig} onAngemeldet={laden} />
+      </>
+    );
+  }
   const benutzer = status.benutzer;
 
   return (
@@ -47,18 +115,22 @@ export function App() {
       {seite.typ === 'lv' ? (
         <LvEditor key={seite.id} id={seite.id} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} onOpen={(id) => setSeite({ typ: 'lv', id })} />
       ) : (
-        <div className="start">
-          <header className="topbar">
-            <strong>Ausschreibung</strong>
+        <div className={`start${EINGEBETTET ? ' eingebettet' : ''}`}>
+          <header className={`topbar${EINGEBETTET ? ' eingebettet-leiste' : ''}`}>
+            {!EINGEBETTET && <strong>Ausschreibung</strong>}
             <nav className="tabs">
               <button className={seite.typ === 'start' && seite.tab === 'lv' ? 'active' : ''} onClick={() => setSeite({ typ: 'start', tab: 'lv' })}>Leistungsverzeichnisse</button>
               <button className={seite.typ === 'start' && seite.tab === 'lb' ? 'active' : ''} onClick={() => setSeite({ typ: 'start', tab: 'lb' })}>Leistungsbücher</button>
               {benutzer?.rolle === 'admin' && status.anmeldungAktiv && (
                 <button className={seite.typ === 'benutzer' ? 'active' : ''} onClick={() => setSeite({ typ: 'benutzer' })}>Benutzer</button>
               )}
+              {!EINGEBETTET && (
+                <button className={seite.typ === 'schnittstellen' ? 'active' : ''} onClick={() => setSeite({ typ: 'schnittstellen' })}>Schnittstellen</button>
+              )}
             </nav>
             <span className="spacer" />
-            {status.anmeldungAktiv && benutzer && (
+            {pmFehler && <span className="error small">{pmFehler}</span>}
+            {status.anmeldungAktiv && benutzer && !EINGEBETTET && (
               <>
                 <span className="muted">{benutzer.name} · {ROLLEN_TEXT[benutzer.rolle]}</span>
                 <button className="btn small" onClick={async () => { await api.abmelden(); laden(); }}>Abmelden</button>
@@ -67,6 +139,8 @@ export function App() {
           </header>
           {seite.typ === 'benutzer' ? (
             <Benutzerverwaltung />
+          ) : seite.typ === 'schnittstellen' ? (
+            <Schnittstellen anmeldungAktiv={status.anmeldungAktiv} />
           ) : seite.typ === 'projekt' ? (
             <>
               <nav className="projekt-tabs">
@@ -80,7 +154,7 @@ export function App() {
               {seite.modul === 'bautagebuch' && <BautagebuchSeite key={seite.projektId} projektId={seite.projektId} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} />}
             </>
           ) : (
-            <Startseite key={seite.tab} tab={seite.tab} onOpen={(id) => setSeite({ typ: 'lv', id })} onModul={(projektId, modul) => setSeite({ typ: 'projekt', projektId, modul })} />
+            <Startseite key={`${seite.tab}-${festesProjekt ?? ''}`} tab={seite.tab} festesProjekt={festesProjekt ?? undefined} onOpen={(id) => setSeite({ typ: 'lv', id })} onModul={(projektId, modul) => setSeite({ typ: 'projekt', projektId, modul })} />
           )}
         </div>
       )}
@@ -93,11 +167,11 @@ export const ROLLEN_TEXT = { admin: 'Administrator', bearbeiter: 'Bearbeiter', l
 /** '' = alle, '-' = ohne Projekt, sonst Projekt-ID */
 type ProjektFilter = string;
 
-function Startseite({ tab, onOpen, onModul }: { tab: 'lv' | 'lb'; onOpen: (id: string) => void; onModul: (projektId: string, modul: ProjektModulSeite) => void }) {
+function Startseite({ tab, festesProjekt, onOpen, onModul }: { tab: 'lv' | 'lb'; festesProjekt?: string; onOpen: (id: string) => void; onModul: (projektId: string, modul: ProjektModulSeite) => void }) {
   const benutzer = useBenutzer();
   const [lvs, setLvs] = useState<LvSummary[] | null>(null);
   const [projekte, setProjekte] = useState<Projekt[]>([]);
-  const [filter, setFilterState] = useState<ProjektFilter>(() => localStorage.getItem('ausschreibung.projektfilter') ?? '');
+  const [filter, setFilterState] = useState<ProjektFilter>(() => festesProjekt ?? localStorage.getItem('ausschreibung.projektfilter') ?? '');
   const [projektDialog, setProjektDialog] = useState<Projekt | 'neu' | null>(null);
   const [fehler, setFehler] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -188,6 +262,19 @@ function Startseite({ tab, onOpen, onModul }: { tab: 'lv' | 'lb'; onOpen: (id: s
   );
 
   if (lb) return <main className="start-main">{tabelle}</main>;
+
+  // Eingebettet mit festem Projekt: nur dessen LVs und Module, ohne Projektliste
+  if (festesProjekt && projektAktiv) {
+    return (
+      <main className="start-main">
+        <div className="row center">
+          <strong>{projektAktiv.nummer ? `${projektAktiv.nummer} ` : ''}{projektAktiv.name}</strong>
+          {(Object.keys(PROJEKT_MODUL_TITEL) as ProjektModulSeite[]).map((m) => <button key={m} className="btn small" onClick={() => onModul(projektAktiv.id, m)}>{PROJEKT_MODUL_TITEL[m]}</button>)}
+        </div>
+        {tabelle}
+      </main>
+    );
+  }
 
   return (
     <main className="start-main with-sidebar">

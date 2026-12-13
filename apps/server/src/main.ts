@@ -51,10 +51,10 @@ if (process.env.EINZELPLATZ === '1') {
  *  PM_URL     Adresse vom Server aus, z.B. http://protokollwesen:8080 (im selben Docker-Netz)
  *  PM_ORIGIN  Adresse im Browser, z.B. https://protokoll.firma.at (Standard: wie PM_URL)
  */
-const pm = process.env.PM_URL ? new PmVerbindung(process.env.PM_URL, new URL(process.env.PM_ORIGIN ?? process.env.PM_URL).origin) : undefined;
+const pm = process.env.PM_URL ? new PmVerbindung(process.env.PM_URL, process.env.PM_ORIGIN ?? process.env.PM_URL) : undefined;
 const sameSite = (['strict', 'lax', 'none'] as const).find((s) => s === process.env.COOKIE_SAMESITE);
 
 const app = await buildApp({ repo, projekte, bim, webhooks, pm, cookieSameSite: sameSite, einbettenErlaubt: process.env.EINBETTEN_ERLAUBT, benutzer, webDir, logger: true, secureCookies: process.env.SECURE_COOKIES === '1' });
 await app.listen({ port, host });
 app.log.info(`Betriebsart: ${modus}`);
-if (pm) app.log.info(`Projektmanagement: ${pm.url} (Browser: ${pm.origin})`);
+if (pm) app.log.info(`Projektmanagement: ${pm.url} (Browser: ${pm.origins.join(', ')})`);

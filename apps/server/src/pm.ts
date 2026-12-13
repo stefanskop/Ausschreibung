@@ -28,7 +28,13 @@ export class PmVerbindung {
   private tokens = new Map<string, { token: string; bis: number }>();
 
   /** @param url Adresse des Projektmanagements vom Server aus (z.B. http://protokollwesen:8080) */
-  constructor(readonly url: string, readonly origin: string, private abruf: typeof fetch = fetch) {}
+  /** Adressen, unter denen das Projektmanagement im Browser läuft (für Einbetten und Nachrichten) */
+  readonly origins: string[];
+  constructor(readonly url: string, origin: string | string[], private abruf: typeof fetch = fetch) {
+    this.origins = (Array.isArray(origin) ? origin : origin.split(/[\s,]+/)).filter(Boolean).map((o) => new URL(o).origin);
+    if (!this.origins.length) this.origins = [new URL(url).origin];
+  }
+  get origin(): string { return this.origins[0]!; }
 
   private async get<T>(pfad: string, token: string): Promise<{ status: number; daten?: T }> {
     const res = await this.abruf(new URL(pfad, this.url), { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000) });

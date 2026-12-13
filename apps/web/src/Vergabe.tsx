@@ -35,7 +35,7 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
   const [mitGb, setMitGb] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [adressbuch, setAdressbuch] = useState<{ firma?: string; ort?: string; email?: string; telefon?: string }[]>([]);
-  useEffect(() => { api.adressbuch().then((l) => setAdressbuch(l.filter((a) => a.firma))).catch(() => setAdressbuch([])); }, []);
+  useEffect(() => { api.adressbuchMitPm().then((l) => setAdressbuch(l.filter((a, i) => a.firma && l.findIndex((b) => b.firma === a.firma) === i))).catch(() => setAdressbuch([])); }, []);
   const ps = useMemo(() => preisspiegel(lv), [lv]);
   const angebotVon = (bid: string) => v.angebote.find((a) => a.bieterId === bid);
   const psBieter = (bid: string) => ps.bieter.find((b) => b.bieterId === bid);

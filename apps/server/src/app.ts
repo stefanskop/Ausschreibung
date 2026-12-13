@@ -213,11 +213,11 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     einrichtungNoetig: users ? (await users.anzahl()) === 0 : false,
     benutzer: req.benutzer ?? null,
     /** Herkunft des Projektmanagements für die Anmeldung in der eingebetteten Oberfläche */
-    pm: pm ? { origin: pm.origin } : null,
+    pm: pm ? { origin: pm.origin, origins: pm.origins } : null,
   }));
 
   // Einbetten der Oberfläche in andere Programme (z.B. als Reiter im Projektmanagement)
-  const rahmen = [pm?.origin, ...(einbettenErlaubt ?? '').split(/[\s,]+/)].filter(Boolean).join(' ');
+  const rahmen = [...(pm?.origins ?? []), ...(einbettenErlaubt ?? '').split(/[\s,]+/)].filter(Boolean).join(' ');
   app.addHook('onSend', async (req, reply, payload) => {
     if (!req.url.startsWith('/api/')) reply.header('Content-Security-Policy', `frame-ancestors 'self'${rahmen ? ` ${rahmen}` : ''}`);
     return payload;
@@ -356,6 +356,7 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
   });
 
   app.post('/api/auth/abmelden', async (req, reply) => {
+    pm?.vergessen(sitzungsKennung(req));
     await users?.abmelden(req.cookies[SESSION_COOKIE]);
     reply.clearCookie(SESSION_COOKIE, { path: '/' });
     return { ok: true };
@@ -951,8 +952,9 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
       const lv = auftragsLv(s.lv, req.body?.bieterId);
       const gespeichert = await repo.save(lv, undefined, bearbeiter(req));
       const bieter = s.lv.vergabe?.bieter.find((b) => b.id === req.body?.bieterId);
+      const projekt = lv.projektId && projekte ? await projekte.get(lv.projektId).catch(() => undefined) : undefined;
       melden('auftrag.erteilt', {
-        lvId: lv.id, ausschreibungId: s.lv.id, projektId: lv.projektId, externeId: s.lv.externeId,
+        lvId: lv.id, ausschreibungId: s.lv.id, projektId: lv.projektId, projektExterneId: projekt?.externeId, externeId: s.lv.externeId,
         auftragnehmer: bieter ? { name: bieter.name, ort: bieter.ort, email: bieter.email } : undefined,
         auftragssumme: zusammenstellung(lv).leistungssumme, lvBezeichnung: [lv.kenndaten.lvCode, lv.kenndaten.lvBezeichnung].filter(Boolean).join(' '),
         kostengruppe: lv.kostengruppe,

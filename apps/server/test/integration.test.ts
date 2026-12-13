@@ -128,7 +128,7 @@ describe('Schnittstellen für andere Programme', async () => {
     expect(ereignisse).toEqual(['projekt.angelegt', 'lv.angelegt', 'lv.geaendert', 'lv.angelegt', 'auftrag.erteilt']);
     for (const e of empfangen) expect(e.headers['x-ausschreibung-signatur']).toBe(signatur(geheimnis, e.body));
     const auftrag = JSON.parse(empfangen.at(-1)!.body);
-    expect(auftrag.daten).toMatchObject({ ausschreibungId: lv.id, projektId: p1.json().id, externeId: 'LV-7', auftragnehmer: { name: 'Alpha Bau GmbH' } });
+    expect(auftrag.daten).toMatchObject({ ausschreibungId: lv.id, projektId: p1.json().id, projektExterneId: 'PM-25031', externeId: 'LV-7', auftragnehmer: { name: 'Alpha Bau GmbH' } });
     expect(Number(auftrag.daten.auftragssumme)).toBeGreaterThan(0);
 
     const t = await a.send('POST', `/api/webhooks/${hookId}/test`);
@@ -139,7 +139,7 @@ describe('Schnittstellen für andere Programme', async () => {
   });
 
   it('Anmeldung über das Projektmanagement und Firmen von dort', async () => {
-    expect((await app.inject('/api/auth/status')).json().pm).toEqual({ origin: 'https://pm.example.org' });
+    expect((await app.inject('/api/auth/status')).json().pm).toEqual({ origin: 'https://pm.example.org', origins: ['https://pm.example.org'] });
     expect((await app.inject({ method: 'POST', url: '/api/auth/pm', payload: { token: 'falsch' } })).statusCode).toBe(401);
     const ohne2fa = await app.inject({ method: 'POST', url: '/api/auth/pm', payload: { token: 'pm-ohne-2fa' } });
     expect(ohne2fa.statusCode).toBe(401);
@@ -172,5 +172,11 @@ describe('Schnittstellen für andere Programme', async () => {
     expect((await app.inject('/api/docs/')).statusCode).toBe(200);
     const seite = await app.inject('/');
     expect(seite.headers['content-security-policy']).toBe("frame-ancestors 'self' https://pm.example.org");
+  });
+
+  it('nimmt mehrere Browser-Adressen des Projektmanagements an', () => {
+    const v = new PmVerbindung('http://protokollwesen:8080', 'http://192.168.1.10:8080, https://pm.firma.at/');
+    expect(v.origins).toEqual(['http://192.168.1.10:8080', 'https://pm.firma.at']);
+    expect(new PmVerbindung('http://protokollwesen:8080/', '').origins).toEqual(['http://protokollwesen:8080']);
   });
 });

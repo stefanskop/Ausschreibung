@@ -1,0 +1,53 @@
+# Ausschreibung auf der Synology – neben dem Projektmanagement
+#
+# Synology Container Manager → Projekt → Erstellen → diese Datei einfügen.
+# Das fertige Programm wird von GitHub geladen (kein Bauen auf der NAS nötig).
+#
+# Läuft das Projektmanagement im selben Projekt bzw. Netzwerk, erreicht die Ausschreibung
+# es unter http://protokollwesen:8080. Liegt es in einem anderen Container-Projekt,
+# stattdessen die Adresse der NAS eintragen (z.B. http://192.168.1.10:8080).
+services:
+  ausschreibung:
+    image: ghcr.io/stefanskop/ausschreibung:latest
+    pull_policy: always
+    container_name: ausschreibung
+    restart: unless-stopped
+    depends_on:
+      ausschreibung-db:
+        condition: service_healthy
+    ports:
+      - "8090:8090"
+    volumes:
+      # BIM-Modelle und Webhook-Einstellungen – in Hyper Backup aufnehmen!
+      - ./data:/data
+    environment:
+      - TZ=Europe/Vienna
+      - DATABASE_URL=postgres://ausschreibung:HIER-DB-PASSWORT@ausschreibung-db:5432/ausschreibung
+      # Verbindung zum Projektmanagement: Anmeldung und Firmen werden von dort übernommen
+      - PM_URL=http://protokollwesen:8080
+      # Adresse(n), unter der Sie das Projektmanagement im Browser öffnen (für das Einbetten als Reiter),
+      # mehrere durch Komma getrennt, z.B. im Büro und über die eigene Domain
+      - PM_ORIGIN=http://192.168.1.10:8080
+      # Optional: eigener Administrator ohne Projektmanagement (nur beim ersten Start)
+      # - ADMIN_EMAIL=office@firma.at
+      # - ADMIN_PASSWORT=HIER-STARTPASSWORT-EINTRAGEN
+    mem_limit: 512m
+
+  ausschreibung-db:
+    image: postgres:16-alpine
+    container_name: ausschreibung-db
+    restart: unless-stopped
+    volumes:
+      # Datenbank – in Hyper Backup aufnehmen!
+      - ./db:/var/lib/postgresql/data
+    environment:
+      - TZ=Europe/Vienna
+      - POSTGRES_USER=ausschreibung
+      - POSTGRES_PASSWORD=HIER-DB-PASSWORT
+      - POSTGRES_DB=ausschreibung
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=20"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "ausschreibung"]
+      interval: 10s
+      retries: 10
+    mem_limit: 192m

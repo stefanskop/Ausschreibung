@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+paket
+daten
+data
+apps/server/data
+testdata/private
+.git
+*.log
+.env
