@@ -19,6 +19,13 @@ describe('GAEB über die API', async () => {
     expect(imp.statusCode).toBe(201);
     const id = imp.json().lv.id as string;
     expect(imp.json().lv.quelle.format).toBe('GAEB');
+    const docx = await app.inject(`/api/lvs/${id}/export/docx`);
+    expect(docx.statusCode).toBe(200);
+    expect(docx.rawPayload.subarray(0, 2).toString()).toBe('PK');
+    const d90 = await app.inject({ method: 'POST', url: '/api/lvs/import?dateiname=lv.d83', payload: readFileSync(join(__dirname, '../../../packages/core/test/fixtures/beispiel.d83')), headers: bin });
+    expect(d90.statusCode).toBe(201);
+    expect(d90.json().lv.leistungsgruppen[0].ueberschrift).toBe('Erdarbeiten');
+    expect(JSON.stringify(d90.json().lv)).toContain('Böschungen');
     for (const ph of ['x81', 'x83', 'x84', 'x86']) {
       const r = await app.inject(`/api/lvs/${id}/export/${ph}`);
       expect(r.statusCode).toBe(200);

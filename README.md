@@ -10,6 +10,13 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 
 > **Zum Ausprobieren unter Windows** (ohne Programmierkenntnisse): siehe [ANLEITUNG-TEST.md](ANLEITUNG-TEST.md).
 
+**Phase 5 (Weitere Formate)**
+
+- **GAEB DA XML 3.3** einlesen (X80–X86) und ausgeben (X81, X83, X84, X86), Angebote als X84 in der Vergabe
+- **GAEB 90** (D8x/P8x) einlesen (vorläufig, noch ohne echte Beispieldatei geprüft)
+- **Word-Export** (DOCX) mit und ohne Preise
+- **Fertiges Programmpaket** zum Ausprobieren, nur Node.js nötig ([ANLEITUNG-TEST.md](ANLEITUNG-TEST.md))
+
 **Phase 4 (Kosten und Abrechnung)**
 
 - **Mengenermittlung** mit Rechenansätzen je Position (z.B. `2*3,50*(0,25+0,1)`, Abzüge als negative Zeile)

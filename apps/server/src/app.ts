@@ -28,6 +28,7 @@ import {
   auftragsLv,
   createLv,
   decodeXml,
+  decodeGaeb90,
   exportGaebXml,
   type GaebPhase,
   exportOnlb,
@@ -46,6 +47,7 @@ import {
 } from '@ausschreibung/core';
 import { exportXlsx } from '@ausschreibung/core/export/xlsx';
 import { exportPdf } from '@ausschreibung/core/export/pdf';
+import { exportDocx } from '@ausschreibung/core/export/docx';
 import { exportPreisspiegelLgPdf, exportPreisspiegelPdf, exportPreisspiegelXlsx } from '@ausschreibung/core/export/preisspiegel';
 import { exportRechnungPdf } from '@ausschreibung/core/export/rechnung';
 import { tabelleAusXlsx } from '@ausschreibung/core/angebot-xlsx';
@@ -508,6 +510,8 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
           return send(await exportXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
         case 'pdf':
           return send(await exportPdf(lv, { mitPreisen: req.query.preise === '1', langtext: req.query.kurz !== '1' }), 'application/pdf', 'pdf');
+        case 'docx':
+          return send(await exportDocx(lv, { mitPreisen: req.query.preise === '1', langtext: req.query.kurz !== '1' }), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx');
         case 'onlb':
           return send(exportOnlb(lv, { dateiname: `${base}.onlb` }), 'application/xml; charset=utf-8', 'onlb');
         case 'x81': case 'x83': case 'x84': case 'x86': {
@@ -543,7 +547,10 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
 
 /** Importiert Einzeldateien und ZIP-Archive (z.B. Leistungsbuch-Downloads mit mehreren ONLB-Dateien). */
 export function importBytes(dateiname: string, bytes: Uint8Array): Leistungsverzeichnis {
-  if (!isZip(bytes)) return importFile(dateiname, decodeXml(bytes));
+  if (!isZip(bytes)) {
+    if (detectFormat(dateiname, new TextDecoder('latin1').decode(bytes.subarray(0, 4000))) === 'GAEB-90') return importFile(dateiname, decodeGaeb90(bytes));
+    return importFile(dateiname, decodeXml(bytes));
+  }
   const files = unzipSync(bytes, { filter: (f) => /\.(onlb|onlv|xml|x8\d)$/i.test(f.name) });
   const namen = Object.keys(files).sort();
   if (!namen.length) throw new Error('Das ZIP-Archiv enthält keine ONLB-/ONLV-Datei.');

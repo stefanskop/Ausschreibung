@@ -5,6 +5,7 @@ import {
   allePositionen,
   angebotAusLv,
   beteiligterLesen,
+  decodeGaeb90,
   detectFormat,
   exportGaebXml,
   importFile,
@@ -124,4 +125,47 @@ describe.runIf(echte.length > 0)('GAEB mit echten LVs (testdata/private)', () =>
       expect(zusammenstellung(zurueck).leistungssumme).toBe(zusammenstellung(lv).leistungssumme);
     });
   }
+});
+
+describe('GAEB 90 (D83)', () => {
+  const bytes = readFileSync(join(__dirname, 'fixtures', 'beispiel.d83'));
+  const text = decodeGaeb90(new Uint8Array(bytes));
+  const lv = importFile('beispiel.d83', text);
+
+  it('dekodiert IBM 850 und erkennt das Format auch ohne Endung', () => {
+    expect(text).toContain('einschließlich');
+    expect(text).toContain('Böschungen');
+    expect(detectFormat('datei', text)).toBe('GAEB-90');
+  });
+
+  it('liest Gliederung, Positionen und Texte', () => {
+    expect(lv.quelle).toMatchObject({ format: 'GAEB90', gaebPhase: '83' });
+    expect(lv.kenndaten).toMatchObject({ lvBezeichnung: 'Rohbau Kindergarten', vorhaben: 'Neubau Kindergarten Musterort', waehrung: 'EUR' });
+    expect(lv.leistungsgruppen.map((l) => [l.nr, l.ueberschrift])).toEqual([['01', 'Erdarbeiten'], ['02', 'Betonarbeiten']]);
+    expect(lv.leistungsgruppen[0]!.ulgs[0]).toMatchObject({ nr: '01', ueberschrift: 'Aushub' });
+    const p = [...allePositionen(lv)];
+    expect(p.map((k) => [k.nr, k.pos.menge, k.pos.einheit, k.pos.positionsart])).toEqual([
+      ['0101001', '250.000', 'm3', 'normalposition'],
+      ['0101002', '20.000', 'm3', 'eventualposition'],
+      ['0200001', '1.000', 'psch', 'normalposition'],
+    ]);
+    expect(p[0]!.pos.stichwort).toBe('Baugrube ausheben und Boden laden, Tiefe bis 2,0 m');
+    expect(toPlainText(p[0]!.pos.langtext)).toBe('Baugrube ausheben, Bodenklasse 3-5, einschließlich Böschungen herstellen und stabil halten.\nAbrechnung nach Aushubprofil.');
+  });
+});
+
+describe('Word-Export', () => {
+  it('erzeugt ein DOCX mit Überschriften, Positionen und Lücken', async () => {
+    const { exportDocx } = await import('../src/export/docx.js');
+    const { unzipSync, strFromU8 } = await import('fflate');
+    const lv = importOnlv(fx('beispiel.onlv'));
+    const buf = await exportDocx(lv, { mitPreisen: false });
+    expect(buf.subarray(0, 2).toString()).toBe('PK');
+    const xml = strFromU8(unzipSync(new Uint8Array(buf))['word/document.xml']!);
+    expect(xml).toContain('Baustellengemeinkosten');
+    expect(xml).toContain('011202A');
+    expect(xml).toContain('Bewachung ständig');
+    expect(xml).toContain('Heading1');
+    expect(xml).toContain('..............................');
+  });
 });
