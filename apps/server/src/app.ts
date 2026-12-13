@@ -8,6 +8,7 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import fastifyCookie from '@fastify/cookie';
+import fastifyCompress from '@fastify/compress';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { unzipSync } from 'fflate';
@@ -54,6 +55,8 @@ const EINZELPLATZ: Benutzer = { id: 'lokal', email: '', name: 'Lokal', rolle: 'a
 export async function buildApp({ repo, benutzer: users, webDir, logger = false, secureCookies = false }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger, bodyLimit: 100 * 1024 * 1024 });
   await app.register(fastifyCookie);
+  // Leistungsbücher sind als JSON >10 MB – komprimiert ca. 1 MB. SSE nicht komprimieren.
+  await app.register(fastifyCompress, { global: true, threshold: 2048, customTypes: /^(application\/json|text\/html|application\/javascript|text\/css|application\/xml)/ });
   const hub = new EventHub();
 
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));

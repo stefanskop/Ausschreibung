@@ -36,7 +36,7 @@ Einheit, Eventualposition).
 ### Phase 2 – Mehrbenutzer und vollständige LV-Erstellung
 - ✅ PostgreSQL/PGlite, Benutzer, Rollen, Anmeldung, Ersteinrichtung
 - ✅ Gleichzeitiges Arbeiten: Anwesenheit, Live-Aktualisierung, Konflikterkennung, Änderungsprotokoll
-- ✅ **ONLB-Import** (auch ZIP) und Übernahme von Positionen ins LV – Abgleich mit dem echten LB-HB 023 ausstehend
+- ✅ **ONLB-Import** (auch ZIP, Schema 2015 und 2021) und Übernahme von Positionen ins LV – geprüft mit LB-HB 023 (19.688 Positionen)
 - Projekte/Mandanten, Sperren auf Positionsebene bzw. Zusammenführen paralleler Änderungen
 - **ONLB-Export** (eigene Leistungsbücher/Textbausteine)
 - Formatierter Langtext-Editor mit Ausschreiber-/Bieterlücken, Wahlpositionen, Aufzahlungen

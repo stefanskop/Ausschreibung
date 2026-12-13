@@ -48,7 +48,9 @@ export function uebernehmeAusLeistungsbuch(lv: Leistungsverzeichnis, lb: Leistun
     }
     let gt = ulg.grundtexte.find((g) => g.nr === srcGt.nr);
     if (!gt) {
-      gt = { id: newId('gt'), nr: srcGt.nr, grundtext: clone(srcGt.grundtext), positionen: [], extra: clone(srcGt.extra) };
+      const grundtext = clone(srcGt.grundtext);
+      if (grundtext) grundtext.extra = nurLvElemente(grundtext.extra);
+      gt = { id: newId('gt'), nr: srcGt.nr, grundtext, positionen: [], extra: nurLvElemente(srcGt.extra) };
       ulg.grundtexte.push(gt);
       ulg.grundtexte.sort((x, y) => x.nr.localeCompare(y.nr));
     }
@@ -77,8 +79,20 @@ export function uebernehmeAusLeistungsbuch(lv: Leistungsverzeichnis, lb: Leistun
   return ergebnis;
 }
 
+/**
+ * Elemente, die nur im Leistungsbuch vorkommen (Kommentare des Herausgebers,
+ * Änderungskennzeichnungen zur Vorversion), gehören nicht ins LV.
+ */
+const NUR_LB = new Set(['kommentar', 'aenderungskennzeichnungen']);
+function nurLvElemente<T extends { name: string }>(list: T[] | undefined): T[] | undefined {
+  const r = list?.filter((e) => !NUR_LB.has(e.name));
+  return r?.length ? r : undefined;
+}
+
 function alsLvPosition(p: Position): Position {
   const pos: Position = { ...clone(p)!, id: newId('pos'), order: undefined };
+  pos.extra = nurLvElemente(pos.extra);
+  pos.extraOuter = nurLvElemente(pos.extraOuter);
   if (pos.einheit !== undefined) {
     pos.positionsart ??= 'normalposition';
     pos.leistungsteil ??= '1';

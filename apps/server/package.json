@@ -12,6 +12,7 @@
   "dependencies": {
     "@ausschreibung/core": "workspace:*",
     "@electric-sql/pglite": "^0.6.3",
+    "@fastify/compress": "^9.4.2",
     "@fastify/cookie": "^11.1.5",
     "@fastify/static": "^11.0.0",
     "fastify": "^5.12.9",

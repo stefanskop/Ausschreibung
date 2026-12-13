@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -8,6 +8,7 @@ import {
   importFile,
   importOnlv,
   mergeLeistungsbuecher,
+  statistik,
   uebernehmeAusLeistungsbuch,
 } from '../src/index.js';
 
@@ -66,4 +67,33 @@ describe('Zeichensatz', () => {
     const bytes = new Uint8Array([...Buffer.from('<?xml version="1.0" encoding="ISO-8859-1"?><x>'), 0xe4, 0xdf, ...Buffer.from('</x>')]);
     expect(decodeXml(bytes)).toContain('<x>äß</x>');
   });
+});
+
+describe('LB-spezifische Elemente', () => {
+  it('übernimmt Kommentare und Änderungskennzeichnungen nicht ins LV', () => {
+    const src = onlb.replace('<on:einheit>m³</on:einheit>', '<on:aenderungskennzeichnungen><on:lbversion>23</on:lbversion></on:aenderungskennzeichnungen><on:einheit>m³</on:einheit>')
+      .replace('</on:langtext>\n                </on:grundtext>', '</on:langtext>\n                  <on:kommentar><on:p>Hinweis</on:p></on:kommentar>\n                </on:grundtext>');
+    const lb = importFile('x.onlb', src);
+    const lv = importOnlv(onlv);
+    uebernehmeAusLeistungsbuch(lv, lb, [{ grundtextId: lb.leistungsgruppen[0]!.ulgs[0]!.grundtexte[0]!.id }]);
+    const xml = exportOnlv(lv);
+    expect(xml).toContain('Fundamentplatte b.25cm');
+    expect(xml).not.toContain('aenderungskennzeichnungen');
+    expect(xml).not.toContain('kommentar');
+  });
+});
+
+// Optional: echte Leistungsbücher unter testdata/private/ (nicht im Repository)
+const privatDir = join(__dirname, '../../../testdata/private');
+const lbDateien = existsSync(privatDir) ? readdirSync(privatDir).filter((f) => /\.onlb$/i.test(f)) : [];
+describe.runIf(lbDateien.length > 0)('Echte ONLB-Dateien (testdata/private)', () => {
+  for (const f of lbDateien) {
+    it(`liest ${f}`, () => {
+      const lb = importFile(f, readFileSync(join(privatDir, f), 'utf8'));
+      expect(lb.kenndaten.lvCode).toMatch(/^LB-/);
+      const s = statistik(lb);
+      expect(s.positionen).toBeGreaterThan(100);
+      expect([...allePositionen(lb)].every((k) => /^\d{6}[A-Z]?$/.test(k.nr))).toBe(true);
+    }, 30000);
+  }
 });
