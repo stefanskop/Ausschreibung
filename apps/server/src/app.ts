@@ -298,6 +298,17 @@ export async function buildApp({ repo, projekte, benutzer: users, webDir, logger
     req.raw.on('close', leave);
   });
 
+  /** Positionssperren: der Client meldet, welche Positionen er gerade bearbeitet. */
+  app.post<{ Params: { id: string }; Body: { positionen?: string[] } }>('/api/lvs/:id/sperre', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    const verbindung = verbindungVon(req);
+    if (!verbindung) return reply.code(400).send({ fehler: 'Verbindungskennung fehlt' });
+    const positionen = Array.isArray(req.body?.positionen) ? req.body.positionen.filter((p) => typeof p === 'string').slice(0, 500) : [];
+    const r = hub.sperren(req.params.id, verbindung, positionen);
+    if (!r.ok) return reply.code(409).send({ fehler: 'Keine Live-Verbindung zu diesem LV', belegt: {} });
+    return { belegt: r.belegt };
+  });
+
   app.get<{ Params: { id: string } }>('/api/lvs/:id/zusammenstellung', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
     const s = await laden(req.params.id, reply);

@@ -12,3 +12,6 @@ export * from './lb-uebernahme.js';
 export { decodeXml, isZip } from './util/bytes.js';
 export { exportOnlb } from './onlb/export.js';
 export * from './bearbeiten.js';
+export * from './beteiligte.js';
+export * from './positionsarten.js';
+export * from './zusammenfuehren.js';

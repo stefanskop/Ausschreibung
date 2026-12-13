@@ -203,8 +203,13 @@ function readPosition(e: XmlElement): Position {
       case 'pzzv': {
         const art = childElements(c)[0];
         p.positionsart = art?.name ?? 'normalposition';
-        // Komplexe Positionszusätze (z.B. Wahlpositions-Gruppen) unverändert mitführen
-        if (art && (art.children.length || Object.keys(art.attrs).length)) extra.push(c);
+        if (art) {
+          p.zz = childText(art, 'zz');
+          p.variantennummer = childText(art, 'variantennummer');
+          // Unbekannte Positionszusätze unverändert mitführen
+          const bekannt = childElements(art).every((x) => x.name === 'zz' || x.name === 'variantennummer');
+          if (!bekannt || Object.keys(art.attrs).length) { extra.push(c); p.zz = p.variantennummer = undefined; }
+        }
         break;
       }
       case 'leistungsteil': p.leistungsteil = textOf(c); break;

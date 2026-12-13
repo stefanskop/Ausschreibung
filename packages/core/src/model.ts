@@ -30,6 +30,7 @@ export interface RichElement {
 /** Positionsart (ÖNORM: Positionszusatz / "pzzv"). */
 export type Positionsart =
   | 'normalposition'
+  | 'normalposition_einer_variante'
   | 'eventualposition'
   | 'wahlposition'
   | 'grundposition'
@@ -55,6 +56,10 @@ export interface Position {
   vorbemerkungskennzeichen?: string;
   einheit?: string;
   positionsart?: Positionsart;
+  /** Zuordnungskennzeichen (2 Zeichen, A–Z/0–9): Zusammengehörigkeits- bzw. Wahlgruppe */
+  zz?: string;
+  /** Variantennummer 0–9 (Wahlpositionen: 1–9) */
+  variantennummer?: string;
   leistungsteil?: string;
   menge?: string;
   /** Bieter: Einheitspreis gesamt */

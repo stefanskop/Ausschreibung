@@ -117,3 +117,9 @@ body { margin: 0; background: var(--bg); }
 .rte-body .luecke.bl[contenteditable="false"] { cursor: default; user-select: all; }
 .toolbar, .tree-actions { flex-wrap: wrap; }
 .toolbar .btn, .tree-actions .btn { white-space: nowrap; }
+fieldset.beteiligter { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 0; margin: 0 0 12px; }
+fieldset.beteiligter legend { font-weight: 600; padding: 0 4px; }
+.form select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; }
+.lock { color: #92400e; font-family: system-ui, sans-serif; font-size: 11px; }
+.gut { color: #166534; }
+.form { max-width: 820px; }

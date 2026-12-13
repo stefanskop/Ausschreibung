@@ -1,7 +1,7 @@
 /**
  * Export eines LV als ONLV-Datei (ÖNORM A 2063, Ausschreibungs-LV).
  */
-import { el, serializeXml, textEl, type XmlChild, type XmlElement } from '../xml/tree.js';
+import { el, prefixFuer, serializeXml, textEl, type XmlChild, type XmlElement } from '../xml/tree.js';
 import type {
   GruppenEigenschaften,
   Grundtextnummer,
@@ -31,7 +31,7 @@ export function exportOnlv(lv: Leistungsverzeichnis, opts: OnlvExportOptions = {
     'xsi:schemaLocation': `${namespace} onlv.xsd`,
     'xmlns:on': namespace,
   };
-  return serializeXml(buildOnlvTree(lv, opts), { prefix: 'on', namespace, rootDeclarations });
+  return serializeXml(buildOnlvTree(lv, opts), { prefix: prefixFuer(rootDeclarations, namespace), namespace, rootDeclarations });
 }
 
 export function buildOnlvTree(lv: Leistungsverzeichnis, opts: OnlvExportOptions = {}): XmlElement {
@@ -171,6 +171,13 @@ function writeGrundtext(gt: Grundtextnummer, modus: Modus): XmlElement {
   return el('grundtextnr', { nr: gt.nr }, children);
 }
 
+function writePzzv(p: Position): XmlElement {
+  return el('pzzv', {}, [el(p.positionsart ?? 'normalposition', {}, [
+    textEl('zz', p.zz || undefined),
+    textEl('variantennummer', p.variantennummer || undefined),
+  ].filter((x): x is XmlElement => !!x))]);
+}
+
 function writePosition(p: Position, modus: Modus = 'lv'): XmlElement {
   const attrs: Record<string, string> = {};
   if (p.typ === 'folgeposition') attrs.ftnr = p.ftnr ?? '';
@@ -187,7 +194,7 @@ function writePosition(p: Position, modus: Modus = 'lv'): XmlElement {
       herkunftskennzeichen: textEl('herkunftskennzeichen', p.herkunftskennzeichen),
       vorbemerkungskennzeichen: textEl('vorbemerkungskennzeichen', p.vorbemerkungskennzeichen),
       einheit: textEl('einheit', p.einheit),
-      pzzv: !hasPzzvExtra && mengenPos ? el('pzzv', {}, [el(p.positionsart ?? 'normalposition')]) : undefined,
+      pzzv: !hasPzzvExtra && mengenPos ? writePzzv(p) : undefined,
       leistungsteil: modus === 'lv' ? textEl('leistungsteil', p.leistungsteil ?? (mengenPos ? '1' : undefined)) : undefined,
       lvmenge: modus === 'lv' ? textEl('lvmenge', p.menge) : undefined,
       nichtangeboten: modus === 'lv' && p.nichtAngeboten

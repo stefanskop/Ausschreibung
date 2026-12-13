@@ -44,7 +44,7 @@ export interface AuthStatus {
 export type LvEvent =
   | { typ: 'gespeichert'; version: number; von?: string; verbindung?: string }
   | { typ: 'geloescht'; von?: string }
-  | { typ: 'anwesend'; teilnehmer: { verbindung: string; benutzerId?: string; name: string }[] };
+  | { typ: 'anwesend'; teilnehmer: { verbindung: string; benutzerId?: string; name: string; positionen?: string[] }[] };
 
 export class ApiError extends Error {
   constructor(message: string, public status: number, public body: Record<string, unknown>) {
@@ -109,6 +109,7 @@ export const api = {
       json<StoredLv & { ergebnis: { neuePositionen: string[]; bereitsVorhanden: string[] } }>,
     ),
   protokoll: (id: string) => fetch(`/api/lvs/${id}/protokoll`).then(json<{ version: number; aktion: string; zeitpunkt: string; name: string | null }[]>),
+  sperre: (id: string, positionen: string[]) => post(`/api/lvs/${id}/sperre`, { positionen }).then(json<{ belegt: Record<string, string> }>),
   events: (id: string) => new EventSource(`/api/lvs/${id}/events?verbindung=${VERBINDUNG}`),
   exportUrl: (id: string, format: 'onlv' | 'onlb' | 'xlsx' | 'pdf', query = '') => `/api/lvs/${id}/export/${format}${query}`,
 };

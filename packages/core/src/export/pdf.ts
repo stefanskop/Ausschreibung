@@ -10,6 +10,7 @@ import type { Leistungsverzeichnis, RichNode, RichText } from '../model.js';
 import { positionsnummer } from '../model.js';
 import { positionsbetrag, zaehltZurSumme, zusammenstellung } from '../calc.js';
 import { formatDecimal } from '../util/decimal.js';
+import { BETEILIGTE, beteiligterKurz, beteiligterLesen } from '../beteiligte.js';
 
 const require = createRequire(import.meta.url);
 
@@ -60,6 +61,7 @@ export function buildPdfDefinition(lv: Leistungsverzeichnis, opts: PdfExportOpti
         body: [
           ['Gewerk:', [k.lvCode, k.lvBezeichnung].filter(Boolean).join(' ')],
           ['Projekt:', k.vorhaben ?? ''],
+          ...BETEILIGTE.filter((b) => k[b.rolle]).map((b) => [`${b.titel}:`, beteiligterKurz(beteiligterLesen(k[b.rolle]))]),
           ['Preisbasis:', k.preisbasis ?? ''],
           ['Bearbeitungsstand:', k.bearbeitungsstand ?? ''],
           ['Währung:', k.waehrung ?? 'EUR'],

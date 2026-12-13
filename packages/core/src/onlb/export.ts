@@ -7,7 +7,7 @@
  * Ein normales LV kann ebenfalls als ONLB exportiert werden; Mengen,
  * Positionsarten und Preise entfallen dabei.
  */
-import { el, serializeXml, textEl, type XmlElement } from '../xml/tree.js';
+import { el, prefixFuer, serializeXml, textEl, type XmlElement } from '../xml/tree.js';
 import type { Leistungsverzeichnis } from '../model.js';
 import { formatDateTime, ONLV_NAMESPACE_2015, PROGRAMMNAME, PROGRAMMVERSION, writeLg } from '../onlv/export.js';
 
@@ -23,7 +23,7 @@ export function exportOnlb(lv: Leistungsverzeichnis, opts: OnlbExportOptions = {
     ? lv.quelle.rootDeclarations
     : { xmlns: namespace };
   // Präfixlos wie die Dateien des Ministeriums, sofern dort kein Präfix deklariert ist
-  const prefix = Object.keys(rootDeclarations).find((k) => k.startsWith('xmlns:'))?.slice(6) ?? '';
+  const prefix = prefixFuer(rootDeclarations, namespace);
   return serializeXml(buildOnlbTree(lv, opts), { prefix, namespace, rootDeclarations });
 }
 
