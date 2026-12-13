@@ -1,0 +1,63 @@
+# Roadmap und Architektur
+
+Ziel ist ein vollständiges AVA-Programm (Ausschreibung – Vergabe – Abrechnung) für
+österreichische Bauleistungen. Der Funktionsumfang orientiert sich an etablierten
+AVA-Programmen am österreichischen Markt; Oberfläche, Begriffe und Umsetzung sind eigenständig.
+
+## Technische Grundlage
+
+| Bereich | Entscheidung | Begründung |
+| --- | --- | --- |
+| Sprache | TypeScript durchgängig | Eine Codebasis für Browser, Server und Desktop; Formate und Berechnung nur einmal implementiert |
+| Fachkern | `packages/core`, ohne UI- und Datenbankabhängigkeit | Formate (ONLV, ONLB, GAEB, …) und Rechenlogik sind isoliert testbar |
+| Server | Node.js + Fastify, REST-API | Schnell, schlank, gut testbar |
+| Datenbank | Phase 1 Dateiablage, ab Phase 2 **PostgreSQL** | Mehrbenutzerbetrieb, Transaktionen, Volltextsuche über Langtexte |
+| Oberfläche | React + Vite | Große Tabellen/Bäume, breite Bibliotheksauswahl |
+| Desktop | **Tauri** (ab Phase 5) mit eingebettetem Server und SQLite | Kleines Installationspaket für Windows/macOS, offline nutzbar |
+| Export | exceljs (XLSX), pdfmake (PDF) | Reine JS-Bibliotheken, keine Office-Installation nötig |
+| Rechnen | Dezimal-Strings + BigInt | Centgenaue Summen auch bei tausenden Positionen |
+
+Grundsatz für Austauschformate: **verlustfrei**. Unbekannte Elemente einer Importdatei werden
+gespeichert und beim Export wieder ausgegeben. Der Round-Trip der Beispiel-ONLV
+(AUER Success 7.2, 18 LG, 78 ULG, 572 Positionen) ist inhaltlich identisch; alle 572
+Positionen stimmen mit der beigelegten Excel-Ausgabe überein (Nummer, Kurztext, Menge,
+Einheit, Eventualposition).
+
+## Phasen
+
+### Phase 1 – Fundament ✅ (dieser Stand)
+- Datenmodell, ONLV-Import/-Export (Ausschreibungs-LV)
+- LV-Editor im Browser, Projektdaten, Zusammenstellung
+- Export XLSX und PDF
+- REST-API, Dateiablage, Konflikterkennung beim Speichern
+
+### Phase 2 – Mehrbenutzer und vollständige LV-Erstellung
+- PostgreSQL, Benutzer, Rollen und Rechte, Projekte/Mandanten, Anmeldung
+- Gleichzeitiges Arbeiten: Sperren auf Positionsebene, Live-Aktualisierung, Änderungsprotokoll
+- **ONLB-Import** (Standardleistungsbücher LB-HB, LB-HT, LB-VI, LB-Elektro, …) und Übernahme von Positionen ins LV
+- **ONLB-Export** (eigene Leistungsbücher/Textbausteine)
+- Formatierter Langtext-Editor mit Ausschreiber-/Bieterlücken, Wahlpositionen, Aufzahlungen
+- Kopieren/Verschieben/Umnummerieren, Rückgängig, Beteiligte (AG, AN, Planer) als Formular
+- Unterstützung der ONLV-Schemaversion A 2063-1:2021 und älterer Versionen
+
+### Phase 3 – Ausschreibung und Vergabe
+- Bieterverwaltung, Versand des Angebots-Datenträgers (ONLV) und Druckstücke
+- Import der Angebote (ONLV Angebots-LV, Excel), Rechenprüfung
+- **Preisspiegel** und Angebotsprüfung (Abweichungsanalyse, Spekulationsprüfung, Nachlässe)
+- Vergabevorschlag, Auftrags-LV
+
+### Phase 4 – Kosten und Abrechnung
+- Kostenschätzung/-berechnung (ÖNORM B 1801-1), Preisdatenbank aus Vergaben
+- Mengenermittlung mit Rechenansätzen, Ausmaßblätter
+- Abrechnung: Teil- und Schlussrechnungen, Rechnungsprüfung, Regie, Nachträge (Zusatzangebote)
+- Kostenverfolgung und Budget-Controlling
+
+### Phase 5 – Weitere Formate und Desktop
+- GAEB DA XML (X81–X86) und GAEB 90, ÖNORM B 2063 (Altformat), Word/DOCX-Export
+- Desktop-App (Tauri) mit Offline-Betrieb und Abgleich mit dem Server
+
+## Offene Punkte
+- **XSD-Schemas der ÖNORM A 2063**: liegen nicht öffentlich vor. Mit den Schemadateien kann
+  der Export zusätzlich formal validiert werden. Die Angebots-LV-Elemente (Preisfelder) werden
+  erst nach Abgleich mit der Norm ins ONLV geschrieben; bis dahin stehen Preise in XLSX/PDF zur Verfügung.
+- Weitere Beispieldateien (ONLB, Angebots-ONLV, GAEB) für die nächsten Phasen.

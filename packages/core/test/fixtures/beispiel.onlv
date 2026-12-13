@@ -1,0 +1,172 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<on:onlv xmlns="http://www.oenorm.at/schema/A2063/2015-07-15" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.oenorm.at/schema/A2063/2015-07-15 onlv.xsd" xmlns:on="http://www.oenorm.at/schema/A2063/2015-07-15">
+  <on:metadaten>
+    <on:erstelltam>2024-01-15T10:00:00</on:erstelltam>
+    <on:dateiname>beispiel.onlv</on:dateiname>
+    <on:programmsystem>Testgenerator</on:programmsystem>
+    <on:programmversion>1.0</on:programmversion>
+  </on:metadaten>
+  <on:grafiktabelle />
+  <on:leistungsteiltabelle>
+    <on:leistungsteil nr="1">
+      <on:bezeichnung>Hauptleistung</on:bezeichnung>
+    </on:leistungsteil>
+  </on:leistungsteiltabelle>
+  <on:ausschreibungs-lv>
+    <on:kenndaten>
+      <on:lvcode>01</on:lvcode>
+      <on:vorhaben>Musterprojekt Wohnhausanlage</on:vorhaben>
+      <on:lvbezeichnung>Baumeisterarbeiten</on:lvbezeichnung>
+      <on:auftraggeber>
+        <on:firma>
+          <on:name>Muster Bauträger GmbH</on:name>
+          <on:kommunikation>
+            <on:adresse>
+              <on:strasse>Musterstraße 1</on:strasse>
+              <on:ort>Musterstadt</on:ort>
+              <on:plz>1234</on:plz>
+              <on:land>AUT</on:land>
+            </on:adresse>
+          </on:kommunikation>
+        </on:firma>
+      </on:auftraggeber>
+      <on:bearbeitungsstand>2024-01-10</on:bearbeitungsstand>
+      <on:preisanteilmodell>
+        <on:keinepreisanteile></on:keinepreisanteile>
+      </on:preisanteilmodell>
+      <on:wkz>EUR</on:wkz>
+      <on:preisbasis>2024-02-01</on:preisbasis>
+    </on:kenndaten>
+    <on:gliederung-lg>
+      <on:preiserstellungsverfahren>Preisangebotsverfahren</on:preiserstellungsverfahren>
+      <on:lb>
+        <on:bezeichnung>Leistungsbeschreibung Hochbau</on:bezeichnung>
+        <on:lbkennung>HB</on:lbkennung>
+        <on:versionsnummer>22</on:versionsnummer>
+        <on:versionsdatum>2021-12-31</on:versionsdatum>
+        <on:status>freigegeben</on:status>
+      </on:lb>
+      <on:svb />
+      <on:lg-liste>
+        <on:lg nr="01">
+          <on:lg-eigenschaften>
+            <on:ueberschrift>Baustellengemeinkosten</on:ueberschrift>
+            <on:vorbemerkung>
+              <on:p><on:b>Vorbemerkung:</on:b> Gilt für alle Positionen.<on:br /> Zweite Zeile.</on:p>
+              <on:ul>
+                <on:li>
+                  <on:p>Punkt eins</on:p>
+                </on:li>
+                <on:li>
+                  <on:p>Punkt zwei mit 3 m<on:sup>2</on:sup></on:p>
+                </on:li>
+              </on:ul>
+            </on:vorbemerkung>
+            <on:vorbemerkungskennzeichen>V</on:vorbemerkungskennzeichen>
+          </on:lg-eigenschaften>
+          <on:ulg-liste>
+            <on:ulg nr="12">
+              <on:ulg-eigenschaften>
+                <on:ueberschrift>Sonderkosten der Baustelle</on:ueberschrift>
+              </on:ulg-eigenschaften>
+              <on:positionen>
+                <on:grundtextnr nr="02">
+                  <on:grundtext>
+                    <on:langtext>
+                      <on:p>Bewachung der Baustelle.</on:p>
+                    </on:langtext>
+                  </on:grundtext>
+                  <on:folgeposition ftnr="A" mfv="">
+                    <on:pos-eigenschaften>
+                      <on:stichwort>Bewachung ständig</on:stichwort>
+                      <on:langtext>
+                        <on:p>Anzahl Personen: <on:al> 2 </on:al></on:p>
+                        <on:p>Name Wachdienst: <on:bl></on:bl></on:p>
+                      </on:langtext>
+                      <on:vorbemerkungskennzeichen>V</on:vorbemerkungskennzeichen>
+                      <on:einheit>Wo</on:einheit>
+                      <on:pzzv>
+                        <on:eventualposition />
+                      </on:pzzv>
+                      <on:leistungsteil>1</on:leistungsteil>
+                      <on:lvmenge>10.00</on:lvmenge>
+                      <on:nichtangeboten></on:nichtangeboten>
+                    </on:pos-eigenschaften>
+                  </on:folgeposition>
+                  <on:folgeposition ftnr="B" mfv="">
+                    <on:pos-eigenschaften>
+                      <on:stichwort>Lastplattenversuch statisch</on:stichwort>
+                      <on:langtext>
+                        <on:p>Angebotenes Produkt:  <on:blo></on:blo></on:p>
+                      </on:langtext>
+                      <on:herkunftskennzeichen>Z</on:herkunftskennzeichen>
+                      <on:einheit>Stk</on:einheit>
+                      <on:pzzv>
+                        <on:normalposition />
+                      </on:pzzv>
+                      <on:leistungsteil>1</on:leistungsteil>
+                      <on:lvmenge>3.50</on:lvmenge>
+                      <on:nichtangeboten></on:nichtangeboten>
+                    </on:pos-eigenschaften>
+                  </on:folgeposition>
+                </on:grundtextnr>
+                <on:grundtextnr nr="40">
+                  <on:ungeteilteposition mfv="">
+                    <on:pos-eigenschaften>
+                      <on:stichwort>Änderungswünsche Nutzer &amp; Mieter</on:stichwort>
+                      <on:langtext>
+                        <on:p>Nur mit Zustimmung des AG &lt;schriftlich&gt;.</on:p>
+                      </on:langtext>
+                      <on:herkunftskennzeichen>Z</on:herkunftskennzeichen>
+                    </on:pos-eigenschaften>
+                  </on:ungeteilteposition>
+                </on:grundtextnr>
+              </on:positionen>
+            </on:ulg>
+          </on:ulg-liste>
+        </on:lg>
+        <on:lg nr="03">
+          <on:lg-eigenschaften>
+            <on:ueberschrift>Baugrube</on:ueberschrift>
+          </on:lg-eigenschaften>
+          <on:ulg-liste>
+            <on:ulg nr="33">
+              <on:ulg-eigenschaften>
+                <on:ueberschrift>Pfähle</on:ueberschrift>
+                <on:herkunftskennzeichen>Z</on:herkunftskennzeichen>
+              </on:ulg-eigenschaften>
+              <on:positionen>
+                <on:grundtextnr nr="01">
+                  <on:grundtext>
+                    <on:langtext>
+                      <on:p>Pfahl herstellen.</on:p>
+                    </on:langtext>
+                    <on:herkunftskennzeichen>Z</on:herkunftskennzeichen>
+                  </on:grundtext>
+                  <on:folgeposition ftnr="A" mfv="1">
+                    <on:pos-eigenschaften>
+                      <on:stichwort-kurz>Pfahl 0-15m Last</on:stichwort-kurz>
+                      <on:stichwort-luecke>700KN</on:stichwort-luecke>
+                      <on:langtext>
+                        <on:p>Länge 0 bis 15 m.</on:p>
+                      </on:langtext>
+                      <on:vorbemerkungskennzeichen>V</on:vorbemerkungskennzeichen>
+                      <on:einheit>m</on:einheit>
+                      <on:pzzv>
+                        <on:normalposition />
+                      </on:pzzv>
+                      <on:leistungsteil>1</on:leistungsteil>
+                      <on:lvmenge>120.125</on:lvmenge>
+                      <on:nichtangeboten></on:nichtangeboten>
+                      <on:zukuenftigeselement>unbekannt bleibt erhalten</on:zukuenftigeselement>
+                    </on:pos-eigenschaften>
+                  </on:folgeposition>
+                </on:grundtextnr>
+              </on:positionen>
+            </on:ulg>
+          </on:ulg-liste>
+        </on:lg>
+      </on:lg-liste>
+    </on:gliederung-lg>
+  </on:ausschreibungs-lv>
+</on:onlv>
