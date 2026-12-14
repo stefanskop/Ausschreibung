@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  allePositionen, bieterlueckenFuellen, formatDecimal, lvEinfuegen, lvSortieren, lvVergleichen, mengeNachSchluessel, normalizeDecimal,
+  allePositionen, bieterlueckenFuellen, datentraegerPruefen, preiseAusLv, type DatentraegerBericht, formatDecimal, lvEinfuegen, lvSortieren, lvVergleichen, mengeNachSchluessel, normalizeDecimal,
   offeneBieterluecken, preiseUmrechnen, pruefsummen, stoffgruppenAuswertung, topAuswertung, uebersetzungenUebernehmen,
   type Leistungsverzeichnis, type UmrechnenOptionen, type UmrechnenProtokoll,
 } from '@ausschreibung/core';
@@ -80,6 +80,33 @@ export function Werkzeuge({ lv, schreibrecht, mutate, meldung }: Props) {
   const [schluessel, setSchluessel] = useState('');
   const [schluesselLgs, setSchluesselLgs] = useState('');
   const hatNachtraege = !!lv.abrechnung?.nachtraege.length;
+
+  // Datenaustausch
+  const [teilLgs, setTeilLgs] = useState('');
+  const [teilPreise, setTeilPreise] = useState(false);
+  const [nurLeere, setNurLeere] = useState(false);
+  const [aufschlag, setAufschlag] = useState('');
+  const [bericht, setBericht] = useState<DatentraegerBericht | null>(null);
+  const dateiLesen = async (datei: File) => {
+    const r = await fetch(`/api/werkzeuge/lesen?dateiname=${encodeURIComponent(datei.name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: datei });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.fehler ?? `Fehler ${r.status}`);
+    return j as { lv: Leistungsverzeichnis; bericht: DatentraegerBericht; hinweise: string[] };
+  };
+  const preiseEinlesen = async (datei: File | undefined) => {
+    if (!datei) return;
+    try {
+      const { lv: q } = await dateiLesen(datei);
+      let e: ReturnType<typeof preiseAusLv> | undefined;
+      if (mutate((d) => { e = preiseAusLv(d, q, { nurLeere, aufschlagProzent: zahl(aufschlag) }); })) {
+        meldung(`${e!.uebernommen} Preise übernommen, ${e!.unveraendert} unverändert${e!.nichtGefunden.length ? `, ${e!.nichtGefunden.length} Positionen nicht im LV (${e!.nichtGefunden.slice(0, 5).join(', ')}${e!.nichtGefunden.length > 5 ? ' …' : ''})` : ''}${e!.einheitAbweichend.length ? `, ${e!.einheitAbweichend.length} mit anderer Einheit übersprungen` : ''}.`);
+      }
+    } catch (err) { meldung((err as Error).message, true); }
+  };
+  const pruefenDatei = async (datei: File | undefined) => {
+    if (!datei) return;
+    try { setBericht((await dateiLesen(datei)).bericht); } catch (err) { meldung((err as Error).message, true); }
+  };
 
   const schluesselAnwenden = () => {
     const anteile: Record<string, string> = {};
@@ -168,6 +195,41 @@ export function Werkzeuge({ lv, schreibrecht, mutate, meldung }: Props) {
           </div>
         )}
         <p className="muted small">Für ein Sammel-LV legen Sie ein neues LV an und fügen die Gewerke-LVs nacheinander ein. Schon vorhandene Positionen werden nicht überschrieben.</p>
+      </section>
+
+      <section>
+        <h3>Datenaustausch</h3>
+        <div className="row center">
+          <label className="inline">Teil-LV zum Auspreisen, LG<input className="w8" value={teilLgs} onChange={(e) => setTeilLgs(e.target.value)} placeholder="alle" title="z.B. 03, 05" /></label>
+          <label className="inline"><input type="checkbox" checked={teilPreise} onChange={(e) => setTeilPreise(e.target.checked)} /> mit Preisen</label>
+          <a className="btn small" href={api.exportUrl(lv.id, 'teil-onlv', `?${new URLSearchParams({ ...(lgListe(teilLgs).length ? { lgs: lgListe(teilLgs).join(',') } : {}), ...(teilPreise ? { preise: '1' } : {}) })}`)}>ONLV erstellen</a>
+        </div>
+        {schreibrecht && (
+          <div className="row center">
+            <label className="btn small">Preise aus Datei übernehmen<input type="file" hidden accept=".onlv,.xml,.x83,.x84,.x86,.d84,.p84,.xlsx,.csv" onChange={(e) => { void preiseEinlesen(e.target.files?.[0]); e.target.value = ''; }} /></label>
+            <label className="inline"><input type="checkbox" checked={nurLeere} onChange={(e) => setNurLeere(e.target.checked)} /> nur Positionen ohne Preis</label>
+            <label className="inline">Aufschlag %<input className="num w6" value={aufschlag} onChange={(e) => setAufschlag(e.target.value)} placeholder="0" /></label>
+          </div>
+        )}
+        <div className="row center">
+          <label className="btn small">Datei prüfen …<input type="file" hidden accept=".onlv,.onlb,.xml,.x81,.x83,.x84,.x86,.d81,.d83,.d84,.p83,.p84,.xlsx,.csv,.zip" onChange={(e) => { void pruefenDatei(e.target.files?.[0]); e.target.value = ''; }} /></label>
+          <button className="btn small" onClick={() => setBericht(datentraegerPruefen(lv))}>Dieses LV prüfen</button>
+        </div>
+        <p className="muted small">Ausgepreiste Teil-LVs (ONLV, GAEB, Excel) werden nach Positionsnummer zugeordnet; abweichende Einheiten werden nicht übernommen. Excel- und CSV-Listen lassen sich auch in der Übersicht als neues LV einlesen.</p>
+        {bericht && (
+          <div className="bericht">
+            <p className="small"><strong>{bericht.dateiname ?? 'aktuelles LV'}</strong> · {bericht.format ?? ''} · {bericht.art}{bericht.programm ? ` · erstellt mit ${bericht.programm}` : ''} · {bericht.summen.positionen} Positionen · Summe {d2(bericht.summen.gesamtsumme)} {bericht.kenndaten.waehrung ?? ''}
+              {' '}<button className="btn tiny" onClick={() => setBericht(null)}>schließen</button></p>
+            {bericht.meldungen.length ? (
+              <div className="table-wrap kurz">
+                <table className="grid">
+                  <thead><tr><th>Stufe</th><th>Ort</th><th>Meldung</th></tr></thead>
+                  <tbody>{bericht.meldungen.map((m, i) => <tr key={i} className={m.stufe === 'fehler' ? 'warnung' : ''}><td>{m.stufe}</td><td className="mono">{m.ort}</td><td>{m.text}</td></tr>)}</tbody>
+                </table>
+              </div>
+            ) : <p className="small">Keine Auffälligkeiten.</p>}
+          </div>
+        )}
       </section>
 
       <section>

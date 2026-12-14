@@ -61,7 +61,8 @@ import { exportAbcXlsx, exportPreisspiegelLgPdf, exportPreisspiegelPdf, exportPr
 import { exportLeistungsmeldungXlsx, exportRechnungPdf } from '@ausschreibung/core/export/rechnung';
 import { exportEbInterface } from '@ausschreibung/core/export/ebinterface';
 import { exportLvVergleichPdf, exportLvVergleichXlsx, exportNachtragshistoriePdf, exportTopsXlsx, exportUebersetzungXlsx, uebersetzungAusXlsx } from '@ausschreibung/core/export/werkzeuge';
-import { lvInZweitsprache } from '@ausschreibung/core';
+import { datentraegerPruefen, lvInZweitsprache, teilLv } from '@ausschreibung/core';
+import { lvAusCsv, lvAusXlsx } from '@ausschreibung/core/tabelle-import';
 import { exportOeffnungsprotokollDocx, exportOeffnungsprotokollPdf, exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibung/core/export/vergabevermerk';
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
 import { exportAufmassblaetterPdf, exportMengenvergleichXlsx, exportSummenblattPdf, exportSummenblattXlsx } from '@ausschreibung/core/export/aufmassblatt';
@@ -729,7 +730,8 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     const dateiname = req.query.dateiname ?? 'import.onlv';
     if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ fehler: 'Datei als application/octet-stream senden' });
     try {
-      const lv = importBytes(dateiname, new Uint8Array(req.body));
+      const { lv, hinweise } = await dateiLesen(dateiname, new Uint8Array(req.body));
+      if (hinweise.length) reply.header('X-Hinweise', encodeURIComponent(hinweise.join(' | ')));
       if (req.query.externeId?.trim()) lv.externeId = req.query.externeId.trim();
       await zuordnen(req, lv, req.query.projekt);
       const stored = await repo.save(lv, undefined, bearbeiter(req));
@@ -901,6 +903,19 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     },
   );
 
+  /** Datei lesen, ohne sie zu speichern: Datenträger betrachten und prüfen bzw. Preise daraus übernehmen */
+  app.post<{ Querystring: { dateiname?: string }; Body: Buffer }>('/api/werkzeuge/lesen', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ fehler: 'Datei als application/octet-stream senden' });
+    try {
+      const { lv, hinweise } = await dateiLesen(req.query.dateiname ?? 'datei.onlv', new Uint8Array(req.body));
+      return { lv, bericht: datentraegerPruefen(lv), hinweise };
+    } catch (e) {
+      if (e instanceof FormatNichtUnterstuetzt) return reply.code(415).send({ fehler: e.message, format: e.format });
+      return reply.code(400).send({ fehler: (e as Error).message });
+    }
+  });
+
   /** Ausgefüllte Übersetzungstabelle lesen; die Übernahme ins LV erfolgt im Editor (rückgängig machbar). */
   app.post<{ Body: Buffer }>('/api/werkzeuge/uebersetzung-lesen', async (req, reply) => {
     if (!erlaubt(req, reply, 'bearbeiter')) return;
@@ -1025,6 +1040,15 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           return send(await exportPdf((req.query as Record<string, string>).sprache === '2' ? lvInZweitsprache(lv) : lv, { mitPreisen: req.query.preise === '1', langtext: req.query.kurz !== '1' }), 'application/pdf', 'pdf');
         case 'docx':
           return send(await exportDocx(lv, { mitPreisen: req.query.preise === '1', langtext: req.query.kurz !== '1' }), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx');
+        case 'teil-onlv': {
+          const q = req.query as Record<string, string | undefined>;
+          try {
+            const t = teilLv(lv, { lgs: q.lgs ? q.lgs.split(',') : undefined, positionIds: q.pos ? q.pos.split(',') : undefined, mitPreisen: q.preise === '1' });
+            return send(exportOnlv(t, { dateiname: `${base}.onlv` }), 'application/xml; charset=utf-8', 'onlv', `Teil-LV${q.lgs ? ` LG ${q.lgs.replace(/,/g, ' ')}` : ''}`);
+          } catch (e) {
+            return reply.code(400).send({ fehler: (e as Error).message });
+          }
+        }
         case 'onlb':
           return send(exportOnlb(lv, { dateiname: `${base}.onlb` }), 'application/xml; charset=utf-8', 'onlb');
         case 'x81': case 'x83': case 'x84': case 'x86': {
@@ -1118,6 +1142,17 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     );
   }
   return app;
+}
+
+/** Liest jede unterstützte Datei: XML-/GAEB-Formate, ZIP sowie Excel- und CSV-Tabellen */
+export async function dateiLesen(dateiname: string, bytes: Uint8Array): Promise<{ lv: Leistungsverzeichnis; hinweise: string[] }> {
+  if (/\.xlsx$/i.test(dateiname)) { const e = await lvAusXlsx(bytes, dateiname); return { lv: e.lv, hinweise: e.hinweise }; }
+  if (/\.(csv|txt)$/i.test(dateiname)) {
+    const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+    const e = lvAusCsv(text.includes('\uFFFD') ? new TextDecoder('windows-1252').decode(bytes) : text, dateiname);
+    return { lv: e.lv, hinweise: e.hinweise };
+  }
+  return { lv: importBytes(dateiname, bytes), hinweise: [] };
 }
 
 /** Importiert Einzeldateien und ZIP-Archive (z.B. Leistungsbuch-Downloads mit mehreren ONLB-Dateien). */

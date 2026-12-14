@@ -154,9 +154,17 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
 - **Stoffgruppen** je Position mit Auswertung; **Tops** mit Mengen je Position, Aufteilungsschlüssel und Kosten je Top (Excel)
 - **Nachtragshistorie** (PDF)
 
-### Phase 13 – Datenaustausch (geplant)
-Abrechnungsdaten nach ÖNORM A 2063 (Export/Import), Mengenberechnung nach ÖNORM B 2114 und REB 23.003,
-LV aus Excel/CSV einlesen, Sub-LV zum Auspreisen, DATANORM, Datenträger prüfen und betrachten; B 2063/B 2062 mit Beispieldateien
+### Phase 13 – Datenaustausch ✅ (Teil 1)
+- **Tabellen-Import** (Excel, CSV): Kopfzeile wird erkannt (Pos.-Nr./OZ, Kurztext, Langtext, Menge, EH, EP); ÖNORM-Nummern
+  mit oder ohne Punkte, sonst hierarchische Ordnungszahlen; Folgezeilen ohne Nummer ergänzen den Langtext; der eigene Excel-Export
+  lässt sich wieder einlesen
+- **Teil-LV zum Auspreisen** (ausgewählte LGs, mit oder ohne Preise) als ONLV, z.B. für Nachunternehmer
+- **Preise aus Datei übernehmen** (ONLV, GAEB, Excel, CSV) nach Positionsnummer, wahlweise nur leere Preise und mit Aufschlag
+- **Datenträger prüfen und betrachten** ohne Speichern: Format, Ersteller, Summen, Prüfmeldungen (doppelte Nummern, fehlende
+  Einheiten/Mengen/Preise, Positionspreis ≠ Menge × EP, Preisanteile, Wahlpositionen ohne Normalposition, leere Bieterlücken)
+- **Offen, weil Normtext bzw. Beispieldateien fehlen**: Abrechnungsdaten nach ÖNORM A 2063 (ONRE), B 2114/REB 23.003,
+  Altformate B 2063/B 2062. Mit der Norm oder je einer Beispieldatei lassen sie sich anbinden.
+- DATANORM folgt mit den Preislisten in Phase 14
 
 ### Phase 14 – Unternehmerseite (geplant)
 Preislisten (Lohn, Material, Gerät, Aktivitäten) mit Preiswartung, erweiterte Kalkulation (K-Blätter, Preiszuordnung),

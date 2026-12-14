@@ -10,6 +10,12 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 
 > **Zum Ausprobieren unter Windows** (ohne Programmierkenntnisse): siehe [ANLEITUNG-TEST.md](ANLEITUNG-TEST.md).
 
+**Phase 13 (Datenaustausch)**
+
+- **Excel- und CSV-Listen als LV einlesen** (ÖNORM-Nummern oder Ordnungszahlen wie 1.2.10)
+- **Teil-LV zum Auspreisen** (ONLV, mit oder ohne Preise) und **Preise aus Datei übernehmen** (ONLV, GAEB, Excel, CSV; mit Aufschlag)
+- **Datenträger prüfen**: Datei betrachten, ohne sie zu speichern, mit Plausibilitätsprüfung
+
 **Phase 12 (LV-Werkzeuge)**
 
 - **Preise umrechnen** (Prozent, Zielsumme, Faktor/Währung) mit Vorschau und Protokoll, **Sortieren**, **LV einfügen / Sammel-LV**
