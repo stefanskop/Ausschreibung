@@ -221,6 +221,11 @@ Teil 2 ✅ – im LV unter „Unternehmer“ und im Bereich „Angebotsbuch“:
 - **Folgeplanung** zu einem Stichtag: abgerechnete Mengen als Ist im Monat der Rechnung, Restleistung über den verbleibenden
   Diagrammzeitraum (abgelaufene Diagramme: im Folgemonat); Stände festhalten; Excel je Monat und je LG
 
+### Phase 19 – Kleinere Neuerungen laut Versionshinweisen ✅
+- **Soll-Ist-Vergleich mit Restaufwand**: Soll-Kosten der noch offenen Menge, Prognose der Endkosten und des Ergebnisses je LG (auch Excel)
+- **Summenblatt-Excel** ab dem 2. Abrechnungszeitraum mit „Vorperioden geprüft“ und „dieser Zeitraum“
+- **LV-Tabelle**: Kennzeichen „B“ für Mengen aus der Mengenermittlung, Anzahl der Z-Positionen in der Fußzeile
+
 Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektmanagement ab (Anbindung statt Doppelung).
 
 ## Offene Punkte

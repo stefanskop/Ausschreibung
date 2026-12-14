@@ -392,3 +392,4 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .planung-tabelle { width: auto; min-width: 760px; }
 .planung-tabelle tr.vergangen td { background: #f8fafc; }
 .balken.breit { min-width: 200px; }
+.mengen-b { display: inline-block; font-size: 10px; font-weight: 600; color: #2563eb; border: 1px solid #93c5fd; border-radius: 3px; padding: 0 3px; margin-right: 4px; line-height: 14px; }

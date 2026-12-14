@@ -366,6 +366,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
 
   const aktuell = posId ? findPosition(lv, posId) : undefined;
   const zs = zusammenstellung(lv);
+  const anzahlZ = [...allePositionen(lv)].filter((k) => k.pos.herkunftskennzeichen === 'Z').length;
   const varianten = ansicht === 'zusammenstellung' ? variantenzusammenstellung(lv) : [];
   const exp = (f: 'onlv' | 'onlb' | 'xlsx' | 'pdf' | 'docx' | 'x81' | 'x83' | 'x84' | 'x86' | 'ausmass-pdf', q = '') => {
     if (f === 'onlv' || f === 'x81' || f === 'x83' || f === 'x84' || f === 'x86') {
@@ -719,7 +720,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
                         <td className="mono">{nr}{pos.mfv}{fremdeSperren.has(pos.id) && <span className="lock" title={`Wird von ${fremdeSperren.get(pos.id)} bearbeitet`}> 🔒 {fremdeSperren.get(pos.id)}</span>}</td>
                         <td>{pos.stichwort ?? `${pos.stichwortKurz ?? ''} ${pos.stichwortLuecke ?? ''}`}</td>
                         {!istLb && <td className="nowrap">{pzText(pos)}</td>}
-                        {!istLb && <td className={`num ${pos.einheit !== undefined && Number(pos.menge ?? 0) === 0 ? 'zero' : ''}`}>{formatDecimal(pos.menge)}</td>}
+                        {!istLb && <td className={`num ${pos.einheit !== undefined && Number(pos.menge ?? 0) === 0 ? 'zero' : ''}`}>{pos.mengenermittlung?.length ? <span className="mengen-b" title="Menge aus Mengenermittlung">B</span> : null}{formatDecimal(pos.menge)}</td>}
                         <td>{pos.einheit}</td>
                         {!istLb && <>
                           <td className="num">{formatDecimal(pos.einheitspreis)}</td>
@@ -734,6 +735,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
             {!istLb && (
               <footer className="sumbar">
                 Leistungssumme netto: <strong>{formatDecimal(zs.leistungssumme)} EUR</strong>
+                {anzahlZ > 0 && <span className="muted small" title="Frei formulierte Positionen (Herkunftskennzeichen Z)"> · {anzahlZ} Z-Positionen</span>}
               </footer>
             )}
           </section>

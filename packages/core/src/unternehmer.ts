@@ -233,6 +233,12 @@ export interface ControllingZeile {
   abweichung: string;
   /** Leistung − Ist-Kosten */
   ergebnis: string;
+  /** Restaufwand: Soll-Kosten der noch nicht erbrachten Menge (Auftragsmenge − Leistungsmenge) */
+  restaufwand: string;
+  /** Prognose Endkosten = Ist + Restaufwand */
+  prognoseKosten: string;
+  /** Auftragswert (LV-Menge × EP) − Prognose Endkosten */
+  prognoseErgebnis: string;
 }
 
 const NULLEN = (): Record<KostenArt, bigint> => ({ lohn: 0n, material: 0n, geraet: 0n, fremdleistung: 0n, sonstiges: 0n });
@@ -245,22 +251,26 @@ export function controllingAuswerten(lv: Leistungsverzeichnis): { zeilen: Contro
   const kalk = lv.kalkulation;
   const ml = kalk ? mittellohn(kalk.grundlagen) : undefined;
   const menge = mengenquelle(lv, 'leistung');
-  type Acc = { titel?: string; leistung: bigint; sollH: bigint; istH: bigint; soll: Record<KostenArt, bigint>; ist: Record<KostenArt, bigint> };
+  type Acc = { titel?: string; leistung: bigint; sollH: bigint; istH: bigint; soll: Record<KostenArt, bigint>; ist: Record<KostenArt, bigint>; auftrag: bigint; rest: bigint };
   const lgs = new Map<string, Acc>();
-  const acc = (lg: string, titel?: string) => { let a = lgs.get(lg); if (!a) { a = { titel, leistung: 0n, sollH: 0n, istH: 0n, soll: NULLEN(), ist: NULLEN() }; lgs.set(lg, a); } return a; };
+  const acc = (lg: string, titel?: string) => { let a = lgs.get(lg); if (!a) { a = { titel, leistung: 0n, sollH: 0n, istH: 0n, soll: NULLEN(), ist: NULLEN(), auftrag: 0n, rest: 0n }; lgs.set(lg, a); } return a; };
   for (const lg of lv.leistungsgruppen) acc(lg.nr, lg.ueberschrift);
   let ohneKalkulation = 0;
   for (const k of allePositionen(lv)) {
     if (!zaehltZurSumme(k.pos)) continue;
     const key = positionsSchluessel(k.nr, k.pos.mfv);
-    const m = menge(key, k.pos);
-    if (!m || toScaled(m, 3) === 0n) continue;
-    const a = acc(k.lg.nr, k.lg.ueberschrift);
+    const m = menge(key, k.pos) ?? '0';
+    const lvMenge = toScaled(k.pos.menge ?? '0', 3);
     const m3 = toScaled(m, 3);
+    if (m3 === 0n && lvMenge === 0n) continue;
+    const a = acc(k.lg.nr, k.lg.ueberschrift);
     a.leistung += divRound(m3 * toScaled(k.pos.einheitspreis ?? '0', 2), 1000n);
+    a.auftrag += divRound(lvMenge * toScaled(k.pos.einheitspreis ?? '0', 2), 1000n);
     const pk = kalk?.positionen[k.pos.id];
-    if (!pk || !ml) { ohneKalkulation++; continue; }
+    if (!pk || !ml) { if (m3 !== 0n) ohneKalkulation++; continue; }
     const pp = positionsPreis(kalk!.grundlagen, pk, ml);
+    const restMenge = lvMenge > m3 ? lvMenge - m3 : 0n;
+    if (restMenge) a.rest += divRound(toScaled(pp.kostenLohn, 4) * restMenge, 10n ** 5n) + divRound(toScaled(pp.kostenSonstiges, 4) * restMenge, 10n ** 5n);
     a.sollH += divRound(toScaled(pk.aufwandswert ?? '0', 4) * m3, 10n ** 5n);
     a.soll.lohn += divRound(toScaled(pp.kostenLohn, 4) * m3, 10n ** 5n);
     for (const art of ['material', 'geraet', 'fremdleistung', 'sonstiges'] as const) a.soll[art] += divRound(toScaled(pp.jeArt[art], 4) * m3, 10n ** 5n);
@@ -274,12 +284,16 @@ export function controllingAuswerten(lv: Leistungsverzeichnis): { zeilen: Contro
     const sg = Object.values(a.soll).reduce((s, x) => s + x, 0n);
     const ig = Object.values(a.ist).reduce((s, x) => s + x, 0n);
     const f = (r: Record<KostenArt, bigint>, g: bigint) => ({ ...Object.fromEntries(Object.entries(r).map(([k, v]) => [k, fromScaled(v, 2)])), gesamt: fromScaled(g, 2) }) as Record<KostenArt, string> & { gesamt: string };
-    return { lg, titel: a.titel, leistung: fromScaled(a.leistung, 2), sollStunden: fromScaled(a.sollH, 2), istStunden: fromScaled(a.istH, 2), soll: f(a.soll, sg), ist: f(a.ist, ig), abweichung: fromScaled(ig - sg, 2), ergebnis: fromScaled(a.leistung - ig, 2) };
+    return {
+      lg, titel: a.titel, leistung: fromScaled(a.leistung, 2), sollStunden: fromScaled(a.sollH, 2), istStunden: fromScaled(a.istH, 2), soll: f(a.soll, sg), ist: f(a.ist, ig),
+      abweichung: fromScaled(ig - sg, 2), ergebnis: fromScaled(a.leistung - ig, 2),
+      restaufwand: fromScaled(a.rest, 2), prognoseKosten: fromScaled(ig + a.rest, 2), prognoseErgebnis: fromScaled(a.auftrag - ig - a.rest, 2),
+    };
   };
-  const zeilen = [...lgs].filter(([, a]) => a.leistung || Object.values(a.ist).some((x) => x) || Object.values(a.soll).some((x) => x)).map(([lg, a]) => zeile(lg, a));
-  const ges: Acc = { titel: 'Gesamt', leistung: 0n, sollH: 0n, istH: 0n, soll: NULLEN(), ist: NULLEN() };
+  const zeilen = [...lgs].filter(([, a]) => a.leistung || a.rest || Object.values(a.ist).some((x) => x) || Object.values(a.soll).some((x) => x)).map(([lg, a]) => zeile(lg, a));
+  const ges: Acc = { titel: 'Gesamt', leistung: 0n, sollH: 0n, istH: 0n, soll: NULLEN(), ist: NULLEN(), auftrag: 0n, rest: 0n };
   for (const a of lgs.values()) {
-    ges.leistung += a.leistung; ges.sollH += a.sollH; ges.istH += a.istH;
+    ges.leistung += a.leistung; ges.sollH += a.sollH; ges.istH += a.istH; ges.auftrag += a.auftrag; ges.rest += a.rest;
     for (const k of Object.keys(ges.soll) as KostenArt[]) { ges.soll[k] += a.soll[k]; ges.ist[k] += a.ist[k]; }
   }
   return { zeilen, summe: zeile('', ges), ohneKalkulation };
