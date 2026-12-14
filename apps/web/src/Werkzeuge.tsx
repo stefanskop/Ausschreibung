@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  allePositionen, bieterlueckenFuellen, datentraegerPruefen, preiseAusLv, type DatentraegerBericht, formatDecimal, lvEinfuegen, lvSortieren, lvVergleichen, mengeNachSchluessel, normalizeDecimal,
+  allePositionen, bauelementAusLv, bauelementEinfuegen, bieterlueckenFuellen, positionsSchluessel, type Bauelement, datentraegerPruefen, preiseAusLv, type DatentraegerBericht, formatDecimal, lvEinfuegen, lvSortieren, lvVergleichen, mengeNachSchluessel, normalizeDecimal,
   offeneBieterluecken, preiseUmrechnen, pruefsummen, stoffgruppenAuswertung, topAuswertung, uebersetzungenUebernehmen,
   type Leistungsverzeichnis, type UmrechnenOptionen, type UmrechnenProtokoll,
 } from '@ausschreibung/core';
-import { api, type LvSummary } from './api';
+import { api, stammdaten, type LvSummary } from './api';
 
 interface Props {
   lv: Leistungsverzeichnis;
@@ -320,6 +320,8 @@ export function Werkzeuge({ lv, schreibrecht, mutate, meldung }: Props) {
         <p className="muted small">Stoffgruppe und Topmengen tragen Sie in den Positionsdetails ein („Stoffgruppe, Tops“).</p>
       </section>
 
+      <BauelementeWerkzeug lv={lv} ro={ro} mutate={mutate} meldung={meldung} />
+
       {hatNachtraege && (
         <section>
           <h3>Nachtragshistorie</h3>
@@ -327,5 +329,65 @@ export function Werkzeuge({ lv, schreibrecht, mutate, meldung }: Props) {
         </section>
       )}
     </main>
+  );
+}
+
+/** Bauelemente (Baudatenbank): Positionen als Element speichern bzw. ein Element mit Menge einfügen */
+function BauelementeWerkzeug({ lv, ro, mutate, meldung }: { lv: Leistungsverzeichnis; ro: boolean; mutate: Props['mutate']; meldung: Props['meldung'] }) {
+  const [elemente, setElemente] = useState<Bauelement[]>([]);
+  const [auswahl, setAuswahl] = useState('');
+  const [name, setName] = useState('');
+  const [einheit, setEinheit] = useState('m2');
+  const [bezugsmenge, setBezugsmenge] = useState('1');
+  const [elementId, setElementId] = useState('');
+  const [ulgId, setUlgId] = useState('');
+  const [menge, setMenge] = useState('');
+  const laden = () => stammdaten.liste('bauelement').then(setElemente).catch(() => setElemente([]));
+  useEffect(() => { void laden(); }, []);
+  const praefixe = lgListe(auswahl.replace(/\./g, ''));
+  const gewaehlt = praefixe.length ? [...allePositionen(lv)].filter((k) => k.pos.einheit !== undefined && praefixe.some((p) => positionsSchluessel(k.nr, k.pos.mfv).startsWith(p))) : [];
+  const ulgs = lv.leistungsgruppen.flatMap((lg) => lg.ulgs.map((u) => ({ id: u.id, titel: `${lg.nr}${u.nr} ${u.ueberschrift ?? ''}` })));
+  const speichern = async () => {
+    try {
+      const e = bauelementAusLv(lv, gewaehlt.map((k) => k.pos.id), { name: name.trim(), einheit: einheit.trim() || 'Stk', menge: zahl(bezugsmenge) ?? '1' });
+      await stammdaten.speichern('bauelement', e);
+      meldung(`Bauelement „${e.name}“ mit ${e.teile.length} Positionen gespeichert.`);
+      setName(''); setAuswahl('');
+      await laden();
+    } catch (e) { meldung((e as Error).message, true); }
+  };
+  const einfuegen = () => {
+    const e = elemente.find((x) => x.id === elementId);
+    const m = zahl(menge);
+    if (!e || !m || !ulgId) return;
+    let n = 0;
+    try {
+      mutate((d) => { const u = d.leistungsgruppen.flatMap((lg) => lg.ulgs).find((x) => x.id === ulgId); if (u) n = bauelementEinfuegen(d, u, e, m).length; });
+      meldung(`${n} Positionen aus „${e.name}“ eingefügt.`);
+    } catch (err) { meldung((err as Error).message, true); }
+  };
+  return (
+    <section>
+      <h3>Bauelemente</h3>
+      <p className="muted small">Ein Bauelement fasst Positionen mit Mengenfaktor zusammen (z.B. alle Positionen eines Wandaufbaus je m²). Die Faktoren ergeben sich aus den Positionsmengen geteilt durch die Bezugsmenge.</p>
+      {!ro && (
+        <div className="row center wrap">
+          <label className="inline" title="Positionsnummern oder deren Anfang, z.B. „0122 0133“ für alle Positionen dieser Unterleistungsgruppen">Positionen<input className="w16" value={auswahl} onChange={(e) => setAuswahl(e.target.value)} placeholder="z.B. 012202A 0133" /></label>
+          <span className="muted small">{gewaehlt.length} gewählt</span>
+          <label className="inline">Name<input value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <label className="inline">EH<input className="w4" value={einheit} onChange={(e) => setEinheit(e.target.value)} /></label>
+          <label className="inline" title="Menge des Elements, zu der die Positionsmengen gehören">Bezugsmenge<input className="w4" value={bezugsmenge} onChange={(e) => setBezugsmenge(e.target.value)} /></label>
+          <button className="btn small" disabled={!gewaehlt.length || !name.trim()} onClick={() => void speichern()}>Als Bauelement speichern</button>
+        </div>
+      )}
+      {!ro && elemente.length > 0 && (
+        <div className="row center wrap">
+          <label className="inline">Element<select value={elementId} onChange={(e) => setElementId(e.target.value)}><option value="">wählen …</option>{elemente.map((e) => <option key={e.id} value={e.id}>{e.name} ({e.teile.length} Pos., je {e.einheit})</option>)}</select></label>
+          <label className="inline">Menge<input className="w8" value={menge} onChange={(e) => setMenge(e.target.value)} /></label>
+          <label className="inline">in ULG<select value={ulgId} onChange={(e) => setUlgId(e.target.value)}><option value="">wählen …</option>{ulgs.map((u) => <option key={u.id} value={u.id}>{u.titel}</option>)}</select></label>
+          <button className="btn small" disabled={!elementId || !ulgId || !zahl(menge)} onClick={einfuegen}>Einfügen</button>
+        </div>
+      )}
+    </section>
   );
 }

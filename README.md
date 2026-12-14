@@ -10,6 +10,11 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 
 > **Zum Ausprobieren unter Windows** (ohne Programmierkenntnisse): siehe [ANLEITUNG-TEST.md](ANLEITUNG-TEST.md).
 
+**Phase 14 Teil 1 (Stammdaten der Unternehmerseite)**
+
+- **Preislisten** aus DATANORM, Excel oder CSV mit Artikelsuche und Rabattgruppen, **Betriebsmittel** mit Preiswartung
+- Kalkulation mit Komponenten aus den Betriebsmitteln und Preisaktualisierung, **Lieferanten/Nachunternehmer** mit Beurteilung, **Bauelemente**
+
 **Phase 13 (Datenaustausch)**
 
 - **Excel- und CSV-Listen als LV einlesen** (ÖNORM-Nummern oder Ordnungszahlen wie 1.2.10)

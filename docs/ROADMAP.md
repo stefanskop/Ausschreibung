@@ -169,12 +169,18 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
   Erläuterungen in Hochkommas im Rechenansatz („138,30 'Wanddämmung'“) werden nicht gerechnet.
 - **Offen, weil Normtext bzw. Beispieldateien fehlen**: B 2114/REB 23.003,
   Altformate B 2063/B 2062. Mit der Norm oder je einer Beispieldatei lassen sie sich anbinden.
-- DATANORM folgt mit den Preislisten in Phase 14
 
-### Phase 14 – Unternehmerseite (geplant)
-Preislisten (Lohn, Material, Gerät, Aktivitäten) mit Preiswartung, erweiterte Kalkulation (K-Blätter, Preiszuordnung),
-Nachunternehmer-Preisanfragen, Controlling (Soll/Ist, Bauarbeitsschlüssel), Stundenvorgabe, Angebotsbuch, Baudatenbank,
-Bauelemente/Objektmengen, Lieferantenbeurteilung
+### Phase 14 – Unternehmerseite (in Arbeit)
+Teil 1 ✅ – Stammdaten (projektübergreifend, eigener Bereich „Stammdaten“):
+- **Preislisten** aus DATANORM 4 (A-/B-Sätze, Löschsätze, Preiseinheit, Codepage 850), Excel oder CSV; Artikelsuche,
+  Rabatte je Rabattgruppe, Nettopreis je Einheit
+- **Betriebsmittel** (Lohn, Material, Gerät, Fremdleistung, Sonstiges) aus Preislistenartikeln oder frei; Preiswartung aus den Preislisten
+- **Kalkulation**: Komponenten aus Betriebsmitteln wählen, „Preise aus Stammdaten aktualisieren“
+- **Lieferanten und Nachunternehmer** mit Gewerken, Sperrvermerk und Beurteilung (Qualität, Termintreue, Preis, Kommunikation)
+- **Bauelemente** (Baudatenbank): Positionen mit Mengenfaktor speichern und mit einer Menge in eine ULG einfügen
+
+Teil 2 (offen): Nachunternehmer-Preisanfragen mit Preisspiegel und Übernahme in die Kalkulation, Stundenvorgabe,
+Controlling (Soll/Ist), Angebotsbuch
 
 Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektmanagement ab (Anbindung statt Doppelung).
 

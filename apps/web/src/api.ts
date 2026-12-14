@@ -1,4 +1,4 @@
-import type { BimModell, BimModellInfo, Bautagebuch, KontoAuswertung, Kostenplan, Kostenverfolgung, Partner, Projektkonto, Projektpartner, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht } from '@ausschreibung/core';
+import type { Artikel, Bauelement, Betriebsmittel, Lieferant, Preisliste, BimModell, BimModellInfo, Bautagebuch, KontoAuswertung, Kostenplan, Kostenverfolgung, Partner, Projektkonto, Projektpartner, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht } from '@ausschreibung/core';
 
 export interface LvSummary {
   id: string;
@@ -131,6 +131,20 @@ const post = (url: string, body?: unknown, method = 'POST') =>
     headers: body === undefined ? { 'x-verbindung': VERBINDUNG } : { 'content-type': 'application/json', 'x-verbindung': VERBINDUNG },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+
+export type PreislisteKopf = Omit<Preisliste, 'artikel'> & { anzahl: number };
+type StammArt = 'preisliste' | 'betriebsmittel' | 'lieferant' | 'bauelement';
+type StammTyp<A extends StammArt> = A extends 'betriebsmittel' ? Betriebsmittel : A extends 'lieferant' ? Lieferant : A extends 'bauelement' ? Bauelement : Preisliste;
+
+export const stammdaten = {
+  liste: <A extends Exclude<StammArt, 'preisliste'>>(art: A) => fetch(`/api/stammdaten/${art}`).then(json<StammTyp<A>[]>),
+  preislisten: () => fetch('/api/stammdaten/preisliste').then(json<PreislisteKopf[]>),
+  get: <A extends StammArt>(art: A, id: string) => fetch(`/api/stammdaten/${art}/${encodeURIComponent(id)}`).then(json<StammTyp<A>>),
+  speichern: <A extends StammArt>(art: A, d: StammTyp<A>) => post(`/api/stammdaten/${art}/${encodeURIComponent(d.id)}`, d, 'PUT').then(json<StammTyp<A>>),
+  loeschen: (art: StammArt, id: string) => fetch(`/api/stammdaten/${art}/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).fehler ?? `Fehler ${r.status}`); }),
+  suche: (id: string, q: string, max = 100) => fetch(`/api/stammdaten/preisliste/${encodeURIComponent(id)}/suche?q=${encodeURIComponent(q)}&max=${max}`).then(json<Artikel[]>),
+  preislisteImport: (datei: File) => fetch(`/api/stammdaten/preisliste/import?dateiname=${encodeURIComponent(datei.name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: datei }).then(json<PreislisteKopf & { hinweise: string[] }>),
+};
 
 export const api = {
   status: () => fetch('/api/auth/status').then(json<AuthStatus>),
