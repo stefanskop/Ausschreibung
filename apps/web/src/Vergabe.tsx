@@ -5,6 +5,7 @@ import {
   newId,
   normalizeDecimal,
   preisspiegel,
+  bestbieter as bestbieterErmitteln,
   VERFAHRENSARTEN,
   type Bieter,
   type Vergabevermerk,
@@ -12,6 +13,7 @@ import {
   type Pruefbericht,
 } from '@ausschreibung/core';
 import { api } from './api';
+import { AbcAnalyse, Bestbieter, Preisuebernahme } from './VergabeWertung';
 
 const PZ: Record<string, string> = { eventualposition: 'E', wahlposition: 'W' };
 
@@ -79,7 +81,8 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
   const zeigeLgRang = ps.bieter.some((b) => b.teilangebot);
   const zeilen = nurAuffaellig ? ps.zeilen.filter((z) => z.zellen.some((c) => c.auffaellig || (c.ep === undefined && z.zaehlt))) : ps.zeilen;
   const bester = ps.bieter.find((b) => b.rang === 1);
-  const vorschlag = v.vorschlagBieterId ?? bester?.bieterId;
+  const bestbieterId = useMemo(() => (v.zuschlagskriterien?.length ? bestbieterErmitteln(lv).bieter.find((b) => b.rang === 1)?.bieterId : undefined), [lv]);
+  const vorschlag = v.vorschlagBieterId ?? bestbieterId ?? bester?.bieterId;
 
   return (
     <main className="pad vergabe">
@@ -182,6 +185,12 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
           <div className="row center">
             <label className="inline"><input type="checkbox" checked={mitGb} onChange={(e) => setMitGb(e.target.checked)} /> Gesamtbeträge zeigen</label>
             <label className="inline"><input type="checkbox" checked={nurAuffaellig} onChange={(e) => setNurAuffaellig(e.target.checked)} /> nur auffällige / fehlende Preise</label>
+            <label className="inline" title="Prognosemengen tragen Sie in den Positionsdetails ein; ohne Prognosemenge gilt die LV-Menge">Mengen
+              <select disabled={!schreibrecht} value={v.mengenbasis ?? 'lv'} onChange={(e) => vergabeAendern((x) => { x.mengenbasis = e.target.value === 'prognose' ? 'prognose' : undefined; })}>
+                <option value="lv">LV-Mengen</option>
+                <option value="prognose">Prognosemengen</option>
+              </select>
+            </label>
             <label className="inline">Auffällig ab
               <input className="num w4" disabled={!schreibrecht} defaultValue={v.spekulationsgrenzeProzent ?? '30'} onBlur={(e) => vergabeAendern((x) => { x.spekulationsgrenzeProzent = normalizeDecimal(e.target.value) || undefined; })} /> % Abweichung vom Median
             </label>
@@ -206,14 +215,23 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
                     <td>{z.stichwort}</td>
                     <td className="num">{formatDecimal(z.menge)}</td>
                     <td>{z.einheit}</td>
-                    {z.zellen.map((c, i) => (
-                      c.ep === undefined
-                        ? <td key={i} className="num muted" colSpan={mitGb ? 2 : 1}>{c.nichtAngeboten ? 'n. a.' : '–'}</td>
+                    {z.zellen.map((c, i) => {
+                      const ang = v.angebote.find((a) => a.id === ps.bieter[i]!.angebotId);
+                      const notiz = ang?.preise[z.schluessel]?.anmerkung;
+                      const notizAendern = () => {
+                        if (!schreibrecht || !ang) return;
+                        const t = prompt(`Anmerkung zu ${z.schluessel} (${ps.bieter[i]!.name})`, notiz ?? '');
+                        if (t === null) return;
+                        vergabeAendern((x) => { const a = x.angebote.find((y) => y.id === ang.id); if (!a) return; const p = (a.preise[z.schluessel] ??= {}); p.anmerkung = t.trim() || undefined; });
+                      };
+                      const titel = [c.abweichung !== undefined ? `${c.abweichung.replace('.', ',')} % zum Median` : '', notiz ? `Anmerkung: ${notiz}` : '', schreibrecht ? 'Doppelklick: Anmerkung' : ''].filter(Boolean).join('\n');
+                      return c.ep === undefined
+                        ? <td key={i} className="num muted" colSpan={mitGb ? 2 : 1} title={titel} onDoubleClick={notizAendern}>{c.nichtAngeboten ? 'n. a.' : '–'}{notiz && <sup className="notiz">*</sup>}</td>
                         : [
-                          <td key={`${i}e`} className={`num ${c.billigst ? 'billigst' : ''} ${c.auffaellig ? `auff-${c.auffaellig}` : ''}`} title={c.abweichung !== undefined ? `${c.abweichung.replace('.', ',')} % zum Median` : undefined}>{formatDecimal(c.ep)}</td>,
+                          <td key={`${i}e`} className={`num ${c.billigst ? 'billigst' : ''} ${c.auffaellig ? `auff-${c.auffaellig}` : ''}`} title={titel} onDoubleClick={notizAendern}>{formatDecimal(c.ep)}{notiz && <sup className="notiz">*</sup>}</td>,
                           mitGb ? <td key={`${i}g`} className="num muted">{formatDecimal(c.gb)}</td> : null,
-                        ]
-                    ))}
+                        ];
+                    })}
                     <td className="num muted">{formatDecimal(z.median)}</td>
                   </tr>
                 ))}
@@ -229,7 +247,7 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
               </tfoot>
             </table>
           </div>
-          <p className="muted small">Grün = billigster Einheitspreis. Rot = mehr als {formatDecimal(ps.grenzeProzent, 0)} % über dem Median, gelb = darunter oder 0 (Hinweis auf spekulative Preise). Eventual- und Wahlpositionen zählen nicht zur Summe.{zeigeLgRang && ' Bei Teilangeboten steht hinter der LG-Summe der Rang je Leistungsgruppe (nur vollständig angebotene LG, * = unvollständig).'}</p>
+          <p className="muted small">Grün = billigster Einheitspreis. Rot = mehr als {formatDecimal(ps.grenzeProzent, 0)} % über dem Median, gelb = darunter oder 0 (Hinweis auf spekulative Preise). Eventual- und Wahlpositionen zählen nicht zur Summe. * = Anmerkung (Doppelklick auf einen Preis zum Bearbeiten).{zeigeLgRang && ' Bei Teilangeboten steht hinter der LG-Summe der Rang je Leistungsgruppe (nur vollständig angebotene LG, * = unvollständig).'}</p>
         </section>
       )}
 
@@ -259,6 +277,8 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
         </section>
       )}
 
+      {ps.bieter.length > 0 && <Bestbieter lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} />}
+
       {bester && (
         <section>
           <h3>Vergabevorschlag</h3>
@@ -268,7 +288,8 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
                 {ps.bieter.filter((b) => b.rang).map((b) => <option key={b.bieterId} value={b.bieterId}>{b.rang}. {b.name} – {formatDecimal(b.netto)} EUR</option>)}
               </select>
             </label>
-            {vorschlag !== bester.bieterId && <span className="warn small">Nicht der Billigstbieter – bitte Begründung im Vergabevermerk festhalten.</span>}
+            {vorschlag !== bester.bieterId && vorschlag !== bestbieterId && <span className="warn small">Nicht der Billigstbieter – bitte Begründung im Vergabevermerk festhalten.</span>}
+            {bestbieterId && vorschlag === bestbieterId && <span className="muted small">Bestbieter nach den Zuschlagskriterien.</span>}
             {schreibrecht && (
               <button className="btn primary" onClick={async () => {
                 try {
@@ -283,6 +304,9 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
           <p className="muted small">Das Auftrags-LV ist eine Kopie dieses LV mit den Einheitspreisen und dem Nachlass des gewählten Bieters (Angebots-LV, als ONLV exportierbar).</p>
         </section>
       )}
+
+      {v.angebote.length > 0 && <Preisuebernahme lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} />}
+      <AbcAnalyse lv={lv} />
 
       {v.bieter.length > 0 && (
         <section className="vermerk">
@@ -320,7 +344,7 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
                 <option value="bestbieter">Bestbieterprinzip</option>
               </select>
             </label>
-            {vermerk.zuschlagsprinzip === 'bestbieter' && (
+            {vermerk.zuschlagsprinzip === 'bestbieter' && !v.zuschlagskriterien?.length && (
               <label>Zuschlagskriterien und Gewichtung
                 <input disabled={!schreibrecht} defaultValue={vermerk.kriterien ?? ''} placeholder="z.B. Preis 90 %, Gewährleistung 10 %" onBlur={(e) => vermerkSetzen('kriterien', e.target.value.trim())} />
               </label>
@@ -344,6 +368,8 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
           <div className="row center">
             <span className="muted small">Bieter, Angebotsöffnung, Prüfung, Reihung und Varianten werden aus den Angeboten übernommen. Gründe für ausgeschiedene Angebote tragen Sie in der Bieterliste ein.</span>
             <span className="spacer" />
+            <a className="btn small" href={api.exportUrl(lv.id, 'oeffnungsprotokoll-pdf')} target="_blank" rel="noreferrer">Öffnungsniederschrift PDF</a>
+            <a className="btn small" href={api.exportUrl(lv.id, 'oeffnungsprotokoll-docx')} target="_blank" rel="noreferrer">Word</a>
             <a className="btn small" href={api.exportUrl(lv.id, 'vergabevermerk-pdf')} target="_blank" rel="noreferrer">Vergabevermerk PDF</a>
             <a className="btn small" href={api.exportUrl(lv.id, 'vergabevermerk-docx')} target="_blank" rel="noreferrer">Vergabevermerk Word</a>
           </div>

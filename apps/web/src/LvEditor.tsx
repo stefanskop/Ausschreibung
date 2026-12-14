@@ -766,6 +766,9 @@ function PositionDetail({
               : <input className="num" key={pos.menge} defaultValue={pos.menge?.replace('.', ',')} onBlur={(e) => update({ menge: normalizeDecimal(e.target.value) })} />}
           </label>
           <label>EH<input value={pos.einheit ?? ''} onChange={(e) => update({ einheit: e.target.value })} /></label>
+          <label title="Erwartete tatsächliche Menge, z.B. für den Preisspiegel mit Prognosemengen (wird nicht ausgeschrieben)">Prognosemenge
+            <input className="num" key={`p${pos.prognoseMenge}`} placeholder="–" defaultValue={pos.prognoseMenge?.replace('.', ',')} onBlur={(e) => update({ prognoseMenge: normalizeDecimal(e.target.value) })} />
+          </label>
           <label>Positionsart
             <select value={pos.positionsart ?? 'normalposition'} onChange={(e) => {
               const art = e.target.value;

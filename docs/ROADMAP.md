@@ -109,6 +109,42 @@ Einheit, Eventualposition).
 - Anleitung und Vorschläge für die Gegenseite: [INTEGRATION.md](INTEGRATION.md)
 - Offen (im Projektmanagement): Reiter „Ausschreibung“, Webhook-Empfänger für `auftrag.erteilt` → Kostenverfolgung
 
+### Abgleich mit dem vollständigen Funktionsumfang (Programmdokumentation, Dezember 2026)
+Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion und Ablauf, nicht nach Text oder Oberfläche.
+
+### Phase 9 – Vergabe vertiefen ✅
+- **Bestbieterermittlung**: Zuschlagskriterien mit Gewicht (Summe 100 %), Preispunkte linear oder nach Abstand zum Billigstpreis,
+  Punktevergabe je Bieter, Reihung (Gleichstand → niedrigerer Preis), im Vergabevermerk und als Vorschlag
+- **Preisübernahme ins LV** von einem Bieter, Billigst-, Mittel- oder Medianpreisen mit Differenzliste und Auswahl vor dem Übernehmen
+- **Prognosemengen** je Position; Preisspiegel, Wertung und ABC-Analyse wahlweise mit LV- oder Prognosemengen
+- **ABC-Analyse** (LV-Preise oder Angebot, Grenzen einstellbar) mit Excel
+- **Niederschrift über die Angebotsöffnung** (PDF, Word); **Anmerkungen je Bieterpreis** im Preisspiegel
+
+### Phase 10 – Bauabrechnung (geplant)
+Aufmaßblätter mit Kopf (Blattnummer, Bauteil/Top/Geschoß, Leistungs- und Abrechnungszeitraum, Abgrenzung), gegliedertes
+Verzeichnis, Prüfung mit Korrekturzeilen (Original und Korrektur nebeneinander, Prüfstatus, Korrekturprotokoll),
+Summenblatt, Mengenvergleich LV/Abrechnung/Prognose, Prüfpfad von der Rechnungsmenge zum Blatt, Formelkatalog
+(feste Formeln), Skizzen und Fotos, ungeprüfte Zeilen, Schwellenwertnachweis, Übernahme aus dem Bautagebuch
+
+### Phase 11 – Rechnung (geplant)
+Preisgleitung (Indexgruppen, Preisperioden), Rechnungsdeckblatt, Haftbriefverwaltung (Bankgarantien mit Fristen),
+Aufschläge/Nachlässe mit Mehr-/Mindergrenzen, E-Rechnung (ebInterface), Leistungsmeldung
+
+### Phase 12 – LV-Werkzeuge (geplant)
+LV umrechnen (Prozent, Pauschale, Währung, mit Protokoll), sortieren, Sammel-LV und LV zusammenfügen, Topzuordnungen,
+Mengendifferenzen und Nachtragshistorie drucken, Prüfsummen, Lücken automatisch füllen, Zweitsprache, Stoffgruppen
+
+### Phase 13 – Datenaustausch (geplant)
+Abrechnungsdaten nach ÖNORM A 2063 (Export/Import), Mengenberechnung nach ÖNORM B 2114 und REB 23.003,
+LV aus Excel/CSV einlesen, Sub-LV zum Auspreisen, DATANORM, Datenträger prüfen und betrachten; B 2063/B 2062 mit Beispieldateien
+
+### Phase 14 – Unternehmerseite (geplant)
+Preislisten (Lohn, Material, Gerät, Aktivitäten) mit Preiswartung, erweiterte Kalkulation (K-Blätter, Preiszuordnung),
+Nachunternehmer-Preisanfragen, Controlling (Soll/Ist, Bauarbeitsschlüssel), Stundenvorgabe, Angebotsbuch, Baudatenbank,
+Bauelemente/Objektmengen, Lieferantenbeurteilung
+
+Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektmanagement ab (Anbindung statt Doppelung).
+
 ## Offene Punkte
 - **XSD-Schemas der ÖNORM A 2063**: liegen nicht öffentlich vor. Mit den Schemadateien kann
   der Export zusätzlich formal validiert werden. Angebots-LVs mit Preisen werden bereits geschrieben

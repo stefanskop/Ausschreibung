@@ -25,6 +25,7 @@ import { beteiligterKurz, beteiligterLesen } from '../beteiligte.js';
 import type { Leistungsverzeichnis } from '../model.js';
 import { formatDecimal } from '../util/decimal.js';
 import { leereVergabe, preisspiegel } from '../vergabe.js';
+import { bestbieter } from '../wertung.js';
 import { pdfAusDefinition } from './pdf.js';
 
 export interface VermerkTabelle {
@@ -66,7 +67,9 @@ export function vergabevermerkInhalt(lv: Leistungsverzeichnis): VermerkInhalt {
   const ps = preisspiegel(lv);
   const angebotVon = (bid: string) => v.angebote.find((a) => a.bieterId === bid);
   const bester = ps.bieter.find((b) => b.rang === 1);
-  const vorschlagId = v.vorschlagBieterId ?? bester?.bieterId;
+  const bb = v.zuschlagskriterien?.length ? bestbieter(lv) : undefined;
+  const bestbieterId = bb?.bieter.find((b) => b.rang === 1)?.bieterId;
+  const vorschlagId = v.vorschlagBieterId ?? bestbieterId ?? bester?.bieterId;
   const vorschlag = ps.bieter.find((b) => b.bieterId === vorschlagId);
   const ag = k.auftraggeber ? beteiligterKurz(beteiligterLesen(k.auftraggeber)) : '';
   const vs = k.vergebendeStelle ? beteiligterKurz(beteiligterLesen(k.vergebendeStelle)) : '';
@@ -91,7 +94,8 @@ export function vergabevermerkInhalt(lv: Leistungsverzeichnis): VermerkInhalt {
       ['Bekanntmachung / Einladung am', datum(m.bekanntmachungAm)],
       ['Ende der Angebotsfrist', datum(m.angebotsfristBis)],
       ['Zuschlagsprinzip', m.zuschlagsprinzip === 'bestbieter' ? 'Bestbieterprinzip' : m.zuschlagsprinzip === 'billigst' ? 'Billigstbieterprinzip' : ''],
-      ...(m.zuschlagsprinzip === 'bestbieter' || m.kriterien ? [['Zuschlagskriterien', m.kriterien ?? ''] as [string, string]] : []),
+      ...((m.zuschlagsprinzip === 'bestbieter' || m.kriterien) && !v.zuschlagskriterien?.length ? [['Zuschlagskriterien', m.kriterien ?? ''] as [string, string]] : []),
+      ...(v.mengenbasis === 'prognose' ? [['Mengenbasis der Wertung', 'Prognosemengen'] as [string, string]] : []),
     ],
   });
 
@@ -158,6 +162,21 @@ export function vergabevermerkInhalt(lv: Leistungsverzeichnis): VermerkInhalt {
     },
   });
 
+  if (bb) {
+    const reihe = [...bb.bieter].sort((a, b) => (a.rang ?? 999) - (b.rang ?? 999));
+    abschnitte.push({
+      titel: 'Bestbieterermittlung',
+      felder: bb.kriterien.map((x) => [x.bezeichnung, `${formatDecimal(x.gewicht, 0)} %${x.art === 'preis' ? (x.formel === 'abstand' ? ' – Preis, Abstand zum Billigstpreis' : ' – Preis, Billigstpreis / Angebotspreis') : ` – bis ${formatDecimal(x.maxPunkte ?? '100', 0)} Punkte`}${x.beschreibung ? `; ${x.beschreibung}` : ''}`] as [string, string]),
+      tabelle: {
+        kopf: ['Rang', 'Bieter', ...bb.kriterien.map((x) => x.bezeichnung), 'Punkte'],
+        zeilen: reihe.map((z) => [z.rang ? `${z.rang}.` : '', z.name, ...z.kriterien.map((x) => (x.gewichtet !== undefined ? formatDecimal(x.gewichtet) : '–')), z.gesamt !== undefined ? formatDecimal(z.gesamt) : '–']),
+        rechts: [...bb.kriterien.map((_, i) => i + 2), bb.kriterien.length + 2],
+        breiten: [0.6, 2.4, ...bb.kriterien.map(() => 1.2), 1],
+      },
+      text: bb.fehler.length ? bb.fehler.join(' ') : 'Gewichtete Punkte je Kriterium (Erfüllungsgrad × Gewicht), höchstens 100 Punkte. Bei Punktegleichstand entscheidet der niedrigere Preis.',
+    });
+  }
+
   const lgMitTeil = ps.lgSummen.filter((l) => ps.bieter.some((b) => b.teilangebot?.includes(l.nr)));
   if (lgMitTeil.length) {
     abschnitte.push({
@@ -188,7 +207,7 @@ export function vergabevermerkInhalt(lv: Leistungsverzeichnis): VermerkInhalt {
     titel: 'Zuschlagsentscheidung',
     felder: [
       ['Für den Zuschlag vorgesehen', vorschlag ? `${vorschlag.name} – Gesamtpreis netto ${eur(vorschlag.netto)}` : ''],
-      ['Begründung', m.begruendung ?? (vorschlag && vorschlag.rang === 1 && m.zuschlagsprinzip !== 'bestbieter' ? 'Billigstes Angebot nach Prüfung.' : '')],
+      ['Begründung', m.begruendung ?? (vorschlag && bestbieterId === vorschlag.bieterId ? 'Höchste Punktezahl nach den festgelegten Zuschlagskriterien (Bestbieter).' : vorschlag && vorschlag.rang === 1 && m.zuschlagsprinzip !== 'bestbieter' ? 'Billigstes Angebot nach Prüfung.' : '')],
       ['Zuschlagsentscheidung am', datum(m.zuschlagsentscheidungAm)],
       ['Zuschlag erteilt am', datum(m.zuschlagAm)],
     ],
@@ -203,8 +222,42 @@ export function vergabevermerkInhalt(lv: Leistungsverzeichnis): VermerkInhalt {
   };
 }
 
-export async function exportVergabevermerkPdf(lv: Leistungsverzeichnis): Promise<Buffer> {
-  const inh = vergabevermerkInhalt(lv);
+export const exportVergabevermerkPdf = (lv: Leistungsverzeichnis) => vermerkPdf(vergabevermerkInhalt(lv));
+export const exportVergabevermerkDocx = (lv: Leistungsverzeichnis) => vermerkDocx(vergabevermerkInhalt(lv));
+
+/** Niederschrift über die Angebotsöffnung: eingelangte Angebote mit verlesenen Preisen und Nachlässen */
+export function oeffnungsprotokollInhalt(lv: Leistungsverzeichnis): VermerkInhalt {
+  const v = lv.vergabe ?? leereVergabe();
+  const m = v.vermerk ?? {};
+  const k = lv.kenndaten;
+  const angebotVon = (bid: string) => v.angebote.find((a) => a.bieterId === bid);
+  const zeilen = v.bieter.map((b, i) => {
+    const a = angebotVon(b.id);
+    const nl = a ? [a.nachlassProzent && a.nachlassProzent !== '0' ? `${formatDecimal(a.nachlassProzent, 2)} %` : '', a.lgNachlaesse && Object.keys(a.lgNachlaesse).length ? 'je LG' : ''].filter(Boolean).join(', ') : '';
+    return [String(i + 1), [b.name, b.ort].filter(Boolean).join(', '), a ? datum(a.eingelangtAm) || 'eingelangt' : 'kein Angebot', a ? eur(a.summeBieter) : '', nl, a?.teilangebotLgs?.length ? `Teilangebot LG ${a.teilangebotLgs.join(', ')}` : ''];
+  });
+  const vs = k.vergebendeStelle ? beteiligterKurz(beteiligterLesen(k.vergebendeStelle)) : '';
+  return {
+    titel: 'Niederschrift über die Angebotsöffnung',
+    untertitel: [k.vorhaben, [k.lvCode, k.lvBezeichnung].filter(Boolean).join(' ')].filter(Boolean).join(' – '),
+    abschnitte: [
+      { titel: 'Öffnung', felder: [['Vergebende Stelle', vs], ['Ende der Angebotsfrist', datum(m.angebotsfristBis)], ['Beginn der Öffnung', datum(m.oeffnungAm)], ['Anwesend', m.oeffnungTeilnehmer ?? ''], ['Verfahrensart', m.verfahren ?? '']] },
+      {
+        titel: 'Eingelangte Angebote',
+        tabelle: { kopf: ['Nr.', 'Bieter', 'Eingang', 'Gesamtpreis laut Angebot', 'Nachlass', 'Anmerkung'], zeilen, rechts: [3, 4], breiten: [0.4, 3, 1.4, 1.6, 1, 1.6] },
+        text: 'Die Preise sind die vom Bieter angegebenen Gesamtpreise ohne Umsatzsteuer, vor der Prüfung der Angebote.',
+      },
+      { titel: 'Feststellungen', text: ' ' },
+    ],
+    ort: m.ort,
+    verfasser: m.verfasser,
+  };
+}
+
+export const exportOeffnungsprotokollPdf = (lv: Leistungsverzeichnis) => vermerkPdf(oeffnungsprotokollInhalt(lv));
+export const exportOeffnungsprotokollDocx = (lv: Leistungsverzeichnis) => vermerkDocx(oeffnungsprotokollInhalt(lv));
+
+export async function vermerkPdf(inh: VermerkInhalt): Promise<Buffer> {
   const content: unknown[] = [
     { text: inh.titel, fontSize: 18, bold: true, margin: [0, 0, 0, 4] },
     { text: inh.untertitel, fontSize: 11, margin: [0, 0, 0, 14] },
@@ -262,8 +315,7 @@ function zelle(text: string, breite: number, o: { fett?: boolean; rechts?: boole
   });
 }
 
-export async function exportVergabevermerkDocx(lv: Leistungsverzeichnis): Promise<Buffer> {
-  const inh = vergabevermerkInhalt(lv);
+export async function vermerkDocx(inh: VermerkInhalt): Promise<Buffer> {
   const BREITE = 9000;
   const teile: FileChild[] = [
     new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun({ text: inh.titel, bold: true, size: 36 })] }),

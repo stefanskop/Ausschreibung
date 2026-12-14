@@ -6,6 +6,7 @@ import type { Leistungsverzeichnis } from '../model.js';
 import { formatDecimal } from '../util/decimal.js';
 import { preisspiegel, type Preisspiegel } from '../vergabe.js';
 import { pdfAusDefinition } from './pdf.js';
+import { abcAnalyse } from '../wertung.js';
 
 const PZ: Record<string, string> = { eventualposition: 'E', wahlposition: 'W' };
 const num = (v?: string) => (v === undefined ? undefined : Number(v));
@@ -160,4 +161,25 @@ export async function exportPreisspiegelPdf(lv: Leistungsverzeichnis, ps: Preiss
     ],
     defaultStyle: { font: 'Roboto', fontSize: 8 },
   });
+}
+
+/** ABC-Analyse als Excel: Positionen nach Positionspreis absteigend mit Anteil und Klasse */
+export async function exportAbcXlsx(lv: Leistungsverzeichnis, optionen: Parameters<typeof abcAnalyse>[1] = {}): Promise<Buffer> {
+  const abc = abcAnalyse(lv, optionen);
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('ABC-Analyse', { views: [{ state: 'frozen', ySplit: 3 }] });
+  ws.addRow([`ABC-Analyse – ${[lv.kenndaten.vorhaben, lv.kenndaten.lvBezeichnung].filter(Boolean).join(' – ')}`]).font = { bold: true, size: 13 };
+  ws.addRow([`${abc.quelle}; A bis ${abc.grenzen.a.replace('.', ',')} %, B bis ${abc.grenzen.b.replace('.', ',')} % der Summe`]);
+  const kopf = ws.addRow(['Klasse', 'Pos.-Nr.', 'Kurztext', 'Menge', 'EH', 'EP', 'Positionspreis', 'Anteil %', 'kumuliert %']);
+  kopf.font = { bold: true };
+  ws.columns = [{ width: 7 }, { width: 13 }, { width: 46 }, { width: 12 }, { width: 6 }, { width: 12 }, { width: 15 }, { width: 10 }, { width: 11 }];
+  for (const z of abc.zeilen) {
+    ws.addRow([z.klasse, z.schluessel, z.stichwort, Number(z.menge ?? 0), z.einheit, Number(z.ep), Number(z.gb), Number(z.anteil), Number(z.kumuliert)]);
+  }
+  ws.addRow([]);
+  for (const k of ['A', 'B', 'C'] as const) ws.addRow([k, `${abc.klassen[k].anzahl} Positionen`, '', '', '', '', Number(abc.klassen[k].summe), Number(abc.klassen[k].anteil)]).font = { bold: true };
+  ws.addRow(['', 'Summe', '', '', '', '', Number(abc.summe), 100]).font = { bold: true };
+  for (const c of [4]) ws.getColumn(c).numFmt = '#,##0.000';
+  for (const c of [6, 7, 8, 9]) ws.getColumn(c).numFmt = '#,##0.00';
+  return Buffer.from(await wb.xlsx.writeBuffer());
 }
