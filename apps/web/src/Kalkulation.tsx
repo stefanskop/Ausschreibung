@@ -23,6 +23,11 @@ import {
   type Leistungsverzeichnis,
   type PositionsKalkulation,
   type Zuschlaege,
+  betriebsmittelAbc,
+  komponentenTauschen,
+  neueUmlage,
+  umlagenRechnen,
+  type Umlage,
 } from '@ausschreibung/core';
 import { api, stammdaten } from './api';
 import { BM_ARTEN } from './Stammdaten';
@@ -87,7 +92,9 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
   const aktuell = posId ? positionen.find((x) => x.pos.id === posId) : undefined;
   const pk = aktuell ? k.positionen[aktuell.pos.id] : undefined;
   const erg = aktuell ? ergebnisse.get(aktuell.pos.id) : undefined;
-  const abweichend = positionen.filter((x) => { const e = ergebnisse.get(x.pos.id); return e && e.ep !== x.pos.einheitspreis; }).length;
+  const umg = k.umlagen?.length ? umlagenRechnen(lv) : undefined;
+  const zielEp = (id: string) => umg?.preise.get(id)?.ep ?? ergebnisse.get(id)?.ep;
+  const abweichend = positionen.filter((x) => { const e = zielEp(x.pos.id); return e && e !== x.pos.einheitspreis; }).length;
   const summeKalk = positionen.reduce((s, x) => { const e = ergebnisse.get(x.pos.id); return e && x.pos.menge ? s + Number(e.ep) * Number(x.pos.menge) : s; }, 0);
 
   return (
@@ -189,7 +196,7 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
             <thead>
               <tr>
                 <th>Pos.-Nr.</th><th>Kurztext</th><th>EH</th><th className="num">Menge</th><th className="num">Std/EH</th>
-                <th className="num">Lohn</th><th className="num">Sonstiges</th><th className="num">EP kalkuliert</th><th className="num">EP im LV</th>
+                <th className="num">Lohn</th><th className="num">Sonstiges</th><th className="num">EP kalkuliert</th>{umg && <th className="num" title="Einheitspreis nach Umlagen">EP nach Umlage</th>}<th className="num">EP im LV</th>
               </tr>
             </thead>
             <tbody>
@@ -208,7 +215,8 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
                     <td className="num">{e ? formatDecimal(e.lohn) : ''}</td>
                     <td className="num">{e ? formatDecimal(e.sonstiges) : ''}{p?.komponenten.length ? <span className="muted small"> ({p.komponenten.length})</span> : null}</td>
                     <td className="num"><strong>{e ? formatDecimal(e.ep) : ''}</strong></td>
-                    <td className={`num ${e && e.ep !== x.pos.einheitspreis ? 'warn' : 'muted'}`}>{formatDecimal(x.pos.einheitspreis)}</td>
+                    {umg && <td className="num">{umg.preise.get(x.pos.id) ? <>{formatDecimal(umg.preise.get(x.pos.id)!.ep)}{Number(umg.preise.get(x.pos.id)!.delta) !== 0 && <span className="muted small"> ({Number(umg.preise.get(x.pos.id)!.delta) > 0 ? '+' : ''}{formatDecimal(umg.preise.get(x.pos.id)!.delta)})</span>}</> : ''}</td>}
+                    <td className={`num ${e && zielEp(x.pos.id) !== x.pos.einheitspreis ? 'warn' : 'muted'}`}>{formatDecimal(x.pos.einheitspreis)}</td>
                   </tr>
                 );
               })}
@@ -217,6 +225,11 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
         </div>
         <p className="muted small">Lohn = Aufwandswert × Mittellohnpreis. Sonstiges = Summe aus Material, Geräten, Fremdleistungen und Sonstigem je Einheit, jeweils mit dem Gesamtzuschlag Sonstiges (oder einem eigenen Zuschlag). Zeile anklicken, um die Komponenten zu erfassen.</p>
       </section>
+
+      <Umlagen lv={lv} umlagen={k.umlagen ?? []} protokoll={umg?.protokoll ?? []} schreibrecht={schreibrecht} positionen={positionen.filter((x) => k.positionen[x.pos.id])}
+        aendern={(fn) => aendern((x) => { x.umlagen ??= []; fn(x.umlagen); if (!x.umlagen.length) delete x.umlagen; })} />
+
+      <BetriebsmittelWerkzeuge lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} />
 
       {aktuell && (
         <section className="kalk-detail">
@@ -311,5 +324,116 @@ function BetriebsmittelWahl({ onWahl }: { onWahl: (k: Komponente) => void }) {
         </div>
       )}
     </span>
+  );
+}
+
+/** Umlagen (Preisabstimmung): Quellpositionen bzw. feste Beträge auf Zielpositionen verteilen */
+function Umlagen({ lv, umlagen, protokoll, schreibrecht, positionen, aendern }: {
+  lv: Leistungsverzeichnis; umlagen: Umlage[]; protokoll: ReturnType<typeof umlagenRechnen>['protokoll']; schreibrecht: boolean;
+  positionen: ReturnType<typeof allePositionen> extends Iterable<infer T> ? T[] : never;
+  aendern: (fn: (u: Umlage[]) => void) => void;
+}) {
+  const setze = (id: string, fn: (u: Umlage) => void) => aendern((l) => { const u = l.find((x) => x.id === id); if (u) fn(u); });
+  const name = (id: string) => { const x = positionen.find((p) => p.pos.id === id); return x ? positionsSchluessel(x.nr, x.pos.mfv) : '?'; };
+  return (
+    <section className="kalk-umlagen">
+      <div className="row center">
+        <h4 style={{ margin: 0 }}>Umlagen</h4>
+        <span className="muted small">Kalkulierte Beträge (z.B. Baustellengemeinkosten) oder feste Beträge auf andere Positionen verteilen. „Preise ins LV übernehmen“ verwendet dann die Preise nach Umlage.</span>
+        <span className="spacer" />
+        {schreibrecht && <button className="btn small" onClick={() => aendern((l) => { l.push(neueUmlage()); })}>+ Umlage</button>}
+      </div>
+      {umlagen.map((u) => {
+        const p = protokoll.find((x) => x.id === u.id);
+        return (
+          <fieldset key={u.id} className="plain umlage" disabled={!schreibrecht}>
+            <div className="row center wrap">
+              <input className="w24" value={u.bezeichnung} onChange={(e) => setze(u.id, (x) => { x.bezeichnung = e.target.value; })} />
+              <label className="inline">Anteil %<Zahl className="num w4" wert={u.anteilProzent} placeholder="100" onChange={(v) => setze(u.id, (x) => { x.anteilProzent = v; })} /></label>
+              <label className="inline" title="Zusätzlicher fester Betrag, z.B. nicht ausgeschriebene Gemeinkosten">+ Betrag €<Zahl className="num w8" wert={u.betrag} placeholder="0" onChange={(v) => setze(u.id, (x) => { x.betrag = v; })} /></label>
+              <label className="inline">verteilen nach
+                <select value={u.basis} onChange={(e) => setze(u.id, (x) => { x.basis = e.target.value as Umlage['basis']; })}>
+                  <option value="gesamt">Gesamtpreis</option><option value="lohn">Lohn</option><option value="sonstiges">Sonstiges</option>
+                </select>
+              </label>
+              <span className="spacer" />
+              <button className="btn tiny danger" onClick={() => aendern((l) => { const i = l.findIndex((x) => x.id === u.id); if (i >= 0) l.splice(i, 1); })}>×</button>
+            </div>
+            <div className="row center wrap">
+              <span className="muted small">Quellen:</span>
+              {u.quellen.map((q) => <span key={q} className="chip mono">{name(q)}<button className="btn tiny" onClick={() => setze(u.id, (x) => { x.quellen = x.quellen.filter((y) => y !== q); })}>×</button></span>)}
+              <select value="" onChange={(e) => e.target.value && setze(u.id, (x) => { if (!x.quellen.includes(e.target.value)) x.quellen.push(e.target.value); })}>
+                <option value="">+ Position …</option>
+                {positionen.filter((x) => !u.quellen.includes(x.pos.id)).map((x) => <option key={x.pos.id} value={x.pos.id}>{positionsSchluessel(x.nr, x.pos.mfv)} {x.pos.stichwort ?? x.pos.stichwortKurz ?? ''}</option>)}
+              </select>
+              <span className="muted small" style={{ marginLeft: 12 }}>Ziel:</span>
+              {lv.leistungsgruppen.map((lg) => (
+                <label key={lg.id} className="inline small" title={lg.ueberschrift}><input type="checkbox" checked={!!u.zielLgs?.includes(lg.nr)} onChange={(e) => setze(u.id, (x) => {
+                  const s = new Set(x.zielLgs ?? []); if (e.target.checked) s.add(lg.nr); else s.delete(lg.nr);
+                  x.zielLgs = s.size ? [...s].sort() : undefined;
+                })} /> LG {lg.nr}</label>
+              ))}
+              {!u.zielLgs?.length && <span className="muted small">(alle übrigen Positionen)</span>}
+            </div>
+            {p && <p className="muted small">Umgelegt {formatDecimal(p.umgelegt)} € auf {p.zielPositionen} Positionen (Basis {formatDecimal(p.basis)} €){Number(p.rundungsdifferenz) !== 0 && `, Rundungsdifferenz ${formatDecimal(p.rundungsdifferenz)} €`}.</p>}
+          </fieldset>
+        );
+      })}
+    </section>
+  );
+}
+
+/** Betriebsmittel in der Kalkulation tauschen und ABC-Analyse der Betriebsmittel */
+function BetriebsmittelWerkzeuge({ lv, schreibrecht, mutate, meldung }: Pick<Props, 'lv' | 'schreibrecht' | 'mutate' | 'meldung'>) {
+  const [offen, setOffen] = useState(false);
+  const katalog = komponentenKatalog(lv.kalkulation);
+  const [alt, setAlt] = useState('');
+  const [neuName, setNeuName] = useState('');
+  const [neuPreis, setNeuPreis] = useState('');
+  const abc = useMemo(() => (offen ? betriebsmittelAbc(lv) : []), [offen, lv]);
+  const altK = katalog.find((c) => `${c.art}|${c.bezeichnung}` === alt);
+  return (
+    <section className="kalk-bm">
+      <div className="row center">
+        <h4 style={{ margin: 0 }}>Betriebsmittel</h4>
+        <span className="spacer" />
+        <button className="btn small" onClick={() => setOffen((x) => !x)}>{offen ? 'ABC-Analyse ausblenden' : 'ABC-Analyse der Betriebsmittel'}</button>
+      </div>
+      {schreibrecht && katalog.length > 0 && (
+        <div className="row center wrap">
+          <label className="inline">Tauschen
+            <select value={alt} onChange={(e) => { setAlt(e.target.value); const c = katalog.find((x) => `${x.art}|${x.bezeichnung}` === e.target.value); setNeuName(c?.bezeichnung ?? ''); setNeuPreis(c?.preis.replace('.', ',') ?? ''); }}>
+              <option value="">Komponente wählen …</option>
+              {katalog.map((c) => <option key={`${c.art}|${c.bezeichnung}`} value={`${c.art}|${c.bezeichnung}`}>{c.bezeichnung} ({KOMPONENTEN_ARTEN.find((a) => a.art === c.art)?.titel})</option>)}
+            </select>
+          </label>
+          <label className="inline">durch<input className="w16" value={neuName} onChange={(e) => setNeuName(e.target.value)} /></label>
+          <label className="inline">Kosten je EH<input className="num w6" value={neuPreis} onChange={(e) => setNeuPreis(e.target.value)} /></label>
+          <button className="btn small" disabled={!altK || !neuName.trim() || !zahl(neuPreis)} onClick={() => {
+            let r = { komponenten: 0, positionen: 0 };
+            mutate((d) => { r = komponentenTauschen(d, { art: altK!.art, bezeichnung: altK!.bezeichnung }, { art: altK!.art, bezeichnung: neuName.trim(), preis: zahl(neuPreis)!, einheit: altK!.einheit }); });
+            meldung(`${r.komponenten} Komponenten in ${r.positionen} Positionen ersetzt.`);
+            setAlt('');
+          }}>In allen Positionen ersetzen</button>
+        </div>
+      )}
+      {offen && (
+        <table className="grid">
+          <thead><tr><th>Klasse</th><th>Art</th><th>Betriebsmittel</th><th className="num">Menge</th><th>EH</th><th className="num">Kosten €</th><th className="num">Anteil %</th><th className="num">kumuliert %</th></tr></thead>
+          <tbody>
+            {abc.map((z, i) => (
+              <tr key={i}>
+                <td><span className={`badge abc-${z.klasse}`}>{z.klasse}</span></td>
+                <td>{z.art === 'lohn' ? 'Lohn' : KOMPONENTEN_ARTEN.find((a) => a.art === z.art)?.titel}</td>
+                <td>{z.bezeichnung}</td>
+                <td className="num">{formatDecimal(z.menge, 3)}</td><td>{z.einheit}</td>
+                <td className="num">{formatDecimal(z.kosten)}</td><td className="num">{formatDecimal(z.anteil)}</td><td className="num">{formatDecimal(z.kumuliert)}</td>
+              </tr>
+            ))}
+            {!abc.length && <tr><td colSpan={8} className="muted">Keine Kosten kalkuliert.</td></tr>}
+          </tbody>
+        </table>
+      )}
+    </section>
   );
 }
