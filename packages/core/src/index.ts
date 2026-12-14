@@ -39,3 +39,4 @@ export * from './stammdaten.js';
 export * from './onre.js';
 export * from './unternehmer.js';
 export * from './termine.js';
+export * from './ausschreibungslisten.js';

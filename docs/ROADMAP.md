@@ -258,6 +258,12 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - Umlageverfolgung: Umlage je Einheit × Leistungsmenge; Rückstellungsbetrag und bereinigte Leistung zum Stichtag (Bauerlösabgrenzung)
 - Excel-Ausgabe
 
+### Phase 25 – Ausschreibungslisten und Mengen umrechnen ✅
+
+- Listen als PDF: wesentliche Positionen, Zusatzpositionen (Z), Lückentexte (Ausschreiber-/Bieterlücken mit Inhalt, offene markiert), Schuttmassenberechnung
+- Stoffgruppen mit Faktor und Einheit (z.B. 0,25 t je m²) für die Schuttmassen
+- Mengen umrechnen um Prozent oder Faktor, mit Nachkommastellen, Aufrunden und LG-Auswahl; Positionen mit Mengenermittlung bleiben unverändert
+
 ## Offene Punkte
 - **XSD-Schemas der ÖNORM A 2063**: liegen nicht öffentlich vor. Mit den Schemadateien kann
   der Export zusätzlich formal validiert werden. Angebots-LVs mit Preisen werden bereits geschrieben
