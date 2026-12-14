@@ -7,7 +7,7 @@ import type { Leistungsverzeichnis } from '../model.js';
 import { formatDecimal } from '../util/decimal.js';
 import { pdfAusDefinition } from './pdf.js';
 import {
-  ANGEBOTS_STATUS, angebotsStatistik, controllingAuswerten, KOSTEN_ARTEN, NU_STATUS, nuPreisspiegel, stundenvorgabe, stundenvorgabeBlaetter, deckungsbeitraege,
+  ANGEBOTS_STATUS, angebotsStatistik, controllingAuswerten, KOSTEN_ARTEN, NU_STATUS, nuPreisspiegel, stundenvorgabe, stundenvorgabeBlaetter, deckungsbeitraege, leistungsbewertung,
   type AngebotsbuchEintrag, type KostenArt,
 } from '../unternehmer.js';
 
@@ -98,6 +98,22 @@ export async function exportControllingXlsx(lv: Leistungsverzeichnis): Promise<B
   for (const b of lv.controlling?.buchungen ?? []) ib.addRow([b.datum, KOSTEN_ARTEN[b.art], b.lg, n(b.betrag), n(b.stunden), b.text, b.beleg]);
   ib.columns = [{ width: 11 }, { width: 14 }, { width: 6 }, { width: 13 }, { width: 10 }, { width: 40 }, { width: 14 }];
   ib.getColumn(4).numFmt = '#,##0.00';
+  const lb = leistungsbewertung(lv);
+  const wl = wb.addWorksheet('Leistungsbewertung');
+  wl.addRow([`Leistungsbewertung${lb.stichtag ? ` zum ${datum(lb.stichtag)}` : ''}: ${titel(lv)}`]).font = { bold: true, size: 13 };
+  for (const [t, v, b] of [['Auftragswert', lb.auftrag], ['abgerechnete Leistung', lb.abgerechnet], ['Abgrenzungsblätter', lb.abgrenzungBlaetter], ['weitere Abgrenzungen', lb.abgrenzungSonstige], ['Vorräte', lb.vorraete],
+    ['bewertete Leistung', lb.gesamt, true], ['Rückstellung aus Umlagen', lb.rueckstellung], ['bereinigte Leistung', lb.bereinigt, true], ['Leistungsgrad %', lb.leistungsgradProzent], ['Restumsatz bis Bauende', lb.restumsatz], ['erwarteter Endumsatz', lb.endumsatz, true], ['Abweichung zum Auftrag', lb.abweichung]] as [string, string | undefined, boolean?][]) {
+    const r = wl.addRow([t, n(v)]);
+    if (b) fett(r);
+  }
+  if (lb.monate.length) {
+    wl.addRow([]);
+    fett(wl.addRow(['Monat', 'Umsatz', 'kumuliert']));
+    for (const m of lb.monate) wl.addRow([m.monat, n(m.betrag), n(m.kumuliert)]);
+  }
+  wl.columns = [{ width: 30 }, { width: 16 }, { width: 16 }];
+  wl.getColumn(2).numFmt = '#,##0.00';
+  wl.getColumn(3).numFmt = '#,##0.00';
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
