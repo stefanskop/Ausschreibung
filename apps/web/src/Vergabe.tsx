@@ -4,6 +4,8 @@ import {
   leereVergabe,
   newId,
   normalizeDecimal,
+  lgNachlaesseLesen,
+  lgNachlaesseText,
   preisspiegel,
   bestbieter as bestbieterErmitteln,
   VERFAHRENSARTEN,
@@ -118,9 +120,11 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
                       </label></> : <span className="muted">fehlt</span>}
                   </td>
                   <td className="num">
-                    {a?.lgNachlaesse && <span className="badge" title={Object.entries(a.lgNachlaesse).map(([lg, n]) => `LG ${lg}: ${n.prozent ?? ''}${n.pa1 ? ` Lohn ${n.pa1}` : ''}${n.pa2 ? ` Sonst. ${n.pa2}` : ''} %`).join('\n')}>+ LG-Nachlässe</span>}
-                    {a && <input className="num w6" disabled={!schreibrecht} defaultValue={a.nachlassProzent?.replace('.', ',') ?? ''} placeholder="0"
+                    {a && <input className="num w6" disabled={!schreibrecht} defaultValue={a.nachlassProzent?.replace('.', ',') ?? ''} placeholder="0" aria-label={`Nachlass ${b.name}`}
                       onBlur={(e) => vergabeAendern((x) => { const t = x.angebote.find((y) => y.id === a.id); if (t) t.nachlassProzent = normalizeDecimal(e.target.value) || undefined; })} />}
+                    {a && <input key={lgNachlaesseText(a.lgNachlaesse)} className="w8 small lg-nachlaesse" disabled={!schreibrecht} defaultValue={lgNachlaesseText(a.lgNachlaesse)} placeholder="je LG"
+                      aria-label={`LG-Nachlässe ${b.name}`} title="Nachlässe (positiv) bzw. Aufschläge (negativ) je Leistungsgruppe in %, z.B. „01: 3; 03: -1,5“"
+                      onBlur={(e) => vergabeAendern((x) => { const t = x.angebote.find((y) => y.id === a.id); if (t) t.lgNachlaesse = lgNachlaesseLesen(e.target.value); })} />}
                   </td>
                   <td className="num">{p ? formatDecimal(p.netto) : ''}</td>
                   <td>
@@ -198,6 +202,7 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
             <a className="btn small" href={api.exportUrl(lv.id, 'preisspiegel-xlsx')} target="_blank" rel="noreferrer">Excel</a>
             <a className="btn small" href={api.exportUrl(lv.id, 'preisspiegel-pdf')} target="_blank" rel="noreferrer">PDF nach Positionen</a>
             <a className="btn small" href={api.exportUrl(lv.id, 'preisspiegel-lg-pdf')} target="_blank" rel="noreferrer">PDF nach LG-Summen</a>
+            <a className="btn small" href={api.exportUrl(lv.id, 'liste-pdf', '?art=anmerkungen')} target="_blank" rel="noreferrer" title="Anmerkungen zu Angeboten und Einheitspreisen, z.B. für das Aufklärungsgespräch">Anmerkungen (PDF)</a>
           </div>
           <div className="ps-wrap">
             <table className="grid preisspiegel">

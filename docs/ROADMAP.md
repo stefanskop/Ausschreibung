@@ -264,6 +264,11 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - Stoffgruppen mit Faktor und Einheit (z.B. 0,25 t je m²) für die Schuttmassen
 - Mengen umrechnen um Prozent oder Faktor, mit Nachkommastellen, Aufrunden und LG-Auswahl; Positionen mit Mengenermittlung bleiben unverändert
 
+### Phase 26 – Preisvergleich ergänzt ✅
+
+- Nachlässe und Aufschläge je Leistungsgruppe und Bieter direkt erfassen (z.B. „01: 3; 03: -1,5“), nicht nur aus der Bieterdatei
+- Anmerkungen zu Angeboten und Einheitspreisen als Liste (PDF) für das Aufklärungsgespräch
+
 ## Offene Punkte
 - **XSD-Schemas der ÖNORM A 2063**: liegen nicht öffentlich vor. Mit den Schemadateien kann
   der Export zusätzlich formal validiert werden. Angebots-LVs mit Preisen werden bereits geschrieben
