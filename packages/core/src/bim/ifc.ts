@@ -40,6 +40,17 @@ export interface BimModell {
   elemente: BimElement[];
 }
 
+/**
+ * Dreiecksnetz des Modells für die 3D-Ansicht. Koordinaten in cm (ganzzahlig) relativ zu `ursprung` (m);
+ * je Bauteil ein Abschnitt der Dreiecksliste.
+ */
+export interface BimNetz {
+  ursprung: [number, number, number];
+  punkte: number[];
+  dreiecke: number[];
+  teile: { gid: string; klasse: string; von: number; anzahl: number }[];
+}
+
 /** Kurzinfo des Modells, wird im LV gespeichert (die Bauteile liegen getrennt) */
 export type BimModellInfo = Omit<BimModell, 'elemente'> & { anzahlElemente: number };
 
@@ -118,6 +129,11 @@ const refs = (w: StepWert | undefined): number[] => (Array.isArray(w) ? w.filter
 const glatt = (x: number) => Math.round(x * 1e4) / 1e4;
 
 export function ifcLesen(text: string, dateiname: string): BimModell {
+  return ifcLesenMitNetz(text, dateiname, false).modell;
+}
+
+/** Liest das Modell und – auf Wunsch – das Dreiecksnetz für die 3D-Ansicht */
+export function ifcLesenMitNetz(text: string, dateiname: string, mitNetz = true): { modell: BimModell; netz?: BimNetz } {
   const d: StepDatei = stepLesen(text);
   if (!/^IFC/.test(d.schema)) throw new Error(`Schema „${d.schema || 'unbekannt'}“ ist kein IFC-Schema.`);
   const e = d.entitaeten;
@@ -273,6 +289,10 @@ export function ifcLesen(text: string, dateiname: string): BimModell {
       m('Grundfläche', g.grundflaeche, 'flaeche');
     }
   };
+  const roh: { gid: string; klasse: string; punkte: number[]; dreiecke: number[] }[] = [];
+  /** Bauteile, deren Körper nur aus Extrusionen besteht (Öffnungen sind darin nicht ausgeschnitten) */
+  const extrudiert = new Map<number, Geometriemengen>();
+  const NUR_EXTRUSION = new Set(['IFCEXTRUDEDAREASOLID', 'IFCBOOLEANCLIPPINGRESULT', 'IFCBOOLEANRESULT']);
   for (const [id, el] of elemente) {
     const x = e.get(id)!;
     const pdsId = refs(x.args[6])[0];
@@ -280,8 +300,11 @@ export function ifcLesen(text: string, dateiname: string): BimModell {
     if (!pds) continue;
     const platz = geo.platzierung(refs(x.args[5])[0]);
     try {
-      const g = geo.mengen(items(refs(pds.args[2])), platz);
+      const body = items(refs(pds.args[2]));
+      const g = geo.mengen(body, platz);
       if (g) setzen(el, g);
+      if (g && body.length && body.every((b) => b && NUR_EXTRUSION.has(b.typ))) extrudiert.set(id, g);
+      if (mitNetz) { const n = geo.dreiecke(body, platz); if (n.dreiecke.length) roh.push({ gid: el.gid, klasse: el.klasse, ...n }); }
       const asp = aspekte.get(pdsId!) ?? [];
       if (asp.length >= 1) {
         const summe = new Map<string, Geometriemengen>();
@@ -302,12 +325,45 @@ export function ifcLesen(text: string, dateiname: string): BimModell {
   }
   for (const el of elemente.values()) el.mengen['Anzahl'] ??= { wert: 1, art: 'anzahl' };
 
+  // Öffnungen (IfcRelVoidsElement) bei Extrusionskörpern abziehen: Fläche = Länge × Höhe der Öffnung,
+  // Volumen = Fläche × Bauteildicke, Oberfläche − 2 × Fläche + Leibungen (Umfang × Dicke)
+  const oeffnungen = new Map<number, Geometriemengen[]>();
+  for (const x of e.values()) {
+    if (x.typ !== 'IFCRELVOIDSELEMENT') continue;
+    const wand = refs(x.args[4])[0];
+    const oe = get(refs(x.args[5])[0]);
+    if (wand === undefined || !oe || !extrudiert.has(wand)) continue;
+    try {
+      const pds = get(refs(oe.args[6])[0]);
+      const g = pds && geo.mengen(items(refs(pds.args[2])), geo.platzierung(refs(oe.args[5])[0]));
+      if (g) oeffnungen.set(wand, [...(oeffnungen.get(wand) ?? []), g]);
+    } catch { /* Öffnung nicht auswertbar */ }
+  }
+  for (const [id, liste] of oeffnungen) {
+    const el = elemente.get(id)!;
+    const w = extrudiert.get(id)!;
+    const dicke = w.breite;
+    let flaeche = 0, volumen = 0, leibung = 0;
+    for (const o of liste) {
+      const a = o.laenge * o.hoehe;
+      flaeche += a;
+      volumen += a * Math.min(o.breite || dicke, dicke);
+      leibung += 2 * (o.laenge + o.hoehe) * dicke;
+    }
+    const setz = (k: string, wert: number, art: MengenArt) => { if (wert > 1e-9) el.mengen[k] = { wert: glatt(wert), art }; else delete el.mengen[k]; };
+    if (el.mengen['Volumen']) { setz('Volumen brutto', w.volumen, 'volumen'); setz('Volumen', w.volumen - volumen, 'volumen'); }
+    if (el.mengen['Seitenfläche']) { setz('Seitenfläche brutto', w.seitenflaeche, 'flaeche'); setz('Seitenfläche', w.seitenflaeche - flaeche, 'flaeche'); }
+    if (el.mengen['Oberfläche']) setz('Oberfläche', w.oberflaeche - 2 * flaeche + leibung, 'flaeche');
+    setz('Öffnungsfläche', flaeche, 'flaeche');
+    el.mengen['Öffnungen'] = { wert: liste.length, art: 'anzahl' };
+  }
+
   for (const el of elemente.values()) if (!el.material) {
     const m = el.eigenschaften['Pset_MaterialCommon.Name'] ?? Object.entries(el.eigenschaften).find(([k]) => /\.(Material|Baustoff)$/i.test(k))?.[1];
     if (m) el.material = m;
   }
 
-  return {
+  const modell: BimModell = {
     id: newId('bim'),
     dateiname,
     schema: d.schema,
@@ -316,6 +372,32 @@ export function ifcLesen(text: string, dateiname: string): BimModell {
     importiertAm: new Date().toISOString(),
     elemente: [...elemente.values()],
   };
+  return { modell, ...(mitNetz ? { netz: netzPacken(roh) } : {}) };
+}
+
+/** Netz kompakt ablegen: ganzzahlige cm relativ zum kleinsten Punkt, gleiche Punkte je Bauteil zusammengefasst */
+function netzPacken(roh: { gid: string; klasse: string; punkte: number[]; dreiecke: number[] }[]): BimNetz {
+  let mx = Infinity, my = Infinity, mz = Infinity;
+  for (const r of roh) for (let i = 0; i < r.punkte.length; i += 3) { mx = Math.min(mx, r.punkte[i]!); my = Math.min(my, r.punkte[i + 1]!); mz = Math.min(mz, r.punkte[i + 2]!); }
+  if (!Number.isFinite(mx)) mx = my = mz = 0;
+  const netz: BimNetz = { ursprung: [mx, my, mz], punkte: [], dreiecke: [], teile: [] };
+  for (const r of roh) {
+    const karte = new Map<string, number>();
+    const von = netz.dreiecke.length;
+    const idx = (i: number) => {
+      const x = Math.round((r.punkte[i * 3]! - mx) * 100), y = Math.round((r.punkte[i * 3 + 1]! - my) * 100), z = Math.round((r.punkte[i * 3 + 2]! - mz) * 100);
+      const k = `${x},${y},${z}`;
+      let n = karte.get(k);
+      if (n === undefined) { n = netz.punkte.length / 3; netz.punkte.push(x, y, z); karte.set(k, n); }
+      return n;
+    };
+    for (let t = 0; t < r.dreiecke.length; t += 3) {
+      const a = idx(r.dreiecke[t]!), b = idx(r.dreiecke[t + 1]!), c = idx(r.dreiecke[t + 2]!);
+      if (a !== b && b !== c && a !== c) netz.dreiecke.push(a, b, c);
+    }
+    if (netz.dreiecke.length > von) netz.teile.push({ gid: r.gid, klasse: r.klasse, von, anzahl: netz.dreiecke.length - von });
+  }
+  return netz;
 }
 
 function materialName(m: StepEntitaet | undefined, get: (id: number | undefined) => StepEntitaet | undefined, tiefe = 0): string | undefined {

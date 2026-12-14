@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   allePositionen, bimFiltern, bimMengenarten, bimMengeVorschlag, bimRegelAnwenden, bimRegelZeilenEntfernen, bimZuordnungen,
-  ifcLesen, importOnlv, neueBimRegel, rechnungAnlegen, rechnungsMenge,
+  ifcLesen, ifcLesenMitNetz, importOnlv, neueBimRegel, rechnungAnlegen, rechnungsMenge,
 } from '../src/index.js';
 import { stepText } from '../src/bim/step.js';
 import { exportBimXlsx } from '../src/export/bim.js';
@@ -21,11 +21,17 @@ describe('IFC einlesen', () => {
     // Exemplarwert hat Vorrang vor dem Typ
     expect(m.elemente.find((e) => e.name === 'Wand-002')!.eigenschaften['Pset_WallCommon.IsExternal']).toBe('nein');
     // Extrusion in mm: 5 × 0,25 × 2,8; gedreht → Länge/Breite trotzdem richtig
-    expect(w1.mengen['Volumen']!.wert).toBeCloseTo(3.5, 6);
+    expect(w1.mengen['Volumen brutto']!.wert).toBeCloseTo(3.5, 6);
+    // Öffnung 1,20 × 1,30 abgezogen (Tiefe auf die Wanddicke begrenzt)
+    expect(w1.mengen['Volumen']!.wert).toBeCloseTo(3.5 - 1.56 * 0.25, 6);
+    expect(w1.mengen['Öffnungsfläche']!.wert).toBeCloseTo(1.56, 6);
+    expect(w1.mengen['Öffnungen']!.wert).toBe(1);
     expect(w1.mengen['Länge']!.wert).toBeCloseTo(5, 6);
     expect(w1.mengen['Breite']!.wert).toBeCloseTo(0.25, 6);
     expect(w1.mengen['Höhe']!.wert).toBeCloseTo(2.8, 6);
-    expect(w1.mengen['Seitenfläche']!.wert).toBeCloseTo(14, 6);
+    expect(w1.mengen['Seitenfläche brutto']!.wert).toBeCloseTo(14, 6);
+    expect(w1.mengen['Seitenfläche']!.wert).toBeCloseTo(14 - 1.56, 6);
+    expect(m.elemente.find((e) => e.name === 'Wand-002')!.mengen['Öffnungen']).toBeUndefined();
     const d = m.elemente.find((e) => e.klasse === 'IfcSlab')!;
     expect(d).toMatchObject({ geschoss: 'Obergeschoß', material: 'Stahlbeton C25/30' });
     expect(d.mengen['Volumen']!.wert).toBeCloseTo(4, 6);
@@ -35,6 +41,14 @@ describe('IFC einlesen', () => {
     expect(f.mengen['Area']).toEqual({ wert: 1.56, art: 'flaeche' });
     expect(f.mengen['Perimeter']).toEqual({ wert: 5, art: 'laenge' });
     expect(stepText("Gr\\X2\\00FC\\X0\\n 'x'' \\S\\d")).toBe("Grün 'x' ä");
+  });
+
+  it('liefert ein Dreiecksnetz für die 3D-Ansicht', () => {
+    const { modell: m, netz } = ifcLesenMitNetz(readFileSync(new URL('./fixtures/beispiel.ifc', import.meta.url), 'utf8'), 'beispiel.ifc');
+    expect(netz!.teile.map((t) => t.klasse).sort()).toEqual(['IfcSlab', 'IfcWall', 'IfcWall']);
+    const w = netz!.teile.find((t) => t.gid === m.elemente.find((e) => e.name === 'Wand-001')!.gid)!;
+    expect(w.anzahl / 3).toBe(12); // Quader: 6 Seiten × 2 Dreiecke
+    expect(Math.max(...netz!.punkte.filter((_, i) => i % 3 === 2))).toBe(580); // OG-Decke bis 3,00 + Wand 2,80 in cm
   });
 
   it('lehnt fremde Dateien ab', () => {
@@ -57,15 +71,15 @@ describe('Zuordnung zu Positionen', () => {
 
     const r = neueBimRegel(m.id, key1, { klassen: ['IfcWall'] }, 'Volumen', 'geschoss');
     p1!.pos.mengenermittlung = [{ id: 'hand', formel: '1,5', text: 'händisch' }];
-    expect(bimRegelAnwenden(lv, m, r)).toEqual({ zeilen: 2, summe: '6.300' });
-    expect(p1!.pos.menge).toBe('7.800');
+    expect(bimRegelAnwenden(lv, m, r)).toEqual({ zeilen: 2, summe: '5.910' }); // Wand-001 mit abgezogener Öffnung
+    expect(p1!.pos.menge).toBe('7.410');
     expect(p1!.pos.mengenermittlung!.map((z) => z.text)).toEqual(['händisch', 'Erdgeschoß (1 Bauteil, BIM)', 'Obergeschoß (1 Bauteil, BIM)']);
     // erneut anwenden ersetzt nur die BIM-Zeilen
     r.faktor = '1,1';
     r.gruppierung = 'element';
     bimRegelAnwenden(lv, m, r);
     expect(p1!.pos.mengenermittlung).toHaveLength(3);
-    expect(p1!.pos.menge).toBe('8.430');
+    expect(p1!.pos.menge).toBe('8.001');
     expect(bimZuordnungen(m, [r]).get('2Wall00000000000000001')).toEqual([key1]);
 
     // Rechnungsausmaß

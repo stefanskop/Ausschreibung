@@ -174,6 +174,7 @@ const MIGRATIONS: string[] = [
      geaendert_am TIMESTAMPTZ NOT NULL DEFAULT now(),
      PRIMARY KEY (art, id)
    );`,
+  `ALTER TABLE bim_modelle ADD COLUMN netz TEXT;`,
 ];
 
 async function migrate(db: Db): Promise<void> {

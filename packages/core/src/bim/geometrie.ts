@@ -4,6 +4,7 @@
  * den Gaußschen Satz, Extrusionskörper über Profilfläche × Tiefe. Länge,
  * Breite und Höhe aus dem kleinsten achsparallelen Rechteck im Grundriss.
  */
+import earcut from 'earcut';
 import { istRef, type StepEntitaet, type StepWert } from './step.js';
 
 type V3 = [number, number, number];
@@ -234,6 +235,37 @@ export class IfcGeometrie {
       return out.length ? out : undefined;
     }
     return undefined;
+  }
+
+  /** Dreiecksnetz für die 3D-Ansicht: Eckpunkte (x, y, z hintereinander) und Dreiecke (Indizes) */
+  dreiecke(items: (StepEntitaet | undefined)[], m: M): { punkte: number[]; dreiecke: number[] } {
+    const fl: Flaeche[] = [];
+    const vol = { v: 0 };
+    for (const it of items) this.flaechen(it, m, fl, vol);
+    const punkte: number[] = [];
+    const dreiecke: number[] = [];
+    for (const f of fl) {
+      if (f.aussen.length < 3) continue;
+      const basis = punkte.length / 3;
+      if (f.aussen.length === 3 && !f.loecher.length) {
+        for (const p of f.aussen) punkte.push(p[0], p[1], p[2]);
+        dreiecke.push(basis, basis + 1, basis + 2);
+        continue;
+      }
+      // In die Ebene projizieren (größte Normalenkomponente weglassen) und triangulieren
+      const n = vektorflaeche(f.aussen);
+      const ax = Math.abs(n[0]) >= Math.abs(n[1]) && Math.abs(n[0]) >= Math.abs(n[2]) ? 0 : Math.abs(n[1]) >= Math.abs(n[2]) ? 1 : 2;
+      const [u, v] = ax === 0 ? [1, 2] : ax === 1 ? [2, 0] : [0, 1];
+      const alle = [f.aussen, ...f.loecher];
+      const flach: number[] = [];
+      const loecher: number[] = [];
+      for (const [i, ring] of alle.entries()) {
+        if (i > 0) loecher.push(flach.length / 2);
+        for (const p of ring) { flach.push(p[u]!, p[v]!); punkte.push(p[0], p[1], p[2]); }
+      }
+      for (const i of earcut(flach, loecher.length ? loecher : undefined, 2)) dreiecke.push(basis + i);
+    }
+    return { punkte, dreiecke };
   }
 
   /** Mengen aus einer Liste von Darstellungselementen (Platzierung m) */
