@@ -6,7 +6,7 @@ import { zusammenstellung } from './calc.js';
 import { abrechnungsstand } from './abrechnung.js';
 import { allePositionen } from './lv-ops.js';
 import { newId, type Leistungsverzeichnis, type Position } from './model.js';
-import { betrag, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
+import { betrag, divRound, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
 import { positionsSchluessel } from './vergabe.js';
 
 export const KOSTENGRUPPEN: { kg: string; titel: string }[] = [
@@ -37,8 +37,20 @@ export interface KostenEintrag {
   betrag?: string;
 }
 
+/** Festgeschriebener Stand einer Kostenstufe (Summen je Hauptkostengruppe) */
+export interface KostenStand {
+  id: string;
+  stufe?: (typeof KOSTENSTUFEN)[number];
+  datum: string;
+  bezeichnung?: string;
+  /** Hauptkostengruppe → Betrag netto */
+  summen: Record<string, string>;
+}
+
 export interface Kostenplan {
   stufe?: (typeof KOSTENSTUFEN)[number];
+  /** Festgeschriebene Stände (Kostenrahmen, Kostenschätzung, …) zum Vergleich */
+  staende?: KostenStand[];
   /** Stand (Datum) */
   stand?: string;
   /** Bezugsgröße, z.B. Brutto-Grundfläche in m² */
@@ -146,6 +158,90 @@ export function kostenverfolgung(plan: Kostenplan, lvs: LvKennzahlen[]): Kostenv
     },
     ohneKostengruppe: lvs.filter((l) => !hauptgruppe(l.kostengruppe)),
   };
+}
+
+/** Summen des Kostenplans je Hauptkostengruppe */
+export function kostenplanSummen(plan: Kostenplan): Record<string, string> {
+  const m = new Map<string, bigint>();
+  for (const e of plan.eintraege) {
+    const kg = hauptgruppe(e.kg);
+    if (!kg) continue;
+    m.set(kg, (m.get(kg) ?? 0n) + toScaled(eintragsBetrag(e), 2));
+  }
+  return Object.fromEntries([...m].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, fromScaled(v, 2)]));
+}
+
+/** Aktuellen Stand des Kostenplans festschreiben (z.B. beim Abschluss der Kostenschätzung) */
+export function kostenstandFestschreiben(plan: Kostenplan, datum = new Date().toISOString().slice(0, 10), bezeichnung?: string): KostenStand {
+  const st: KostenStand = { id: newId('ks'), stufe: plan.stufe, datum, bezeichnung, summen: kostenplanSummen(plan) };
+  (plan.staende ??= []).push(st);
+  return st;
+}
+
+/** Anteile der Hauptkostengruppen in % (z.B. aus einem abgeschlossenen Projekt als Vorlage) */
+export function kostenAnteile(summen: Record<string, string>): Record<string, string> {
+  const gesamt = Object.values(summen).reduce((s, v) => s + toScaled(v, 2), 0n);
+  if (gesamt === 0n) return {};
+  return Object.fromEntries(Object.entries(summen).filter(([, v]) => toScaled(v, 2) !== 0n)
+    .map(([kg, v]) => [kg, fromScaled(divRound(toScaled(v, 2) * 1000000n, gesamt), 4)]));
+}
+
+/**
+ * Kostenschätzung über den Gesamtbetrag: verteilt einen Betrag nach Prozentsätzen auf die
+ * Hauptkostengruppen. Die Beträge werden auf Euro gerundet; die Rundungsdifferenz trägt die
+ * größte Gruppe, damit die Summe dem Gesamtbetrag entspricht.
+ */
+export function kostenschaetzungVerteilen(gesamt: string, anteile: Record<string, string>, o: { bgf?: string; bezeichnung?: string } = {}): KostenEintrag[] {
+  const g = toScaled(gesamt, 2);
+  const liste = Object.entries(anteile).filter(([, p]) => toScaled(p, 4) !== 0n).sort(([a], [b]) => a.localeCompare(b));
+  const summeP = liste.reduce((s, [, p]) => s + toScaled(p, 4), 0n);
+  if (!liste.length || summeP === 0n) return [];
+  const betraege = liste.map(([kg, p]) => ({ kg, b: divRound(divRound(g * toScaled(p, 4), summeP), 100n) * 100n }));
+  const diff = g - betraege.reduce((s, x) => s + x.b, 0n);
+  const groesste = betraege.reduce((m, x) => (x.b > m.b ? x : m), betraege[0]!);
+  groesste.b += diff;
+  return betraege.map(({ kg, b }) => {
+    const titel = KOSTENGRUPPEN.find((k) => k.kg === kg)?.titel ?? '';
+    const e: KostenEintrag = { id: newId('k'), kg, bezeichnung: `${o.bezeichnung ?? 'Kostenschätzung'}: ${titel}`.trim(), betrag: fromScaled(b, 2) };
+    if (o.bgf && toScaled(o.bgf, 2) > 0n) { e.menge = normalizeDecimal(o.bgf); e.einheit = 'm² BGF'; e.kennwert = fromScaled(divRound(b * 100n, toScaled(o.bgf, 2)), 2); }
+    return e;
+  });
+}
+
+/** Kostenplan-Einträge aus Tabellenzeilen (Excel/CSV): KG | Bezeichnung | Menge | EH | Kennwert | Betrag */
+export function kostenEintraegeAusZeilen(zeilen: unknown[][]): { eintraege: KostenEintrag[]; uebersprungen: number } {
+  const txt = (v: unknown) => (v === undefined || v === null ? '' : typeof v === 'object' && 'result' in (v as object) ? String((v as { result: unknown }).result ?? '') : String(v)).trim();
+  const zahl = (v: unknown) => {
+    if (typeof v === 'number') return normalizeDecimal(String(v));
+    const t = txt(v).replace(/\s|€/g, '');
+    if (!t) return undefined;
+    return normalizeDecimal(t);
+  };
+  // Kopfzeile suchen
+  let start = 0;
+  const kopf = zeilen.findIndex((z) => z.some((c) => /^(kg|kostengruppe)$/i.test(txt(c))));
+  let sp = { kg: 0, bez: 1, menge: 2, eh: 3, kw: 4, betrag: 5 };
+  if (kopf >= 0) {
+    const k = zeilen[kopf]!.map((c) => txt(c).toLowerCase());
+    const finde = (re: RegExp, d: number) => { const i = k.findIndex((c) => re.test(c)); return i >= 0 ? i : d; };
+    sp = { kg: finde(/^(kg|kostengruppe)$/, 0), bez: finde(/bezeichnung|text/, 1), menge: finde(/^menge/, 2), eh: finde(/^(eh|einheit)/, 3), kw: finde(/kennwert|einheitspreis|ep/, 4), betrag: finde(/betrag|summe|kosten/, 5) };
+    start = kopf + 1;
+  }
+  const eintraege: KostenEintrag[] = [];
+  let uebersprungen = 0;
+  for (const z of zeilen.slice(start)) {
+    const kg = txt(z[sp.kg]);
+    if (/^summe/i.test(txt(z[sp.bez])) || /^summe/i.test(kg)) continue;
+    if (!/^\d/.test(kg)) { if (z.some((c) => txt(c))) uebersprungen++; continue; }
+    const e: KostenEintrag = { id: newId('k'), kg, bezeichnung: txt(z[sp.bez]) };
+    const menge = zahl(z[sp.menge]), kw = zahl(z[sp.kw]), b = zahl(z[sp.betrag]);
+    if (menge) e.menge = menge;
+    if (txt(z[sp.eh])) e.einheit = txt(z[sp.eh]);
+    if (kw) e.kennwert = kw;
+    if (b && !(menge && kw && toScaled(betrag(menge, kw), 2) === toScaled(b, 2))) e.betrag = b;
+    eintraege.push(e);
+  }
+  return { eintraege, uebersprungen };
 }
 
 // ---------------------------------------------------------------------------

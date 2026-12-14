@@ -207,6 +207,13 @@ Teil 2 ✅ – im LV unter „Unternehmer“ und im Bereich „Angebotsbuch“:
 - **Prüfung vor dem Datenträger-Export** (ONLV, GAEB): Fehler werden vor dem Export gemeldet, das Prüfprotokoll bleibt
   eingeblendet und springt per Klick zur Position (auch in „Datenträger prüfen“ für das eigene LV)
 
+### Phase 17 – Kostenmanagement vertiefen ✅
+- **Kostenschätzung über den Gesamtbetrag** oder Kennwert × BGF, verteilt nach Prozentsätzen je Kostengruppe;
+  Prozentsätze aus dem Kostenplan eines anderen Projekts übernehmbar; Beträge auf Euro, Summe stimmt exakt
+- **Kostenstände festschreiben** (je Kostenstufe) und mit dem aktuellen Kostenplan vergleichen
+- **Excel-Ausgabe** (Kostenplan, Kostenverfolgung, Kostenstände) und **Excel/CSV-Einlesen** des Kostenplans
+- Auftrags-, Rechnungs- und Zahlungsverwaltung je Auftragnehmer bleibt im Projektkonto
+
 Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektmanagement ab (Anbindung statt Doppelung).
 
 ## Offene Punkte
