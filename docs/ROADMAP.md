@@ -170,7 +170,7 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
 - **Offen, weil Normtext bzw. Beispieldateien fehlen**: B 2114/REB 23.003,
   Altformate B 2063/B 2062. Mit der Norm oder je einer Beispieldatei lassen sie sich anbinden.
 
-### Phase 14 – Unternehmerseite (in Arbeit)
+### Phase 14 – Unternehmerseite ✅
 Teil 1 ✅ – Stammdaten (projektübergreifend, eigener Bereich „Stammdaten“):
 - **Preislisten** aus DATANORM 4 (A-/B-Sätze, Löschsätze, Preiseinheit, Codepage 850), Excel oder CSV; Artikelsuche,
   Rabatte je Rabattgruppe, Nettopreis je Einheit
@@ -179,8 +179,13 @@ Teil 1 ✅ – Stammdaten (projektübergreifend, eigener Bereich „Stammdaten�
 - **Lieferanten und Nachunternehmer** mit Gewerken, Sperrvermerk und Beurteilung (Qualität, Termintreue, Preis, Kommunikation)
 - **Bauelemente** (Baudatenbank): Positionen mit Mengenfaktor speichern und mit einer Menge in eine ULG einfügen
 
-Teil 2 (offen): Nachunternehmer-Preisanfragen mit Preisspiegel und Übernahme in die Kalkulation, Stundenvorgabe,
-Controlling (Soll/Ist), Angebotsbuch
+Teil 2 ✅ – im LV unter „Unternehmer“ und im Bereich „Angebotsbuch“:
+- **Nachunternehmer-Anfragen** mit Leistungsumfang, Teil-LV zum Auspreisen, Einlesen des ausgepreisten LV (ONLV, GAEB, Excel),
+  Preisspiegel mit Nachlass, Bestpreis und Rang (Excel), Übernahme als Fremdleistung in die Kalkulation (mit eigenem Zuschlag)
+- **Stundenvorgabe** aus Aufwandswert × LV-Menge bzw. Leistungsstand, je LG, Arbeitstage der Partie (Excel)
+- **Soll-Ist-Vergleich** je LG: Leistung, Soll-Stunden und Soll-Kosten je Kostenart aus der Kalkulation, Ist-Buchungen,
+  Abweichung und Ergebnis; Leistungsstand je Position oder aus der letzten Rechnung (Excel)
+- **Angebotsbuch** über alle LVs: Status, Abgabe, Bindefrist, Summe, Bestbieter, Abstand, Rang, Trefferquote (Excel)
 
 Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektmanagement ab (Anbindung statt Doppelung).
 

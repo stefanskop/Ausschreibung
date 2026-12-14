@@ -9,6 +9,7 @@ import { PartnerSeite } from './Partner';
 import { ProjektkontoSeite } from './Projektkonto';
 import { Schnittstellen } from './Schnittstellen';
 import { Stammdaten } from './Stammdaten';
+import { Angebotsbuch } from './Angebotsbuch';
 
 export const BenutzerContext = createContext<Benutzer | null>(null);
 export const useBenutzer = () => useContext(BenutzerContext);
@@ -16,7 +17,7 @@ export const darfBearbeiten = (b: Benutzer | null) => !b || b.rolle !== 'leser';
 
 export type ProjektModulSeite = 'kosten' | 'bautagebuch' | 'partner' | 'konto';
 export const PROJEKT_MODUL_TITEL: Record<ProjektModulSeite, string> = { kosten: 'Kosten & Budget', bautagebuch: 'Bautagebuch', partner: 'Projektpartner', konto: 'Projektkonto' };
-type Seite = { typ: 'start'; tab: 'lv' | 'lb' } | { typ: 'lv'; id: string } | { typ: 'benutzer' } | { typ: 'schnittstellen' } | { typ: 'stammdaten' } | { typ: 'projekt'; projektId: string; modul: ProjektModulSeite };
+type Seite = { typ: 'start'; tab: 'lv' | 'lb' } | { typ: 'lv'; id: string } | { typ: 'benutzer' } | { typ: 'schnittstellen' } | { typ: 'stammdaten' } | { typ: 'angebotsbuch' } | { typ: 'projekt'; projektId: string; modul: ProjektModulSeite };
 
 function seiteAusUrl(): Seite {
   const q = new URLSearchParams(location.search);
@@ -24,6 +25,7 @@ function seiteAusUrl(): Seite {
   if (q.get('seite') === 'benutzer') return { typ: 'benutzer' };
   if (q.get('seite') === 'schnittstellen') return { typ: 'schnittstellen' };
   if (q.get('seite') === 'stammdaten') return { typ: 'stammdaten' };
+  if (q.get('seite') === 'angebotsbuch') return { typ: 'angebotsbuch' };
   if (q.get('kosten')) return { typ: 'projekt', projektId: q.get('kosten')!, modul: 'kosten' };
   if (q.get('projekt')) return { typ: 'projekt', projektId: q.get('projekt')!, modul: (q.get('modul') as ProjektModulSeite) ?? 'kosten' };
   return { typ: 'start', tab: q.get('seite') === 'lb' ? 'lb' : 'lv' };
@@ -58,7 +60,7 @@ export function App() {
 
   const setSeite = (s: Seite) => {
     setSeiteState(s);
-    const q = s.typ === 'lv' ? `?lv=${s.id}` : s.typ === 'projekt' ? `?projekt=${s.projektId}&modul=${s.modul}` : s.typ === 'benutzer' ? '?seite=benutzer' : s.typ === 'schnittstellen' ? '?seite=schnittstellen' : s.typ === 'stammdaten' ? '?seite=stammdaten' : s.tab === 'lb' ? '?seite=lb' : location.pathname;
+    const q = s.typ === 'lv' ? `?lv=${s.id}` : s.typ === 'projekt' ? `?projekt=${s.projektId}&modul=${s.modul}` : s.typ === 'benutzer' ? '?seite=benutzer' : s.typ === 'schnittstellen' ? '?seite=schnittstellen' : s.typ === 'stammdaten' ? '?seite=stammdaten' : s.typ === 'angebotsbuch' ? '?seite=angebotsbuch' : s.tab === 'lb' ? '?seite=lb' : location.pathname;
     history.replaceState(null, '', q);
   };
 
@@ -123,6 +125,7 @@ export function App() {
             <nav className="tabs">
               <button className={seite.typ === 'start' && seite.tab === 'lv' ? 'active' : ''} onClick={() => setSeite({ typ: 'start', tab: 'lv' })}>Leistungsverzeichnisse</button>
               <button className={seite.typ === 'start' && seite.tab === 'lb' ? 'active' : ''} onClick={() => setSeite({ typ: 'start', tab: 'lb' })}>Leistungsbücher</button>
+              <button className={seite.typ === 'angebotsbuch' ? 'active' : ''} onClick={() => setSeite({ typ: 'angebotsbuch' })}>Angebotsbuch</button>
               <button className={seite.typ === 'stammdaten' ? 'active' : ''} onClick={() => setSeite({ typ: 'stammdaten' })}>Stammdaten</button>
               {benutzer?.rolle === 'admin' && status.anmeldungAktiv && (
                 <button className={seite.typ === 'benutzer' ? 'active' : ''} onClick={() => setSeite({ typ: 'benutzer' })}>Benutzer</button>
@@ -142,6 +145,8 @@ export function App() {
           </header>
           {seite.typ === 'benutzer' ? (
             <Benutzerverwaltung />
+          ) : seite.typ === 'angebotsbuch' ? (
+            <Angebotsbuch onOpen={(id) => setSeite({ typ: 'lv', id })} />
           ) : seite.typ === 'stammdaten' ? (
             <Stammdaten />
           ) : seite.typ === 'schnittstellen' ? (

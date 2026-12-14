@@ -31,3 +31,20 @@ describe('Stammdaten über die API', async () => {
     expect((await app.inject('/api/stammdaten/betriebsmittel')).json()).toHaveLength(0);
   });
 });
+
+describe('Unternehmerseite über die API', async () => {
+  const { readFileSync } = await import('node:fs');
+  const app = await buildApp({ repo: new FileLvRepository(join(dir, 'lv2')) });
+  it('liefert Angebotsbuch und Auswertungen', async () => {
+    const onlv = readFileSync(join(__dirname, '../../../packages/core/test/fixtures/beispiel.onlv'));
+    const imp = (await app.inject({ method: 'POST', url: '/api/lvs/import?dateiname=a.onlv', payload: onlv, headers: bin })).json();
+    const s = imp as { lv: Record<string, unknown>; version: number };
+    s.lv.angebot = { status: 'abgegeben', nr: 'A-1', abgabeAm: '2026-12-01' };
+    expect((await app.inject({ method: 'PUT', url: `/api/lvs/${s.lv.id}`, payload: { lv: s.lv, version: s.version } })).statusCode).toBe(200);
+    const buch = (await app.inject('/api/angebotsbuch')).json();
+    expect(buch).toHaveLength(1);
+    expect(buch[0]).toMatchObject({ nr: 'A-1', status: 'abgegeben' });
+    expect((await app.inject('/api/angebotsbuch/xlsx')).statusCode).toBe(200);
+    for (const f of ['nu-preisspiegel-xlsx', 'stundenvorgabe-xlsx', 'controlling-xlsx']) expect((await app.inject(`/api/lvs/${s.lv.id}/export/${f}`)).statusCode).toBe(200);
+  });
+});

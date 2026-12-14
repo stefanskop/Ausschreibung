@@ -60,6 +60,8 @@ import { exportDocx } from '@ausschreibung/core/export/docx';
 import { exportAbcXlsx, exportPreisspiegelLgPdf, exportPreisspiegelPdf, exportPreisspiegelXlsx } from '@ausschreibung/core/export/preisspiegel';
 import { exportLeistungsmeldungXlsx, exportRechnungPdf } from '@ausschreibung/core/export/rechnung';
 import { exportEbInterface } from '@ausschreibung/core/export/ebinterface';
+import { exportAngebotsbuchXlsx, exportControllingXlsx, exportNuPreisspiegelXlsx, exportStundenvorgabeXlsx } from '@ausschreibung/core/export/unternehmer';
+import { angebotsbuchEintrag, type AngebotsbuchEintrag } from '@ausschreibung/core';
 import { exportLvVergleichPdf, exportLvVergleichXlsx, exportNachtragshistoriePdf, exportTopsXlsx, exportUebersetzungXlsx, uebersetzungAusXlsx } from '@ausschreibung/core/export/werkzeuge';
 import { datentraegerPruefen, exportOnre, lvAusOnre, lvInZweitsprache, onreLesen, teilLv } from '@ausschreibung/core';
 import { csvZeilen, lvAusCsv, lvAusXlsx, zeilenAusXlsx } from '@ausschreibung/core/tabelle-import';
@@ -472,6 +474,26 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
       ? await repo.list({ art: 'leistungsbuch', externeId: req.query.externeId })
       : await repo.list({ ohneLeistungsbuecher: true, projektId: req.query.projekt, externeId: req.query.externeId });
     return liste.filter((l) => sieht(req, l));
+  });
+
+  /** Angebotsbuch: alle sichtbaren LVs mit Angebotsdaten (Unternehmerseite) */
+  const angebotsbuch = async (req: FastifyRequest): Promise<AngebotsbuchEintrag[]> => {
+    const out: AngebotsbuchEintrag[] = [];
+    for (const l of (await repo.list({ ohneLeistungsbuecher: true })).filter((x) => sieht(req, x))) {
+      const s = await repo.get(l.id).catch(() => undefined);
+      const e = s?.lv.angebot ? angebotsbuchEintrag(s.lv, zusammenstellung(s.lv).gesamtpreisNetto) : undefined;
+      if (e) out.push(e);
+    }
+    return out.sort((a, b) => (b.abgabeAm ?? '').localeCompare(a.abgabeAm ?? '') || (b.nr ?? '').localeCompare(a.nr ?? '', 'de', { numeric: true }));
+  };
+  app.get('/api/angebotsbuch', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    return angebotsbuch(req);
+  });
+  app.get('/api/angebotsbuch/xlsx', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    return reply.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .header('Content-Disposition', 'attachment; filename="Angebotsbuch.xlsx"').send(await exportAngebotsbuchXlsx(await angebotsbuch(req)));
   });
 
   // --- Projekte -------------------------------------------------------------
@@ -1165,6 +1187,12 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           } catch (e) {
             return reply.code(404).send({ fehler: (e as Error).message });
           }
+        case 'nu-preisspiegel-xlsx':
+          return send(await exportNuPreisspiegelXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'NU-Preisspiegel');
+        case 'stundenvorgabe-xlsx':
+          return send(await exportStundenvorgabeXlsx(lv, { basis: (req.query as Record<string, string>).basis === 'leistung' ? 'leistung' : 'lv' }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Stundenvorgabe');
+        case 'controlling-xlsx':
+          return send(await exportControllingXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Soll-Ist');
         case 'onre':
           try {
             const nr = Number(req.query.nr);

@@ -10,7 +10,9 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 
 > **Zum Ausprobieren unter Windows** (ohne Programmierkenntnisse): siehe [ANLEITUNG-TEST.md](ANLEITUNG-TEST.md).
 
-**Phase 14 Teil 1 (Stammdaten der Unternehmerseite)**
+**Phase 14 (Unternehmerseite)**
+
+- **Nachunternehmer-Anfragen** mit Teil-LV, Preisspiegel und Übernahme in die Kalkulation, **Stundenvorgabe**, **Soll-Ist-Vergleich**, **Angebotsbuch**
 
 - **Preislisten** aus DATANORM, Excel oder CSV mit Artikelsuche und Rabattgruppen, **Betriebsmittel** mit Preiswartung
 - Kalkulation mit Komponenten aus den Betriebsmitteln und Preisaktualisierung, **Lieferanten/Nachunternehmer** mit Beurteilung, **Bauelemente**

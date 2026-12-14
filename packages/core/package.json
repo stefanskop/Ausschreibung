@@ -21,7 +21,8 @@
     "./export/bim": "./src/export/bim.ts",
     "./export/aufmassblatt": "./src/export/aufmassblatt.ts",
     "./export/ebinterface": "./src/export/ebinterface.ts",
-    "./export/werkzeuge": "./src/export/werkzeuge.ts"
+    "./export/werkzeuge": "./src/export/werkzeuge.ts",
+    "./export/unternehmer": "./src/export/unternehmer.ts"
   },
   "scripts": {
     "test": "vitest run",

@@ -35,3 +35,4 @@ export * from './lv-werkzeuge.js';
 export * from './austausch.js';
 export * from './stammdaten.js';
 export * from './onre.js';
+export * from './unternehmer.js';

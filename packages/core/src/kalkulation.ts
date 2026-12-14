@@ -72,6 +72,8 @@ export interface Komponente {
   zuschlagProzent?: string;
   /** Verweis auf ein Betriebsmittel der Stammdaten (Preis aktualisierbar) */
   betriebsmittelId?: string;
+  /** Aus dieser Nachunternehmer-Anfrage übernommen */
+  nuAnfrageId?: string;
 }
 
 export interface PositionsKalkulation {

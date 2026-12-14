@@ -51,6 +51,7 @@ import { LeistungsbuchDialog } from './LeistungsbuchDialog';
 import { Vergabe } from './Vergabe';
 import { Abrechnung } from './Abrechnung';
 import { Werkzeuge } from './Werkzeuge';
+import { Unternehmer } from './Unternehmer';
 import { Kalkulation } from './Kalkulation';
 import { Bim } from './Bim';
 import { AusmassEditor, VariablenEditor } from './Ausmass';
@@ -95,7 +96,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const [posId, setPosId] = useState<string | null>(null);
   const [markiert, setMarkiert] = useState<Set<string>>(new Set());
   const anker = useRef<string | null>(null);
-  const [ansicht, setAnsicht] = useState<'lv' | 'kenndaten' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge'>('lv');
+  const [ansicht, setAnsicht] = useState<'lv' | 'kenndaten' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer'>('lv');
   const [preise, setPreise] = useState<Record<string, Preisstatistik> | null>(null);
   const [suche, setSuche] = useState('');
   const [projekte, setProjekte] = useState<Projekt[]>([]);
@@ -415,6 +416,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
           {lv.art !== 'leistungsbuch' && <button className={ansicht === 'kalkulation' ? 'active' : ''} onClick={() => setAnsicht('kalkulation')}>Kalkulation</button>}
           {lv.art === 'angebots-lv' && <button className={ansicht === 'abrechnung' ? 'active' : ''} onClick={() => setAnsicht('abrechnung')}>Abrechnung</button>}
           {!istLb && <button className={ansicht === 'bim' ? 'active' : ''} onClick={() => setAnsicht('bim')}>BIM</button>}
+          {!istLb && <button className={ansicht === 'unternehmer' ? 'active' : ''} onClick={() => setAnsicht('unternehmer')} title="Angebot, Nachunternehmer, Stundenvorgabe, Soll-Ist">Unternehmer</button>}
           {!istLb && <button className={ansicht === 'werkzeuge' ? 'active' : ''} onClick={() => setAnsicht('werkzeuge')}>Werkzeuge</button>}
         </nav>
         <span className="spacer" />
@@ -551,6 +553,9 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       )}
       {ansicht === 'bim' && (
         <Bim lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} />
+      )}
+      {ansicht === 'unternehmer' && (
+        <Unternehmer lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} />
       )}
       {ansicht === 'werkzeuge' && (
         <Werkzeuge lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} />
