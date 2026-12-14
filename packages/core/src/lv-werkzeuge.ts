@@ -419,3 +419,58 @@ export function mengeNachSchluessel(p: Position, anteile: Record<string, string>
   });
 }
 
+
+// ---------------------------------------------------------------------------
+// Prognosemengen
+
+/** Prognosemenge = LV-Menge × Faktor (z.B. 1,10 für 10 % Mehrmenge), wahlweise nur leere und nur in bestimmten LGs */
+export function prognoseBerechnen(lv: Leistungsverzeichnis, o: { faktor: string; nurLeere?: boolean; lgs?: string[] }): number {
+  const f = toScaled(o.faktor, 6);
+  let n = 0;
+  for (const k of allePositionen(lv)) {
+    if (k.pos.einheit === undefined || k.pos.menge === undefined) continue;
+    if (o.lgs?.length && !o.lgs.includes(k.lg.nr)) continue;
+    if (o.nurLeere && k.pos.prognoseMenge !== undefined) continue;
+    k.pos.prognoseMenge = fromScaled(divRound(toScaled(k.pos.menge, 3) * f, 10n ** 6n), 3);
+    n++;
+  }
+  return n;
+}
+
+export type PrognoseQuelle = 'prognose' | 'menge' | 'abgerechnet';
+
+/**
+ * Prognosemengen aus einem anderen LV übernehmen (nach Positionsnummer): dessen Prognosemengen,
+ * LV-Mengen oder die Mengen seiner letzten Rechnung (z.B. aus einem vergleichbaren, abgerechneten Projekt).
+ */
+export function prognoseAusLv(ziel: Leistungsverzeichnis, quelle: Leistungsverzeichnis, o: { aus: PrognoseQuelle; nurLeere?: boolean; mengeAus?: (key: string) => string | undefined }): { uebernommen: number; nichtGefunden: string[] } {
+  const karte = new Map([...allePositionen(quelle)].map((k) => [positionsSchluessel(k.nr, k.pos.mfv), k.pos]));
+  let uebernommen = 0;
+  const nichtGefunden: string[] = [];
+  for (const k of allePositionen(ziel)) {
+    if (k.pos.einheit === undefined) continue;
+    if (o.nurLeere && k.pos.prognoseMenge !== undefined) continue;
+    const key = positionsSchluessel(k.nr, k.pos.mfv);
+    const q = karte.get(key);
+    const wert = o.aus === 'abgerechnet' ? o.mengeAus?.(key) : o.aus === 'menge' ? q?.menge : q?.prognoseMenge;
+    if (!q || wert === undefined) { if (!q) nichtGefunden.push(key); continue; }
+    k.pos.prognoseMenge = normalizeDecimal(wert);
+    uebernommen++;
+  }
+  return { uebernommen, nichtGefunden };
+}
+
+/** Prognosemengen als LV-Mengen übernehmen; Positionen mit Mengenermittlung bleiben unverändert */
+export function prognoseAlsLvMenge(lv: Leistungsverzeichnis): { geaendert: number; mitMengenermittlung: string[] } {
+  let geaendert = 0;
+  const mitMengenermittlung: string[] = [];
+  for (const k of allePositionen(lv)) {
+    if (k.pos.einheit === undefined || k.pos.prognoseMenge === undefined) continue;
+    if (k.pos.mengenermittlung?.length) { mitMengenermittlung.push(positionsSchluessel(k.nr, k.pos.mfv)); continue; }
+    const neu = fromScaled(toScaled(k.pos.prognoseMenge, 3), 3);
+    if (k.pos.menge !== undefined && toScaled(k.pos.menge, 3) === toScaled(neu, 3)) continue;
+    k.pos.menge = neu;
+    geaendert++;
+  }
+  return { geaendert, mitMengenermittlung };
+}

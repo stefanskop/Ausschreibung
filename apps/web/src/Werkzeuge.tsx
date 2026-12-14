@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   allePositionen, bauelementAusLv, bauelementEinfuegen, bieterlueckenFuellen, positionsSchluessel, type Bauelement, datentraegerPruefen, preiseAusLv, type DatentraegerBericht, formatDecimal, lvEinfuegen, lvSortieren, lvVergleichen, mengeNachSchluessel, normalizeDecimal,
-  offeneBieterluecken, preiseUmrechnen, pruefsummen, stoffgruppenAuswertung, topAuswertung, uebersetzungenUebernehmen,
+  offeneBieterluecken, preiseUmrechnen, prognoseAlsLvMenge, prognoseAusLv, prognoseBerechnen, rechnungsMenge, type PrognoseQuelle, pruefsummen, stoffgruppenAuswertung, topAuswertung, uebersetzungenUebernehmen,
   type Leistungsverzeichnis, type UmrechnenOptionen, type UmrechnenProtokoll,
 } from '@ausschreibung/core';
 import { api, stammdaten, type LvSummary } from './api';
@@ -34,6 +34,22 @@ export function Werkzeuge({ lv, schreibrecht, mutate, meldung, springen }: Props
   const [andere, setAndere] = useState<LvSummary[]>([]);
   useEffect(() => { api.list().then((l) => setAndere(l.filter((x) => x.id !== lv.id && x.art !== 'leistungsbuch'))).catch(() => setAndere([])); }, [lv.id]);
   const lvName = (x: LvSummary) => [x.lvCode, x.lvBezeichnung, x.vorhaben && `(${x.vorhaben})`].filter(Boolean).join(' ') || x.id;
+
+  // Prognosemengen
+  const [pFaktor, setPFaktor] = useState('1,10');
+  const [pNurLeere, setPNurLeere] = useState(true);
+  const [pQuelle, setPQuelle] = useState('');
+  const [pAus, setPAus] = useState<PrognoseQuelle>('abgerechnet');
+  const prognoseUebernehmen = async () => {
+    try {
+      const q = (await api.get(pQuelle)).lv;
+      const letzte = [...(q.abrechnung?.rechnungen ?? [])].sort((a, b) => b.nr - a.nr)[0];
+      if (pAus === 'abgerechnet' && !letzte) { meldung('Das gewählte LV hat keine Rechnung.', true); return; }
+      let r = { uebernommen: 0, nichtGefunden: [] as string[] };
+      mutate((d) => { r = prognoseAusLv(d, q, { aus: pAus, nurLeere: pNurLeere, mengeAus: (k) => (letzte ? rechnungsMenge(letzte, k, q) : undefined) }); });
+      meldung(`${r.uebernommen} Prognosemengen übernommen${r.nichtGefunden.length ? `, ${r.nichtGefunden.length} Positionen dort nicht vorhanden` : ''}.`);
+    } catch (e) { meldung((e as Error).message, true); }
+  };
 
   // Umrechnen
   const [art, setArt] = useState<UmrechnenOptionen['art']>('prozent');
@@ -277,6 +293,33 @@ export function Werkzeuge({ lv, schreibrecht, mutate, meldung, springen }: Props
             <button className="btn small" disabled={!lueckenText.trim()} onClick={() => { let n = 0; mutate((d) => { n = bieterlueckenFuellen(d, lueckenText.trim(), { nurPflicht }); }); meldung(`${n} Lücken gefüllt.`); }}>Leere Lücken füllen</button>
           </div>
         )}
+      </section>
+
+      <section>
+        <h3>Prognosemengen</h3>
+        <p className="muted small">Die Prognosemenge ist die erwartete tatsächliche Menge (Preisspiegel und Planung mit Prognosemengen).</p>
+        <fieldset className="plain" disabled={ro}>
+          <div className="row center wrap">
+            <label className="inline">LV-Menge ×<input className="num w6" value={pFaktor} onChange={(e) => setPFaktor(e.target.value)} /></label>
+            <button className="btn small" onClick={() => { const f = normalizeDecimal(pFaktor); if (!f) return; let n = 0; mutate((d) => { n = prognoseBerechnen(d, { faktor: f, nurLeere: pNurLeere }); }); meldung(`${n} Prognosemengen berechnet.`); }}>Berechnen</button>
+            <label className="inline"><input type="checkbox" checked={pNurLeere} onChange={(e) => setPNurLeere(e.target.checked)} /> nur leere Prognosemengen</label>
+          </div>
+          <div className="row center wrap">
+            <label className="inline">Aus LV<select value={pQuelle} onChange={(e) => setPQuelle(e.target.value)}><option value="">wählen …</option>{andere.map((x) => <option key={x.id} value={x.id}>{lvName(x)}</option>)}</select></label>
+            <select value={pAus} onChange={(e) => setPAus(e.target.value as PrognoseQuelle)}>
+              <option value="abgerechnet">abgerechnete Mengen (letzte Rechnung)</option><option value="prognose">Prognosemengen</option><option value="menge">LV-Mengen</option>
+            </select>
+            <button className="btn small" disabled={!pQuelle} onClick={() => void prognoseUebernehmen()}>Übernehmen</button>
+          </div>
+          <div className="row center">
+            <button className="btn small" onClick={() => {
+              if (!confirm('Prognosemengen als LV-Mengen übernehmen? Positionen mit Mengenermittlung bleiben unverändert. (Rückgängig mit ↶)')) return;
+              let r = { geaendert: 0, mitMengenermittlung: [] as string[] };
+              mutate((d) => { r = prognoseAlsLvMenge(d); });
+              meldung(`${r.geaendert} LV-Mengen geändert${r.mitMengenermittlung.length ? `; ${r.mitMengenermittlung.length} Positionen mit Mengenermittlung ausgelassen` : ''}.`);
+            }}>Prognosemengen als LV-Mengen übernehmen</button>
+          </div>
+        </fieldset>
       </section>
 
       <section>
