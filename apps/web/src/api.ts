@@ -1,4 +1,4 @@
-import type { BimModell, BimModellInfo, Bautagebuch, KontoAuswertung, Kostenplan, Kostenverfolgung, Partner, Projektkonto, Projektpartner, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht } from '@ausschreibung/core';
+import type { AngebotsbuchEintrag, Artikel, Bauelement, Betriebsmittel, Lieferant, Preisliste, BimModell, BimModellInfo, Bautagebuch, KontoAuswertung, Kostenplan, Kostenverfolgung, Partner, Projektkonto, Projektpartner, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht } from '@ausschreibung/core';
 
 export interface LvSummary {
   id: string;
@@ -132,6 +132,22 @@ const post = (url: string, body?: unknown, method = 'POST') =>
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
+export type PreislisteKopf = Omit<Preisliste, 'artikel'> & { anzahl: number };
+type StammArt = 'preisliste' | 'betriebsmittel' | 'lieferant' | 'bauelement';
+type StammTyp<A extends StammArt> = A extends 'betriebsmittel' ? Betriebsmittel : A extends 'lieferant' ? Lieferant : A extends 'bauelement' ? Bauelement : Preisliste;
+
+export const stammdaten = {
+  liste: <A extends Exclude<StammArt, 'preisliste'>>(art: A) => fetch(`/api/stammdaten/${art}`).then(json<StammTyp<A>[]>),
+  preislisten: () => fetch('/api/stammdaten/preisliste').then(json<PreislisteKopf[]>),
+  get: <A extends StammArt>(art: A, id: string) => fetch(`/api/stammdaten/${art}/${encodeURIComponent(id)}`).then(json<StammTyp<A>>),
+  speichern: <A extends StammArt>(art: A, d: StammTyp<A>) => post(`/api/stammdaten/${art}/${encodeURIComponent(d.id)}`, d, 'PUT').then(json<StammTyp<A>>),
+  loeschen: (art: StammArt, id: string) => fetch(`/api/stammdaten/${art}/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).fehler ?? `Fehler ${r.status}`); }),
+  suche: (id: string, q: string, max = 100) => fetch(`/api/stammdaten/preisliste/${encodeURIComponent(id)}/suche?q=${encodeURIComponent(q)}&max=${max}`).then(json<Artikel[]>),
+  preislisteImport: (datei: File) => fetch(`/api/stammdaten/preisliste/import?dateiname=${encodeURIComponent(datei.name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: datei }).then(json<PreislisteKopf & { hinweise: string[] }>),
+};
+
+export const angebotsbuch = () => fetch('/api/angebotsbuch').then(json<AngebotsbuchEintrag[]>);
+
 export const api = {
   status: () => fetch('/api/auth/status').then(json<AuthStatus>),
   einrichten: (d: { email: string; name: string; passwort: string }) => post('/api/auth/einrichten', d).then(json<Benutzer>),
@@ -220,7 +236,7 @@ export const api = {
   kosten: (projektId: string) => fetch(`/api/projekte/${projektId}/kosten`).then(json<{ projekt: Projekt; plan: Kostenplan; verfolgung: Kostenverfolgung }>),
   kostenplanSpeichern: (projektId: string, plan: Kostenplan) => post(`/api/projekte/${projektId}/kostenplan`, plan, 'PUT').then(json<Projekt>),
   auftrag: (id: string, bieterId: string) => post(`/api/lvs/${id}/auftrag`, { bieterId }).then(json<StoredLv>),
-  exportUrl: (id: string, format: 'onlv' | 'onlb' | 'xlsx' | 'pdf' | 'docx' | 'x81' | 'x83' | 'x84' | 'x86' | 'preisspiegel-xlsx' | 'preisspiegel-pdf' | 'preisspiegel-lg-pdf' | 'rechnung-pdf' | 'vergabevermerk-pdf' | 'vergabevermerk-docx' | 'ausmass-pdf' | 'kalkulation-xlsx' | 'abc-xlsx' | 'oeffnungsprotokoll-pdf' | 'oeffnungsprotokoll-docx' | 'aufmassblaetter-pdf' | 'summenblatt-pdf' | 'summenblatt-xlsx' | 'mengenvergleich-xlsx' | 'ebinterface' | 'leistungsmeldung-xlsx' | 'vergleich-xlsx' | 'vergleich-pdf' | 'uebersetzung-xlsx' | 'tops-xlsx' | 'nachtraege-pdf' | 'teil-onlv', query = '') => `/api/lvs/${id}/export/${format}${query}`,
+  exportUrl: (id: string, format: 'onlv' | 'onlb' | 'xlsx' | 'pdf' | 'docx' | 'x81' | 'x83' | 'x84' | 'x86' | 'preisspiegel-xlsx' | 'preisspiegel-pdf' | 'preisspiegel-lg-pdf' | 'rechnung-pdf' | 'vergabevermerk-pdf' | 'vergabevermerk-docx' | 'ausmass-pdf' | 'kalkulation-xlsx' | 'abc-xlsx' | 'oeffnungsprotokoll-pdf' | 'oeffnungsprotokoll-docx' | 'aufmassblaetter-pdf' | 'summenblatt-pdf' | 'summenblatt-xlsx' | 'mengenvergleich-xlsx' | 'ebinterface' | 'leistungsmeldung-xlsx' | 'vergleich-xlsx' | 'vergleich-pdf' | 'uebersetzung-xlsx' | 'tops-xlsx' | 'nachtraege-pdf' | 'teil-onlv' | 'onre' | 'nu-preisspiegel-xlsx' | 'stundenvorgabe-xlsx' | 'controlling-xlsx', query = '') => `/api/lvs/${id}/export/${format}${query}`,
 };
 
 /** „Straße 1, 4020 Linz“ → Teile */

@@ -1,0 +1,50 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { buildApp } from '../src/app.js';
+import { FileLvRepository } from '../src/repository.js';
+import { FileStammdatenRepository } from '../src/stammdaten-repository.js';
+
+const dir = mkdtempSync(join(tmpdir(), 'ausschreibung-sd-'));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const bin = { 'content-type': 'application/octet-stream' };
+
+describe('Stammdaten über die API', async () => {
+  const app = await buildApp({ repo: new FileLvRepository(join(dir, 'lv')), stammdaten: new FileStammdatenRepository(join(dir, 'sd')) });
+
+  it('liest DATANORM ein, sucht Artikel und verwaltet Betriebsmittel', async () => {
+    const datanorm = Buffer.from('A;N;1001;00;Hochlochziegel;Planziegel;1;2;Stk;12550;R1;WG10;\r\nA;N;1002;00;M\x94rtel;;2;0;Sack;890;R2;WG20;\r\n', 'latin1');
+    const imp = await app.inject({ method: 'POST', url: '/api/stammdaten/preisliste/import?dateiname=lief.001', payload: datanorm, headers: bin });
+    expect(imp.statusCode).toBe(201);
+    const id = imp.json().id as string;
+    expect(imp.json().anzahl).toBe(2);
+    const liste = (await app.inject('/api/stammdaten/preisliste')).json();
+    expect(liste[0].artikel).toBeUndefined();
+    const s = (await app.inject(`/api/stammdaten/preisliste/${id}/suche?q=m%C3%B6rtel`)).json();
+    expect(s.map((a: { nr: string }) => a.nr)).toEqual(['1002']);
+    const bm = { id: 'bm1', art: 'material', bezeichnung: 'Ziegel', preis: '1.20', preislisteId: id, artikelNr: '1001' };
+    expect((await app.inject({ method: 'PUT', url: '/api/stammdaten/betriebsmittel/bm1', payload: bm })).statusCode).toBe(200);
+    expect((await app.inject('/api/stammdaten/betriebsmittel')).json()).toHaveLength(1);
+    expect((await app.inject('/api/stammdaten/unbekannt')).statusCode).toBe(404);
+    expect((await app.inject({ method: 'DELETE', url: '/api/stammdaten/betriebsmittel/bm1' })).statusCode).toBe(204);
+    expect((await app.inject('/api/stammdaten/betriebsmittel')).json()).toHaveLength(0);
+  });
+});
+
+describe('Unternehmerseite über die API', async () => {
+  const { readFileSync } = await import('node:fs');
+  const app = await buildApp({ repo: new FileLvRepository(join(dir, 'lv2')) });
+  it('liefert Angebotsbuch und Auswertungen', async () => {
+    const onlv = readFileSync(join(__dirname, '../../../packages/core/test/fixtures/beispiel.onlv'));
+    const imp = (await app.inject({ method: 'POST', url: '/api/lvs/import?dateiname=a.onlv', payload: onlv, headers: bin })).json();
+    const s = imp as { lv: Record<string, unknown>; version: number };
+    s.lv.angebot = { status: 'abgegeben', nr: 'A-1', abgabeAm: '2026-12-01' };
+    expect((await app.inject({ method: 'PUT', url: `/api/lvs/${s.lv.id}`, payload: { lv: s.lv, version: s.version } })).statusCode).toBe(200);
+    const buch = (await app.inject('/api/angebotsbuch')).json();
+    expect(buch).toHaveLength(1);
+    expect(buch[0]).toMatchObject({ nr: 'A-1', status: 'abgegeben' });
+    expect((await app.inject('/api/angebotsbuch/xlsx')).statusCode).toBe(200);
+    for (const f of ['nu-preisspiegel-xlsx', 'stundenvorgabe-xlsx', 'controlling-xlsx']) expect((await app.inject(`/api/lvs/${s.lv.id}/export/${f}`)).statusCode).toBe(200);
+  });
+});

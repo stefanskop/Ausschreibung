@@ -60,9 +60,13 @@ import { exportDocx } from '@ausschreibung/core/export/docx';
 import { exportAbcXlsx, exportPreisspiegelLgPdf, exportPreisspiegelPdf, exportPreisspiegelXlsx } from '@ausschreibung/core/export/preisspiegel';
 import { exportLeistungsmeldungXlsx, exportRechnungPdf } from '@ausschreibung/core/export/rechnung';
 import { exportEbInterface } from '@ausschreibung/core/export/ebinterface';
+import { exportAngebotsbuchXlsx, exportControllingXlsx, exportNuPreisspiegelXlsx, exportStundenvorgabeXlsx } from '@ausschreibung/core/export/unternehmer';
+import { angebotsbuchEintrag, type AngebotsbuchEintrag } from '@ausschreibung/core';
 import { exportLvVergleichPdf, exportLvVergleichXlsx, exportNachtragshistoriePdf, exportTopsXlsx, exportUebersetzungXlsx, uebersetzungAusXlsx } from '@ausschreibung/core/export/werkzeuge';
-import { datentraegerPruefen, lvInZweitsprache, teilLv } from '@ausschreibung/core';
-import { lvAusCsv, lvAusXlsx } from '@ausschreibung/core/tabelle-import';
+import { datentraegerPruefen, exportOnre, lvAusOnre, lvInZweitsprache, onreLesen, teilLv } from '@ausschreibung/core';
+import { csvZeilen, lvAusCsv, lvAusXlsx, zeilenAusXlsx } from '@ausschreibung/core/tabelle-import';
+import { datanormLesen, datanormText, preislisteAusZeilen, type Preisliste, type StammdatenArt } from '@ausschreibung/core';
+import { STAMMDATEN_ARTEN, type StammdatenDokument, type StammdatenRepository } from './stammdaten-repository.js';
 import { exportOeffnungsprotokollDocx, exportOeffnungsprotokollPdf, exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibung/core/export/vergabevermerk';
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
 import { exportAufmassblaetterPdf, exportMengenvergleichXlsx, exportSummenblattPdf, exportSummenblattXlsx } from '@ausschreibung/core/export/aufmassblatt';
@@ -86,6 +90,8 @@ export interface AppOptions {
   bim?: BimRepository;
   /** Webhooks für verbundene Programme */
   webhooks?: WebhookRepository;
+  /** Stammdaten (Preislisten, Betriebsmittel, Lieferanten, Bauelemente) */
+  stammdaten?: StammdatenRepository;
   /** Wartezeiten zwischen Zustellversuchen (ms), für Tests */
   webhookWartezeiten?: number[];
   /** Erlaubte Seiten für das Einbetten der Oberfläche (CSP frame-ancestors), z.B. „https://pm.firma.at“ */
@@ -158,7 +164,7 @@ function projekteMitEreignissen(inner: ProjektRepository, melden: (e: Ereignis, 
 
 const EINZELPLATZ: Benutzer = { id: 'lokal', email: '', name: 'Lokal', rolle: 'admin', aktiv: true, mandantId: null };
 
-export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webhooks, webhookWartezeiten, einbettenErlaubt, pm, cookieSameSite = 'lax', benutzer: users, webDir, logger = false, secureCookies = false }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webhooks, webhookWartezeiten, einbettenErlaubt, pm, stammdaten, cookieSameSite = 'lax', benutzer: users, webDir, logger = false, secureCookies = false }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger, bodyLimit: 100 * 1024 * 1024 });
   const versand = webhooks ? new WebhookVersand(webhooks, { wartezeiten: webhookWartezeiten, log: (m) => app.log.warn(m) }) : undefined;
   app.decorate('webhookVersand', versand);
@@ -468,6 +474,26 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
       ? await repo.list({ art: 'leistungsbuch', externeId: req.query.externeId })
       : await repo.list({ ohneLeistungsbuecher: true, projektId: req.query.projekt, externeId: req.query.externeId });
     return liste.filter((l) => sieht(req, l));
+  });
+
+  /** Angebotsbuch: alle sichtbaren LVs mit Angebotsdaten (Unternehmerseite) */
+  const angebotsbuch = async (req: FastifyRequest): Promise<AngebotsbuchEintrag[]> => {
+    const out: AngebotsbuchEintrag[] = [];
+    for (const l of (await repo.list({ ohneLeistungsbuecher: true })).filter((x) => sieht(req, x))) {
+      const s = await repo.get(l.id).catch(() => undefined);
+      const e = s?.lv.angebot ? angebotsbuchEintrag(s.lv, zusammenstellung(s.lv).gesamtpreisNetto) : undefined;
+      if (e) out.push(e);
+    }
+    return out.sort((a, b) => (b.abgabeAm ?? '').localeCompare(a.abgabeAm ?? '') || (b.nr ?? '').localeCompare(a.nr ?? '', 'de', { numeric: true }));
+  };
+  app.get('/api/angebotsbuch', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    return angebotsbuch(req);
+  });
+  app.get('/api/angebotsbuch/xlsx', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    return reply.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .header('Content-Disposition', 'attachment; filename="Angebotsbuch.xlsx"').send(await exportAngebotsbuchXlsx(await angebotsbuch(req)));
   });
 
   // --- Projekte -------------------------------------------------------------
@@ -903,6 +929,81 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     },
   );
 
+  // --- Stammdaten -------------------------------------------------------------
+  const stamm: StammdatenRepository = stammdaten ?? (() => {
+    const m = new Map<string, StammdatenDokument>();
+    return {
+      liste: async (art: StammdatenArt) => [...m.entries()].filter(([k]) => k.startsWith(`${art}/`)).map(([, v]) => v),
+      get: async (art: StammdatenArt, id: string) => m.get(`${art}/${id}`),
+      speichern: async (art: StammdatenArt, d: StammdatenDokument) => { m.set(`${art}/${d.id}`, d); },
+      loeschen: async (art: StammdatenArt, id: string) => m.delete(`${art}/${id}`),
+    };
+  })();
+  const artPruefen = (art: string, reply: FastifyReply): art is StammdatenArt => {
+    if ((STAMMDATEN_ARTEN as string[]).includes(art)) return true;
+    reply.code(404).send({ fehler: `Unbekannte Stammdatenart: ${art}` });
+    return false;
+  };
+  app.get<{ Params: { art: string } }>('/api/stammdaten/:art', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser') || !artPruefen(req.params.art, reply)) return;
+    const liste = (await stamm.liste(req.params.art)).filter((d) => sieht(req, d));
+    // Preislisten ohne Artikel (können sehr groß sein)
+    return req.params.art === 'preisliste' ? liste.map(({ artikel, ...rest }) => ({ ...rest, anzahl: Array.isArray(artikel) ? artikel.length : 0 })) : liste;
+  });
+  app.get<{ Params: { art: string; id: string } }>('/api/stammdaten/:art/:id', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser') || !artPruefen(req.params.art, reply)) return;
+    const d = await stamm.get(req.params.art, req.params.id);
+    if (!d || !sieht(req, d)) return reply.code(404).send({ fehler: 'Nicht gefunden' });
+    return d;
+  });
+  app.get<{ Params: { id: string }; Querystring: { q?: string; max?: string } }>('/api/stammdaten/preisliste/:id/suche', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    const d = (await stamm.get('preisliste', req.params.id)) as unknown as Preisliste | undefined;
+    if (!d || !sieht(req, d)) return reply.code(404).send({ fehler: 'Nicht gefunden' });
+    const { artikelSuchen } = await import('@ausschreibung/core');
+    return artikelSuchen(d, req.query.q ?? '', Math.min(Number(req.query.max) || 50, 500));
+  });
+  app.put<{ Params: { art: string; id: string }; Body: StammdatenDokument }>('/api/stammdaten/:art/:id', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter') || !artPruefen(req.params.art, reply)) return;
+    const alt = await stamm.get(req.params.art, req.params.id);
+    if (alt && !darfAendern(req, alt)) return reply.code(403).send({ fehler: 'Keine Berechtigung' });
+    if (!req.body || typeof req.body !== 'object') return reply.code(400).send({ fehler: 'Daten fehlen' });
+    const d: StammdatenDokument = { ...req.body, id: req.params.id, mandantId: alt?.mandantId ?? mandantVon(req) };
+    await stamm.speichern(req.params.art, d);
+    return d;
+  });
+  app.delete<{ Params: { art: string; id: string } }>('/api/stammdaten/:art/:id', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter') || !artPruefen(req.params.art, reply)) return;
+    const alt = await stamm.get(req.params.art, req.params.id);
+    if (!alt || !darfAendern(req, alt)) return reply.code(404).send({ fehler: 'Nicht gefunden' });
+    await stamm.loeschen(req.params.art, req.params.id);
+    return reply.code(204).send();
+  });
+  /** Preisliste einlesen: DATANORM (.001, .dat, .txt), Excel oder CSV */
+  app.post<{ Querystring: { dateiname?: string }; Body: Buffer }>('/api/stammdaten/preisliste/import', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ fehler: 'Datei als application/octet-stream senden' });
+    const dateiname = req.query.dateiname ?? 'preisliste';
+    const name = dateiname.replace(/\.[^.]+$/, '');
+    try {
+      const bytes = new Uint8Array(req.body);
+      let liste: Preisliste;
+      let hinweise: string[] = [];
+      if (/\.xlsx$/i.test(dateiname)) liste = preislisteAusZeilen(await zeilenAusXlsx(bytes), name);
+      else {
+        const text = datanormText(bytes);
+        if (/^[AV][;\s]/m.test(text) && /^A;/m.test(text)) ({ liste, hinweise } = datanormLesen(text, name));
+        else liste = preislisteAusZeilen(csvZeilen(text), name);
+      }
+      liste.mandantId = mandantVon(req);
+      await stamm.speichern('preisliste', liste as unknown as StammdatenDokument);
+      const { artikel, ...rest } = liste;
+      return reply.code(201).send({ ...rest, anzahl: artikel.length, hinweise });
+    } catch (e) {
+      return reply.code(400).send({ fehler: (e as Error).message });
+    }
+  });
+
   /** Datei lesen, ohne sie zu speichern: Datenträger betrachten und prüfen bzw. Preise daraus übernehmen */
   app.post<{ Querystring: { dateiname?: string }; Body: Buffer }>('/api/werkzeuge/lesen', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
@@ -912,6 +1013,17 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
       return { lv, bericht: datentraegerPruefen(lv), hinweise };
     } catch (e) {
       if (e instanceof FormatNichtUnterstuetzt) return reply.code(415).send({ fehler: e.message, format: e.format });
+      return reply.code(400).send({ fehler: (e as Error).message });
+    }
+  });
+
+  /** Abrechnungsdatei (ONRE) lesen; die Übernahme in die Abrechnung erfolgt im Editor (rückgängig machbar). */
+  app.post<{ Querystring: { dateiname?: string }; Body: Buffer }>('/api/werkzeuge/onre-lesen', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ fehler: 'Datei als application/octet-stream senden' });
+    try {
+      return onreLesen(decodeXml(new Uint8Array(req.body)), req.query.dateiname);
+    } catch (e) {
       return reply.code(400).send({ fehler: (e as Error).message });
     }
   });
@@ -1075,6 +1187,21 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           } catch (e) {
             return reply.code(404).send({ fehler: (e as Error).message });
           }
+        case 'nu-preisspiegel-xlsx':
+          return send(await exportNuPreisspiegelXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'NU-Preisspiegel');
+        case 'stundenvorgabe-xlsx':
+          return send(await exportStundenvorgabeXlsx(lv, { basis: (req.query as Record<string, string>).basis === 'leistung' ? 'leistung' : 'lv' }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Stundenvorgabe');
+        case 'controlling-xlsx':
+          return send(await exportControllingXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Soll-Ist');
+        case 'onre':
+          try {
+            const nr = Number(req.query.nr);
+            const r = lv.abrechnung?.rechnungen.find((x) => x.nr === nr);
+            const name = `${r?.art === 'schluss' ? 'SR' : 'TR'} ${nr}`;
+            return send(exportOnre(lv, nr, { mitBlaettern: (req.query as Record<string, string>).blaetter !== '0', dateiname: `${base} ${nr}.${r?.art === 'schluss' ? 'SR' : 'TR'}.onre` }), 'application/xml; charset=utf-8', 'onre', name);
+          } catch (e) {
+            return reply.code(404).send({ fehler: (e as Error).message });
+          }
         case 'leistungsmeldung-xlsx':
           return send(await exportLeistungsmeldungXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Leistungsmeldung');
         case 'vergabevermerk-pdf':
@@ -1146,6 +1273,11 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
 
 /** Liest jede unterstützte Datei: XML-/GAEB-Formate, ZIP sowie Excel- und CSV-Tabellen */
 export async function dateiLesen(dateiname: string, bytes: Uint8Array): Promise<{ lv: Leistungsverzeichnis; hinweise: string[] }> {
+  if (/\.onre$/i.test(dateiname)) {
+    const { lv, uebernahme: u } = lvAusOnre(onreLesen(decodeXml(bytes), dateiname));
+    const hinweise = [`Abrechnungsdatei: Rechnung ${u.rechnung.nr} mit ${u.uebernommen} Positionen und ${u.blaetter} Aufmaßblättern übernommen`];
+    return { lv, hinweise };
+  }
   if (/\.xlsx$/i.test(dateiname)) { const e = await lvAusXlsx(bytes, dateiname); return { lv: e.lv, hinweise: e.hinweise }; }
   if (/\.(csv|txt)$/i.test(dateiname)) {
     const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);

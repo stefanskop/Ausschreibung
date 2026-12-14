@@ -10,6 +10,13 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 
 > **Zum Ausprobieren unter Windows** (ohne Programmierkenntnisse): siehe [ANLEITUNG-TEST.md](ANLEITUNG-TEST.md).
 
+**Phase 14 (Unternehmerseite)**
+
+- **Nachunternehmer-Anfragen** mit Teil-LV, Preisspiegel und Übernahme in die Kalkulation, **Stundenvorgabe**, **Soll-Ist-Vergleich**, **Angebotsbuch**
+
+- **Preislisten** aus DATANORM, Excel oder CSV mit Artikelsuche und Rabattgruppen, **Betriebsmittel** mit Preiswartung
+- Kalkulation mit Komponenten aus den Betriebsmitteln und Preisaktualisierung, **Lieferanten/Nachunternehmer** mit Beurteilung, **Bauelemente**
+
 **Phase 13 (Datenaustausch)**
 
 - **Excel- und CSV-Listen als LV einlesen** (ÖNORM-Nummern oder Ordnungszahlen wie 1.2.10)
@@ -26,7 +33,7 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 
 - **Aufschläge und Nachlässe** je Leistungsgruppe mit Mehr- und Mindergrenze, **Preisgleitung** nach Indexreihen (Basismonat, fester Anteil, Schwellenwert)
 - **Haftbriefe** mit Ablaufwarnung und Ablöse des Rücklasses, **Rechnungsdeckblatt** mit Zahlungsfrist und Skonto
-- **E-Rechnung ebInterface 6.1** je Teil- oder Schlussrechnung, **Leistungsmeldung** je Leistungsgruppe und Periode (Excel)
+- **Abrechnungsdatei ONRE** (ÖNORM A 2063) einlesen und je Rechnung ausgeben, **E-Rechnung ebInterface 6.1** je Teil- oder Schlussrechnung, **Leistungsmeldung** je Leistungsgruppe und Periode (Excel)
 
 **Phase 10 (Bauabrechnung)**
 

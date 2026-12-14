@@ -95,7 +95,7 @@ export function importOnlv(text: string, dateiname?: string): Leistungsverzeichn
   return lv;
 }
 
-function readKenndaten(e: XmlElement): Kenndaten {
+export function readKenndaten(e: XmlElement): Kenndaten {
   const k: Kenndaten = {};
   const extra: XmlElement[] = [];
   for (const c of childElements(e)) {

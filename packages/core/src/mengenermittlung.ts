@@ -10,6 +10,7 @@
  * Zeilen können als Variable benannt werden („L“ = 12,40) und in anderen
  * Ansätzen verwendet werden („L*2,5“), ebenso LV-weite Variablen. Mengen
  * anderer Positionen werden mit eckigen Klammern verwiesen: „[01.12.02A]*0,1“.
+ * Text in Hochkommas oder Anführungszeichen ist eine Erläuterung und wird nicht gerechnet.
  */
 import { fromScaled, toScaled } from './util/decimal.js';
 import { newId } from './model.js';
@@ -87,7 +88,8 @@ interface Aufloeser {
 }
 
 function rechne(formel: string, env: Aufloeser): Bruch {
-  const s = formel.replace(/\s+/g, '').replace(/×/g, '*').replace(/(?<=[\d)\]])x(?=[\d(\[])/gi, '*').replace(/÷|:/g, '/').replace(/−/g, '-');
+  // Erläuterungen in Hochkommas oder Anführungszeichen („138,30 'Wanddämmung'“) zählen nicht
+  const s = formel.replace(/'[^']*'?|"[^"]*"?/g, '').replace(/\s+/g, '').replace(/×/g, '*').replace(/(?<=[\d)\]])x(?=[\d(\[])/gi, '*').replace(/÷|:/g, '/').replace(/−/g, '-');
   if (!s) return { z: 0n, n: 1n };
   let i = 0;
   const peek = () => s[i];

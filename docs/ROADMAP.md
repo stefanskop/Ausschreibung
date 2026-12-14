@@ -162,14 +162,30 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
 - **Preise aus Datei übernehmen** (ONLV, GAEB, Excel, CSV) nach Positionsnummer, wahlweise nur leere Preise und mit Aufschlag
 - **Datenträger prüfen und betrachten** ohne Speichern: Format, Ersteller, Summen, Prüfmeldungen (doppelte Nummern, fehlende
   Einheiten/Mengen/Preise, Positionspreis ≠ Menge × EP, Preisanteile, Wahlpositionen ohne Normalposition, leere Bieterlücken)
-- **Offen, weil Normtext bzw. Beispieldateien fehlen**: Abrechnungsdaten nach ÖNORM A 2063 (ONRE), B 2114/REB 23.003,
+- **Abrechnungsdatei ONRE (ÖNORM A 2063)**: Einlesen als neues LV oder in die Abrechnung eines bestehenden LV (Mengen je
+  Leistungszeitraum, Aufmaßblätter mit Rechenansätzen, Rechnungsnummer/-datum, Nachlass; Meldung fehlender Positionen und
+  abweichender Einheitspreise); Ausgabe je Teil- oder Schlussrechnung. An einer iTWO-Teilrechnung geprüft: Summen je ULG,
+  LG und Gesamt (mit Preisanteilen und Nachlass) sowie alle Aufmaßansätze stimmen nach Ein- und Ausgabe überein.
+  Erläuterungen in Hochkommas im Rechenansatz („138,30 'Wanddämmung'“) werden nicht gerechnet.
+- **Offen, weil Normtext bzw. Beispieldateien fehlen**: B 2114/REB 23.003,
   Altformate B 2063/B 2062. Mit der Norm oder je einer Beispieldatei lassen sie sich anbinden.
-- DATANORM folgt mit den Preislisten in Phase 14
 
-### Phase 14 – Unternehmerseite (geplant)
-Preislisten (Lohn, Material, Gerät, Aktivitäten) mit Preiswartung, erweiterte Kalkulation (K-Blätter, Preiszuordnung),
-Nachunternehmer-Preisanfragen, Controlling (Soll/Ist, Bauarbeitsschlüssel), Stundenvorgabe, Angebotsbuch, Baudatenbank,
-Bauelemente/Objektmengen, Lieferantenbeurteilung
+### Phase 14 – Unternehmerseite ✅
+Teil 1 ✅ – Stammdaten (projektübergreifend, eigener Bereich „Stammdaten“):
+- **Preislisten** aus DATANORM 4 (A-/B-Sätze, Löschsätze, Preiseinheit, Codepage 850), Excel oder CSV; Artikelsuche,
+  Rabatte je Rabattgruppe, Nettopreis je Einheit
+- **Betriebsmittel** (Lohn, Material, Gerät, Fremdleistung, Sonstiges) aus Preislistenartikeln oder frei; Preiswartung aus den Preislisten
+- **Kalkulation**: Komponenten aus Betriebsmitteln wählen, „Preise aus Stammdaten aktualisieren“
+- **Lieferanten und Nachunternehmer** mit Gewerken, Sperrvermerk und Beurteilung (Qualität, Termintreue, Preis, Kommunikation)
+- **Bauelemente** (Baudatenbank): Positionen mit Mengenfaktor speichern und mit einer Menge in eine ULG einfügen
+
+Teil 2 ✅ – im LV unter „Unternehmer“ und im Bereich „Angebotsbuch“:
+- **Nachunternehmer-Anfragen** mit Leistungsumfang, Teil-LV zum Auspreisen, Einlesen des ausgepreisten LV (ONLV, GAEB, Excel),
+  Preisspiegel mit Nachlass, Bestpreis und Rang (Excel), Übernahme als Fremdleistung in die Kalkulation (mit eigenem Zuschlag)
+- **Stundenvorgabe** aus Aufwandswert × LV-Menge bzw. Leistungsstand, je LG, Arbeitstage der Partie (Excel)
+- **Soll-Ist-Vergleich** je LG: Leistung, Soll-Stunden und Soll-Kosten je Kostenart aus der Kalkulation, Ist-Buchungen,
+  Abweichung und Ergebnis; Leistungsstand je Position oder aus der letzten Rechnung (Excel)
+- **Angebotsbuch** über alle LVs: Status, Abgabe, Bindefrist, Summe, Bestbieter, Abstand, Rang, Trefferquote (Excel)
 
 Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektmanagement ab (Anbindung statt Doppelung).
 

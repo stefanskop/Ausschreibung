@@ -166,6 +166,14 @@ const MIGRATIONS: string[] = [
      letzter_versand TIMESTAMPTZ,
      letzter_status TEXT
    );`,
+  `CREATE TABLE stammdaten (
+     art TEXT NOT NULL,
+     id TEXT NOT NULL,
+     mandant_id TEXT REFERENCES mandanten(id) ON DELETE CASCADE,
+     daten JSONB NOT NULL,
+     geaendert_am TIMESTAMPTZ NOT NULL DEFAULT now(),
+     PRIMARY KEY (art, id)
+   );`,
 ];
 
 async function migrate(db: Db): Promise<void> {

@@ -1,9 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   allePositionen,
   formatDecimal,
   hatPreisanteile,
   kalkulationUebernehmen,
+  kalkulationspreiseAktualisieren,
+  komponenteAusBetriebsmittel,
+  type Betriebsmittel,
+  type Komponente,
   KOMPONENTEN_ARTEN,
   komponentenKatalog,
   leereKalkulation,
@@ -20,7 +24,8 @@ import {
   type PositionsKalkulation,
   type Zuschlaege,
 } from '@ausschreibung/core';
-import { api } from './api';
+import { api, stammdaten } from './api';
+import { BM_ARTEN } from './Stammdaten';
 
 interface Props {
   lv: Leistungsverzeichnis;
@@ -89,6 +94,14 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
       <div className="row center">
         <h3 style={{ margin: 0 }}>Kalkulation nach ÖNORM B 2061</h3>
         <span className="spacer" />
+        {schreibrecht && <button className="btn small" title="Komponenten, die aus Betriebsmitteln stammen, mit den aktuellen Preisen der Stammdaten neu bewerten" onClick={async () => {
+          try {
+            const bm = await stammdaten.liste('betriebsmittel');
+            let r = { geaendert: 0, positionen: 0 };
+            mutate((d) => { r = kalkulationspreiseAktualisieren(d, bm); });
+            meldung(r.geaendert ? `${r.geaendert} Komponentenpreise in ${r.positionen} Positionen aktualisiert.` : 'Alle Preise entsprechen den Stammdaten.');
+          } catch (e) { meldung((e as Error).message, true); }
+        }}>Preise aus Stammdaten aktualisieren</button>}
         <a className="btn small" href={api.exportUrl(lv.id, 'kalkulation-xlsx')} target="_blank" rel="noreferrer">K-Blätter (Excel)</a>
         {schreibrecht && (
           <button className="btn small danger" onClick={() => { if (confirm('Kalkulation dieses LV löschen? Die Einheitspreise im LV bleiben erhalten.')) mutate((d) => { delete d.kalkulation; }); }}>Kalkulation löschen</button>
@@ -244,6 +257,7 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
               {KOMPONENTEN_ARTEN.map((a) => (
                 <button key={a.art} className="btn small" onClick={() => posAendern(aktuell.pos.id, (q) => { q.komponenten.push(neueKomponente(a.art, { einheit: a.art === 'geraet' ? 'h' : undefined })); })}>+ {a.titel}</button>
               ))}
+              <BetriebsmittelWahl onWahl={(k) => posAendern(aktuell.pos.id, (q) => { q.komponenten.push(k); })} />
               <span className="spacer" />
               {pk && <button className="btn small" onClick={() => {
                 if (!confirm('Diese Kalkulation auf alle Positionen mit gleicher Einheit ohne eigene Kalkulation übertragen?')) return;
@@ -268,5 +282,32 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
         </section>
       )}
     </main>
+  );
+}
+
+/** Komponente aus den Betriebsmitteln der Stammdaten wählen */
+function BetriebsmittelWahl({ onWahl }: { onWahl: (k: Komponente) => void }) {
+  const [offen, setOffen] = useState(false);
+  const [liste, setListe] = useState<Betriebsmittel[] | null>(null);
+  const [filter, setFilter] = useState('');
+  useEffect(() => { if (offen && !liste) stammdaten.liste('betriebsmittel').then(setListe).catch(() => setListe([])); }, [offen, liste]);
+  const f = filter.trim().toLowerCase();
+  const treffer = (liste ?? []).filter((b) => !f || `${b.nr ?? ''} ${b.bezeichnung} ${b.gruppe ?? ''}`.toLowerCase().includes(f)).slice(0, 60);
+  return (
+    <span className="kalk-bm">
+      <button className="btn small" onClick={() => setOffen(!offen)} title="Komponente aus den Stammdaten (Betriebsmittel) übernehmen">+ aus Betriebsmitteln …</button>
+      {offen && (
+        <div className="kalk-bm-liste">
+          <input autoFocus placeholder="Suchen …" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: '100%' }} onKeyDown={(e) => e.key === 'Escape' && setOffen(false)} />
+          {liste === null && <p className="muted small">Lade …</p>}
+          {liste?.length === 0 && <p className="muted small">Keine Betriebsmittel. Legen Sie sie unter „Stammdaten“ an.</p>}
+          {treffer.map((b) => (
+            <button key={b.id} onClick={() => { onWahl(komponenteAusBetriebsmittel(b)); setOffen(false); }}>
+              <span className="muted small">{BM_ARTEN[b.art]}</span><span>{b.nr ? `${b.nr} ` : ''}{b.bezeichnung}</span><span>{formatDecimal(b.preis, 2)} €/{b.einheit ?? 'EH'}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
   );
 }
