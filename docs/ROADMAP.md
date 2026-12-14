@@ -236,6 +236,11 @@ Teil 2 ✅ – im LV unter „Unternehmer“ und im Bereich „Angebotsbuch“:
 
 Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektmanagement ab (Anbindung statt Doppelung).
 
+### Phase 21 – Preisprüfung ✅
+
+- Abweichungsanalyse je Angebot: Einheitspreise gegen Median, Mittelwert oder LV-Preise, frei wählbare Auffälligkeitsgrenze, Auswirkung (Menge × Differenz) und Sortierung nach Wirkung auf die Angebotssumme, Nullpreise und fehlende Preise
+- Idente Positionen: gleiche Leistungen (Einheit und Text) in verschiedenen Haupt- und Untergruppen, uneinheitliche Preise je Bieter mit Spanne
+
 ## Offene Punkte
 - **XSD-Schemas der ÖNORM A 2063**: liegen nicht öffentlich vor. Mit den Schemadateien kann
   der Export zusätzlich formal validiert werden. Angebots-LVs mit Preisen werden bereits geschrieben
