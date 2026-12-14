@@ -16,6 +16,16 @@ export interface PersonalEintrag {
   anmerkung?: string;
 }
 
+export interface BautagebuchMenge {
+  id: string;
+  lvId: string;
+  /** Positionsschlüssel (Positionsnummer + MFV) */
+  position: string;
+  /** Menge oder Rechenansatz */
+  menge: string;
+  text?: string;
+}
+
 export interface BautagebuchEintrag {
   id: string;
   /** ISO-Datum */
@@ -29,6 +39,8 @@ export interface BautagebuchEintrag {
   geraete?: string;
   /** Ausgeführte Leistungen */
   leistungen?: string;
+  /** Ausgeführte Mengen je LV-Position (zur Übernahme ins Aufmaßblatt) */
+  mengen?: BautagebuchMenge[];
   /** Behinderungen, Unterbrechungen, Anordnungen, Mängel */
   vorkommnisse?: string;
   /** Kennzeichen: Behinderung (für die Auswertung und Behinderungsanzeigen) */

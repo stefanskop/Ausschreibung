@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  allePositionen, blattAuswerten, formatDecimal, FORMELKATALOG, katalogAnsatz, korrekturprotokoll, leereAbrechnung, mengenvergleich,
+  allePositionen, bautagebuchMengenOffen, bautagebuchMengenUebernehmen, blattAuswerten, formatDecimal, FORMELKATALOG, katalogAnsatz, korrekturprotokoll, leereAbrechnung, mengenvergleich,
   neueBlattZeile, neuesAufmassblatt, newId, normalizeDecimal, positionsSchluessel, summenblatt, ungepruefteZeilen,
-  type Aufmassblatt, type AufmassblattZeile, type BlattStatus, type Leistungsverzeichnis,
+  type Aufmassblatt, type AufmassblattZeile, type Bautagebuch, type OffeneBautagebuchMenge, type BlattStatus, type Leistungsverzeichnis,
 } from '@ausschreibung/core';
 import { api } from './api';
 
@@ -94,6 +94,7 @@ export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, o
         <a className="btn small" href={api.exportUrl(lv.id, 'summenblatt-pdf', summenQuery)} target="_blank" rel="noreferrer">Summenblatt PDF</a>
         <a className="btn small" href={api.exportUrl(lv.id, 'summenblatt-xlsx', summenQuery)} title="Summenblatt, alle Zeilen und Korrekturprotokoll">Excel</a>
         <a className="btn small" href={api.exportUrl(lv.id, 'aufmassblaetter-pdf')} target="_blank" rel="noreferrer">Alle Blätter PDF</a>
+        <a className="btn small" href={api.exportUrl(lv.id, 'liste-pdf', '?art=aufmass')} target="_blank" rel="noreferrer" title="Anmerkungen der Blätter und Prüfvermerke als fortlaufende Liste">Anmerkungen PDF</a>
         {schreibrecht && <button className="btn small primary" onClick={neu}>+ Aufmaßblatt</button>}
       </div>
       <div className="blatt-grid">
@@ -154,6 +155,7 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
   const [neuText, setNeuText] = useState('');
   const [neuFormel, setNeuFormel] = useState('');
   const [katalog, setKatalog] = useState(false);
+  const [btb, setBtb] = useState(false);
   const auswertung = useMemo(() => blattAuswerten(lv, blatt), [lv, blatt]);
   const rechnungen = [...(lv.abrechnung?.rechnungen ?? [])].sort((a, b) => a.nr - b.nr);
   const naechste = (rechnungen.at(-1)?.nr ?? 0) + 1;
@@ -186,9 +188,11 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
         <h3 style={{ margin: 0 }}>Aufmaßblatt {blatt.nr}</h3>
         <span className="spacer" />
         <label className="inline small"><input type="checkbox" checked={pruefung} onChange={(e) => setPruefung(e.target.checked)} /> Prüfspalten</label>
+        {!ro && lv.projektId && <button className="btn small" onClick={() => setBtb(!btb)}>Mengen aus Bautagebuch</button>}
         <a className="btn small" href={api.exportUrl(lv.id, 'aufmassblaetter-pdf', `?blatt=${blatt.id}`)} target="_blank" rel="noreferrer">PDF</a>
         {schreibrecht && <button className="btn small danger" onClick={() => { if (confirm(`Aufmaßblatt ${blatt.nr} löschen?`)) { mutate((d) => { if (d.abrechnung?.aufmassblaetter) d.abrechnung.aufmassblaetter = d.abrechnung.aufmassblaetter.filter((x) => x.id !== blatt.id); }); onGeloescht(); } }}>Löschen</button>}
       </div>
+      {btb && lv.projektId && <BautagebuchMengen lv={lv} projektId={lv.projektId} onUebernehmen={(m) => { aendern((b) => { bautagebuchMengenUebernehmen(b, m); }); meldung(`${m.length} Mengen aus dem Bautagebuch übernommen.`); setBtb(false); }} />}
       <div className="blatt-kopf">
         <label>Nr.<input disabled={ro} defaultValue={blatt.nr} onBlur={(e) => e.target.value.trim() && aendern((b) => { b.nr = e.target.value.trim(); })} /></label>
         <label className="breit">Bezeichnung<input disabled={ro} defaultValue={blatt.bezeichnung ?? ''} placeholder="z.B. Fundamente Achse 1–4" onBlur={(e) => aendern((b) => { b.bezeichnung = e.target.value.trim() || undefined; })} /></label>
@@ -374,6 +378,38 @@ export function Mengenvergleich({ lv }: { lv: Leistungsverzeichnis }) {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+/** Offene Mengen aus dem Bautagebuch des Projekts zur Übernahme in das Blatt */
+function BautagebuchMengen({ lv, projektId, onUebernehmen }: { lv: Leistungsverzeichnis; projektId: string; onUebernehmen: (m: OffeneBautagebuchMenge[]) => void }) {
+  const [tb, setTb] = useState<Bautagebuch | null>(null);
+  const [fehler, setFehler] = useState<string | null>(null);
+  const [wahl, setWahl] = useState<Set<string>>(new Set());
+  useEffect(() => { api.projekt(projektId).then((p) => setTb((p.bautagebuch as Bautagebuch | undefined) ?? { eintraege: [] })).catch((e) => setFehler(e.message)); }, [projektId]);
+  const offen = useMemo(() => bautagebuchMengenOffen(tb ?? undefined, lv), [tb, lv]);
+  useEffect(() => { setWahl(new Set(offen.map((m) => m.id))); }, [offen]);
+  if (fehler) return <div className="error small">{fehler}</div>;
+  if (!tb) return <p className="muted small">Lade Bautagebuch …</p>;
+  return (
+    <div className="btb-mengen">
+      {!offen.length ? <p className="muted small">Keine offenen Mengen zu diesem LV im Bautagebuch (Bautagebuch → Tag → Ausgeführte Mengen).</p> : (
+        <>
+          <table className="grid kompakt">
+            <thead><tr><th /><th>Datum</th><th>Pos.-Nr.</th><th>Menge / Ansatz</th><th>Text</th></tr></thead>
+            <tbody>
+              {offen.map((m) => (
+                <tr key={m.id}>
+                  <td><input type="checkbox" checked={wahl.has(m.id)} onChange={(e) => { const n = new Set(wahl); if (e.target.checked) n.add(m.id); else n.delete(m.id); setWahl(n); }} aria-label={`Übernehmen ${m.position} ${m.datum}`} /></td>
+                  <td>{m.datum.split('-').reverse().join('.')}</td><td className="mono">{m.position}</td><td className="mono">{m.menge}</td><td>{m.text}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <button className="btn small primary" disabled={!wahl.size} onClick={() => onUebernehmen(offen.filter((m) => wahl.has(m.id)))}>{wahl.size} Mengen ins Blatt übernehmen</button>
+        </>
+      )}
     </div>
   );
 }

@@ -2,11 +2,12 @@
 import { LUECKEN_ARTEN, lueckentexte, schuttmassen, wesentlichePositionen, zusatzpositionen, type ListenPosition } from '../ausschreibungslisten.js';
 import type { Leistungsverzeichnis } from '../model.js';
 import { vergabeAnmerkungen } from '../vergabe.js';
+import { aufmassAnmerkungen } from '../aufmassblatt.js';
 import { formatDecimal } from '../util/decimal.js';
 import { pdfAusDefinition } from './pdf.js';
 
-export type ListenArt = 'wesentlich' | 'zusatz' | 'luecken' | 'schutt' | 'anmerkungen';
-export const LISTEN_TITEL: Record<ListenArt, string> = { wesentlich: 'Wesentliche Positionen', zusatz: 'Zusatzpositionen', luecken: 'Lückentexte', schutt: 'Schuttmassenberechnung', anmerkungen: 'Anmerkungen zu den Angeboten' };
+export type ListenArt = 'wesentlich' | 'zusatz' | 'luecken' | 'schutt' | 'anmerkungen' | 'aufmass';
+export const LISTEN_TITEL: Record<ListenArt, string> = { wesentlich: 'Wesentliche Positionen', zusatz: 'Zusatzpositionen', luecken: 'Lückentexte', schutt: 'Schuttmassenberechnung', anmerkungen: 'Anmerkungen zu den Angeboten', aufmass: 'Anmerkungen zu den Aufmaßblättern' };
 
 const GRAU = '#6b7280';
 const f3 = (v?: string) => (v === undefined ? '' : formatDecimal(v, 3));
@@ -28,7 +29,16 @@ export async function exportAusschreibungslistePdf(lv: Leistungsverzeichnis, art
   ];
   if (art === 'wesentlich') content.push(positionsTabelle(wesentlichePositionen(lv)));
   else if (art === 'zusatz') content.push(positionsTabelle(zusatzpositionen(lv)));
-  else if (art === 'anmerkungen') {
+  else if (art === 'aufmass') {
+    const z = aufmassAnmerkungen(lv);
+    content.push(z.length ? {
+      table: {
+        headerRows: 1, widths: [45, 70, 60, '*'],
+        body: [kopf('Blatt', 'Bauteil', 'Pos.-Nr.', 'Text'), ...z.map((a) => [a.blattNr, a.bauteil ?? '', a.position ?? { text: 'Blatt', italics: true, color: GRAU }, a.art === 'pruefvermerk' ? { text: a.text, color: '#b91c1c' } : a.text])],
+      },
+      layout: 'lightHorizontalLines',
+    } : { text: 'Keine Anmerkungen oder Prüfvermerke.', italics: true });
+  } else if (art === 'anmerkungen') {
     const z = vergabeAnmerkungen(lv);
     content.push(z.length ? {
       table: {
