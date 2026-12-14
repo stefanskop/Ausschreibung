@@ -246,6 +246,12 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - Haftbriefverwaltung über alle Projekte (eigener Bereich): Status aktiv / läuft bald ab / abgelaufen / zurückgegeben, offene Haftungssumme
 - Termine als iCalendar-Datei (.ics) für Outlook, Thunderbird oder Google: Ablauf von Haftbriefen, Angebotsabgabe und Ende der Bindefrist aus dem Angebotsbuch, mit Erinnerung
 
+### Phase 23 – Stundenvorgabe für die Baustelle ✅
+
+- Stundenvorgabe nach Aufmaßblättern (geprüfte Blattmengen × Aufwandswert), Hinweis auf Positionen ohne Aufwandswert, eigenes Excel-Blatt
+- Vorgabescheine je Aufmaßblatt (PDF) mit Feldern für Ist-Stunden, Differenz und Unterschriften
+- Vorgabe-LV (PDF): LV ohne Preise mit Aufwandswerten und Vorgabestunden je LG als Arbeitsunterlage
+
 ## Offene Punkte
 - **XSD-Schemas der ÖNORM A 2063**: liegen nicht öffentlich vor. Mit den Schemadateien kann
   der Export zusätzlich formal validiert werden. Angebots-LVs mit Preisen werden bereits geschrieben

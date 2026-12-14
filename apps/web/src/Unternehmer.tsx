@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   allePositionen, ANGEBOTS_STATUS, controllingAuswerten, formatDecimal, KOSTEN_ARTEN, neueBuchung, normalizeDecimal, NU_STATUS, nuAnfrageAnlegen,
-  nuPreisspiegel, nuPreiseAusLv, nuPreiseUebernehmen, positionsSchluessel, stundenvorgabe, zusammenstellung,
+  nuPreisspiegel, nuPreiseAusLv, nuPreiseUebernehmen, positionsSchluessel, stundenvorgabe, stundenvorgabeBlaetter, zusammenstellung,
   type Angebotsdaten, type AngebotsStatus, type Controlling, type IstBuchung, type KostenArt, type Leistungsverzeichnis, type Lieferant, type NuAnfrage, type NuAnfrageStatus,
 } from '@ausschreibung/core';
 import { api, stammdaten } from './api';
@@ -192,12 +192,14 @@ function Stunden({ lv }: Props) {
   const [basis, setBasis] = useState<'lv' | 'leistung'>('lv');
   const [spt, setSpt] = useState('8');
   const sv = useMemo(() => stundenvorgabe(lv, { basis, stundenProTag: zahl(spt) ?? '8' }), [lv, basis, spt]);
+  const vb = useMemo(() => stundenvorgabeBlaetter(lv), [lv]);
   return (
     <section>
       <div className="row center wrap">
         <label className="inline">Mengen<select value={basis} onChange={(e) => setBasis(e.target.value as 'lv' | 'leistung')}><option value="lv">LV-Mengen</option><option value="leistung">Leistungsstand (letzte Rechnung bzw. Soll-Ist)</option></select></label>
         <label className="inline">Stunden je Tag<input className="w4" value={spt} onChange={(e) => setSpt(e.target.value)} /></label>
         <span className="spacer" />
+        <a className="btn small" href={api.exportUrl(lv.id, 'vorgabe-lv-pdf', basis === 'leistung' ? '?basis=leistung' : '')} target="_blank" rel="noreferrer" title="LV ohne Preise mit Aufwandswerten und Vorgabestunden als Arbeitsunterlage für die Baustelle">Vorgabe-LV (PDF)</a>
         <a className="btn small" href={api.exportUrl(lv.id, 'stundenvorgabe-xlsx', basis === 'leistung' ? '?basis=leistung' : '')}>Excel</a>
       </div>
       {!sv.zeilen.length ? <p className="muted">Keine Positionen mit Aufwandswert. Die Aufwandswerte (Std/EH) tragen Sie in der Kalkulation ein.</p> : (
@@ -214,6 +216,24 @@ function Stunden({ lv }: Props) {
                 ...sv.zeilen.filter((z) => z.lg === g.lg).map((z) => <tr key={z.key}><td>{z.key}</td><td>{z.stichwort}</td><td>{z.einheit}</td><td className="num">{dez(z.menge, 3)}</td><td className="num">{dez(z.aufwandswert, 4)}</td><td className="num">{dez(z.stunden)}</td></tr>),
                 <tr key={`s${g.lg}`} className="summe"><td colSpan={5}>LG {g.lg} {g.titel ?? ''}</td><td className="num">{dez(g.stunden)}</td></tr>,
               ])}
+            </tbody>
+          </table>
+        </>
+      )}
+      {vb.blaetter.length > 0 && (
+        <>
+          <div className="row center">
+            <h3>Nach Aufmaßblättern</h3>
+            <span className="spacer" />
+            <a className="btn small" href={api.exportUrl(lv.id, 'vorgabescheine-pdf')} target="_blank" rel="noreferrer">Vorgabescheine (PDF)</a>
+          </div>
+          <table className="grid vorgabe-blaetter">
+            <thead><tr><th>Blatt</th><th>Bezeichnung / Bauteil</th><th className="num">Positionen</th><th>ohne Aufwandswert</th><th className="num">Vorgabestunden</th></tr></thead>
+            <tbody>
+              {vb.blaetter.map((b) => (
+                <tr key={b.blattId}><td>{b.nr}</td><td>{[b.bezeichnung, b.bauteil].filter(Boolean).join(' · ')}</td><td className="num">{b.zeilen.length}</td><td className="muted small">{b.ohneAufwandswert.join(', ')}</td><td className="num">{dez(b.stunden)}</td></tr>
+              ))}
+              <tr className="summe"><td colSpan={4}>Summe aller Blätter</td><td className="num">{dez(vb.stunden)}</td></tr>
             </tbody>
           </table>
         </>

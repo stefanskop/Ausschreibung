@@ -2,9 +2,12 @@
  * Ausgaben der Unternehmerseite: Nachunternehmer-Preisspiegel, Stundenvorgabe, Soll-Ist-Vergleich, Angebotsbuch (Excel).
  */
 import ExcelJS from 'exceljs';
+import type { BlattAuswahl } from '../aufmassblatt.js';
 import type { Leistungsverzeichnis } from '../model.js';
+import { formatDecimal } from '../util/decimal.js';
+import { pdfAusDefinition } from './pdf.js';
 import {
-  ANGEBOTS_STATUS, angebotsStatistik, controllingAuswerten, KOSTEN_ARTEN, NU_STATUS, nuPreisspiegel, stundenvorgabe,
+  ANGEBOTS_STATUS, angebotsStatistik, controllingAuswerten, KOSTEN_ARTEN, NU_STATUS, nuPreisspiegel, stundenvorgabe, stundenvorgabeBlaetter,
   type AngebotsbuchEintrag, type KostenArt,
 } from '../unternehmer.js';
 
@@ -53,6 +56,23 @@ export async function exportStundenvorgabeXlsx(lv: Leistungsverzeichnis, o: { ba
   ws.getColumn(4).numFmt = '#,##0.000';
   ws.getColumn(5).numFmt = '#,##0.0000';
   ws.getColumn(6).numFmt = '#,##0.00';
+  const sb = stundenvorgabeBlaetter(lv);
+  if (sb.blaetter.length) {
+    const wa = wb.addWorksheet('nach Aufmaßblättern', { views: [{ state: 'frozen', ySplit: 2 }] });
+    wa.addRow([`Stundenvorgabe nach Aufmaßblättern: ${titel(lv)}`]).font = { bold: true, size: 13 };
+    fett(wa.addRow(['Pos.-Nr.', 'Kurztext', 'EH', 'Menge', 'Std/EH', 'Stunden']));
+    for (const b of sb.blaetter) {
+      fett(wa.addRow([`Blatt ${b.nr}`, [b.bezeichnung, b.bauteil].filter(Boolean).join(' · ')]));
+      for (const z of b.zeilen) wa.addRow([z.key, z.stichwort, z.einheit, n(z.menge), n(z.aufwandswert), n(z.stunden)]);
+      if (b.ohneAufwandswert.length) wa.addRow(['', `ohne Aufwandswert: ${b.ohneAufwandswert.join(', ')}`]).font = { italic: true, color: { argb: 'FF6B7280' } };
+      fett(wa.addRow(['', `Summe Blatt ${b.nr}`, '', null, null, n(b.stunden)]));
+    }
+    fett(wa.addRow(['', 'Gesamtstunden aller Blätter', '', null, null, n(sb.stunden)]));
+    wa.columns = [{ width: 13 }, { width: 46 }, { width: 6 }, { width: 12 }, { width: 10 }, { width: 12 }];
+    wa.getColumn(4).numFmt = '#,##0.000';
+    wa.getColumn(5).numFmt = '#,##0.0000';
+    wa.getColumn(6).numFmt = '#,##0.00';
+  }
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
@@ -97,4 +117,81 @@ export async function exportAngebotsbuchXlsx(eintraege: AngebotsbuchEintrag[]): 
   s.columns = [{ width: 20 }, { width: 10 }, { width: 16 }];
   s.getColumn(3).numFmt = '#,##0.00';
   return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+// ---------------------------------------------------------------------------
+// Stundenvorgabe als Arbeitsunterlage für die Baustelle (PDF)
+
+const GRAU = '#6b7280';
+const f = (v: string | undefined, d: number) => (v === undefined ? '' : formatDecimal(v, d));
+const datum = (d?: string) => (d ? d.split('-').reverse().join('.') : '');
+const r = (text: string, extra: Record<string, unknown> = {}) => ({ text, alignment: 'right', ...extra });
+const kopf = ['Pos.-Nr.', 'Kurztext', 'EH', 'Menge', 'Std/EH', 'Vorgabe-Std'].map((t, i) => ({ text: t, bold: true, ...(i >= 3 ? { alignment: 'right' } : {}) }));
+
+function pdf(def: Record<string, unknown>): Promise<Buffer> {
+  return pdfAusDefinition({ pageSize: 'A4', pageMargins: [40, 50, 40, 50], defaultStyle: { font: 'Roboto', fontSize: 9 }, ...def });
+}
+
+/** Vorgabescheine: je Aufmaßblatt eine Seite mit Vorgabestunden und Feldern für Ist-Stunden und Unterschriften */
+export async function exportVorgabescheinePdf(lv: Leistungsverzeichnis, auswahl: BlattAuswahl = { mitAbgrenzung: true }): Promise<Buffer> {
+  const sb = stundenvorgabeBlaetter(lv, auswahl);
+  const content: unknown[] = [];
+  if (!sb.blaetter.length) content.push({ text: 'Keine Aufmaßblätter vorhanden.', italics: true });
+  sb.blaetter.forEach((b, i) => {
+    const zeitraum = b.leistungVon || b.leistungBis ? `Leistungszeitraum ${datum(b.leistungVon)} – ${datum(b.leistungBis)}` : '';
+    content.push(
+      { text: `Vorgabeschein zu Aufmaßblatt ${b.nr}`, fontSize: 15, bold: true, margin: [0, 0, 0, 2], ...(i > 0 ? { pageBreak: 'before' } : {}) },
+      { text: titel(lv), color: GRAU },
+      { text: [b.bezeichnung, b.bauteil, zeitraum].filter(Boolean).join(' · '), color: GRAU, margin: [0, 0, 0, 10] },
+      b.zeilen.length ? {
+        table: {
+          headerRows: 1, widths: [58, '*', 28, 60, 50, 60],
+          body: [kopf, ...b.zeilen.map((z) => [z.key, z.stichwort ?? '', z.einheit ?? '', r(f(z.menge, 3)), r(f(z.aufwandswert, 4)), r(f(z.stunden, 2))]),
+            ['', { text: 'Vorgabestunden', bold: true }, '', '', '', r(f(b.stunden, 2), { bold: true })]],
+        },
+        layout: 'lightHorizontalLines',
+      } : { text: 'Keine Positionen mit Aufwandswert auf diesem Blatt.', italics: true },
+      ...(b.ohneAufwandswert.length ? [{ text: `Ohne Aufwandswert (nicht enthalten): ${b.ohneAufwandswert.join(', ')}`, color: GRAU, margin: [0, 4, 0, 0] }] : []),
+      {
+        margin: [0, 24, 0, 0], unbreakable: true,
+        table: {
+          widths: [140, '*'],
+          body: [['Ist-Stunden der Partie', ''], ['Differenz (Vorgabe − Ist)', ''], ['Partieführer, Datum', ''], ['Bauleitung, Datum', '']].map(([a, c]) => [{ text: a, margin: [0, 6, 0, 6] }, c]),
+        },
+      },
+    );
+  });
+  return pdf({
+    header: { text: `Vorgabescheine – ${lv.kenndaten.vorhaben ?? ''}`, fontSize: 8, color: GRAU, margin: [40, 20, 40, 0] },
+    footer: (c: number, t: number) => ({ text: `Seite ${c} von ${t}`, alignment: 'right', fontSize: 8, color: GRAU, margin: [40, 15, 40, 0] }),
+    content,
+  });
+}
+
+/** Vorgabe-LV: Leistungsverzeichnis ohne Preise mit Aufwandswerten und Vorgabestunden je Position, gegliedert nach LG */
+export async function exportVorgabeLvPdf(lv: Leistungsverzeichnis, o: { basis?: 'lv' | 'leistung' } = {}): Promise<Buffer> {
+  const sv = stundenvorgabe(lv, o);
+  const body: unknown[][] = [kopf];
+  let lg: string | undefined;
+  const lgSumme = (nr: string) => ['', { text: `Summe LG ${nr}`, bold: true }, '', '', '', r(f(sv.jeLg.find((x) => x.lg === nr)?.stunden, 2), { bold: true })];
+  for (const z of sv.zeilen) {
+    if (z.lg !== lg) {
+      if (lg !== undefined) body.push(lgSumme(lg));
+      lg = z.lg;
+      body.push([{ text: `LG ${z.lg}  ${sv.jeLg.find((x) => x.lg === z.lg)?.titel ?? ''}`, colSpan: 6, bold: true, fillColor: '#f3f4f6' }, '', '', '', '', '']);
+    }
+    body.push([z.key, z.stichwort ?? '', z.einheit ?? '', r(f(z.menge, 3)), r(f(z.aufwandswert, 4)), r(f(z.stunden, 2))]);
+  }
+  if (lg !== undefined) body.push(lgSumme(lg));
+  body.push(['', { text: 'Gesamtstunden', bold: true }, '', '', '', r(f(sv.stunden, 2), { bold: true })]);
+  return pdf({
+    header: { text: `Vorgabe-LV – ${lv.kenndaten.vorhaben ?? ''}`, fontSize: 8, color: GRAU, margin: [40, 20, 40, 0] },
+    footer: (c: number, t: number) => ({ text: `Seite ${c} von ${t}`, alignment: 'right', fontSize: 8, color: GRAU, margin: [40, 15, 40, 0] }),
+    content: [
+      { text: 'Vorgabe-LV (Stundenvorgabe)', fontSize: 15, bold: true, margin: [0, 0, 0, 2] },
+      { text: titel(lv), color: GRAU },
+      { text: `${o.basis === 'leistung' ? 'Mengen: Leistungsstand' : 'Mengen: LV-Mengen'} · Partie ${sv.partie} AK, ${sv.stundenProTag} h/Tag${sv.arbeitstage ? ` · ${f(sv.arbeitstage, 1)} Arbeitstage` : ''}`, color: GRAU, margin: [0, 0, 0, 10] },
+      sv.zeilen.length ? { table: { headerRows: 1, widths: [58, '*', 28, 60, 50, 60], body }, layout: 'lightHorizontalLines' } : { text: 'Keine Positionen mit Aufwandswert.', italics: true },
+    ],
+  });
 }

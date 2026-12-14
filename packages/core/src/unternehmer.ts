@@ -6,6 +6,7 @@
  *  - Angebotsbuch (Angebotsstatus des LV)
  */
 import { rechnungsMenge } from './abrechnung.js';
+import { blaetterAuswaehlen, blattAuswerten, type BlattAuswahl } from './aufmassblatt.js';
 import { zaehltZurSumme } from './calc.js';
 import { leereKalkulation, mittellohn, positionsPreis, type KomponentenArt } from './kalkulation.js';
 import { allePositionen } from './lv-ops.js';
@@ -178,6 +179,50 @@ export function stundenvorgabe(lv: Leistungsverzeichnis, o: { basis?: 'lv' | 'le
     zeilen, jeLg: [...jeLg].map(([lg, e]) => ({ lg, titel: e.titel, stunden: fromScaled(e.s, 2) })), stunden: fromScaled(summe, 2),
     partie, stundenProTag: spt, ...(nenner > 0n ? { arbeitstage: fromScaled(divRound(summe * 10000n, nenner), 2) } : {}),
   };
+}
+
+export interface VorgabeBlatt {
+  blattId: string;
+  nr: string;
+  bezeichnung?: string;
+  bauteil?: string;
+  leistungVon?: string;
+  leistungBis?: string;
+  zeilen: StundenZeile[];
+  stunden: string;
+  /** Positionen ohne Aufwandswert in der Kalkulation */
+  ohneAufwandswert: string[];
+}
+
+/**
+ * Stundenvorgabe gegliedert nach Aufmaßblättern: die (geprüften) Mengen jedes Blatts × Aufwandswert der Kalkulation.
+ * Grundlage für Vorgabescheine an die Partie und den Vergleich mit den Ist-Stunden.
+ */
+export function stundenvorgabeBlaetter(lv: Leistungsverzeichnis, auswahl: BlattAuswahl = { mitAbgrenzung: true }): { blaetter: VorgabeBlatt[]; stunden: string } {
+  const info = new Map<string, { lg: string; stichwort?: string; einheit?: string; aw?: string }>();
+  for (const k of allePositionen(lv)) {
+    if (!zaehltZurSumme(k.pos)) continue;
+    info.set(positionsSchluessel(k.nr, k.pos.mfv), { lg: k.lg.nr, stichwort: k.pos.stichwort ?? k.pos.stichwortKurz, einheit: k.pos.einheit, aw: lv.kalkulation?.positionen[k.pos.id]?.aufwandswert });
+  }
+  let gesamt = 0n;
+  const blaetter = blaetterAuswaehlen(lv, auswahl).map((b): VorgabeBlatt => {
+    const a = blattAuswerten(lv, b);
+    const zeilen: StundenZeile[] = [];
+    const ohne: string[] = [];
+    let summe = 0n;
+    for (const [key, p] of Object.entries(a.positionen)) {
+      const i = info.get(key);
+      if (!i || toScaled(p.geprueft, 3) === 0n) continue;
+      if (!i.aw || toScaled(i.aw, 4) === 0n) { ohne.push(key); continue; }
+      const st = divRound(toScaled(i.aw, 4) * toScaled(p.geprueft, 3), 10n ** 5n);
+      zeilen.push({ key, lg: i.lg, stichwort: i.stichwort, einheit: i.einheit, menge: p.geprueft, aufwandswert: i.aw, stunden: fromScaled(st, 2) });
+      summe += st;
+    }
+    zeilen.sort((x, y) => x.key.localeCompare(y.key));
+    gesamt += summe;
+    return { blattId: b.id, nr: b.nr, bezeichnung: b.bezeichnung, bauteil: b.bauteil, leistungVon: b.leistungVon, leistungBis: b.leistungBis, zeilen, stunden: fromScaled(summe, 2), ohneAufwandswert: ohne };
+  });
+  return { blaetter, stunden: fromScaled(gesamt, 2) };
 }
 
 /** Menge je Position: LV-Menge oder kumulierte Menge der letzten Rechnung */
