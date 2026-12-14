@@ -8,6 +8,69 @@ import { allePositionen } from '../lv-ops.js';
 import type { Leistungsverzeichnis } from '../model.js';
 import { KOMPONENTEN_ARTEN, mittellohn, positionsPreis, type Zuschlaege } from '../kalkulation.js';
 import { positionsSchluessel } from '../vergabe.js';
+import { k3Rechnen, type K3Ergebnis, type K3Satz } from '../k3.js';
+
+/** Arbeitsblatt mit allen Ansätzen eines K3-Satzes (Bruttomittellohn) */
+function k3Blatt(wb: ExcelJS.Workbook, s: K3Satz, e: K3Ergebnis, untertitel?: string) {
+  const ws = wb.addWorksheet('K3 Bruttomittellohn');
+  ws.columns = [{ width: 42 }, { width: 12 }, { width: 14 }, { width: 14 }, { width: 14 }];
+  ws.getCell('A1').value = `K3 – Bruttomittellohn: ${s.name}`;
+  ws.getCell('A1').font = { bold: true, size: 13 };
+  if (untertitel) ws.getCell('A2').value = untertitel;
+  const fett = (r: ExcelJS.Row) => { r.font = { bold: true }; };
+  const wert = (text: string, v: string, fmt = '#,##0.0000', b = false) => {
+    const r = ws.addRow([text, '', '', '', Number(v)]);
+    r.getCell(5).numFmt = fmt;
+    if (b) fett(r);
+  };
+  ws.addRow([]);
+  fett(ws.addRow(['1. Partie', 'Gruppe', 'Anzahl', 'KV-Lohn', 'Überzahlung %']));
+  for (const p of s.partie) ws.addRow([p.bezeichnung, p.gruppe ?? '', n(p.anzahl), n(p.kvLohn), n(p.ueberzahlungProzent) ?? 0]);
+  wert('Mittellohn je Stunde', e.mittellohn, '#,##0.0000', true);
+  ws.addRow([]);
+  fett(ws.addRow(['2. Aufzahlungen']));
+  ws.addRow(['Arbeitszeit je Woche / Überstunden je Woche', '', n(s.arbeitszeit.wochenstunden), n(s.arbeitszeit.ueberstundenJeWoche) ?? 0]);
+  wert(`Überstundenzuschlag ${s.arbeitszeit.ueberstundenZuschlagProzent ?? 0} % (in % von ML)`, e.ueberstundenProzent);
+  for (const zl of s.zulagen) ws.addRow([`${zl.bezeichnung}: ${zl.betragJeStunde} €/h für ${zl.anteilProzent} % der Stunden`]);
+  wert('Zulagen in % von ML', e.zulagenProzent);
+  if (Number(s.aufzahlungenProzent ?? 0)) wert('Weitere Aufzahlungen in %', s.aufzahlungenProzent!);
+  wert('Aufzahlungen gesamt in %', e.aufzahlungenProzent, '#,##0.0000', true);
+  ws.addRow([]);
+  fett(ws.addRow(['3. Umgelegte Lohnnebenkosten', '', '', 'Tage', 'Stunden']));
+  const zt = s.zeiten;
+  ws.addRow(['Bezahlte Stunden je Jahr', '', '', '', Number(e.bezahlteStunden)]);
+  for (const [t, v] of [['Urlaub', zt.urlaubstage], ['Feiertage', zt.feiertage], ['Krankenstand', zt.krankenstandstage], ['Sonstige bezahlte Freistellungen', zt.sonstigeTage]] as const) {
+    if (Number(v ?? 0)) ws.addRow([t, '', '', Number(v)]);
+  }
+  if (Number(zt.ausfallstunden ?? 0)) ws.addRow(['Bezahlte Ausfallstunden', '', '', '', Number(zt.ausfallstunden)]);
+  ws.addRow(['Nichtleistungsstunden', '', '', '', Number(e.nichtleistungsStunden)]);
+  ws.addRow(['Produktive Stunden', '', '', '', Number(e.produktiveStunden)]);
+  ws.addRow([`Sonderzahlungen (${zt.sonderzahlungenMonate ?? 0} Monatslöhne)`, '', '', '', Number(e.sonderzahlungsStunden)]);
+  wert('Zeitanteil in % der produktiven Stunden', e.zeitanteilProzent);
+  for (const a of s.abgaben) ws.addRow([`${a.bezeichnung} (${a.basis === 'lohn' ? 'auf Lohn' : 'auf Bruttolohn'})`, '', '', '', Number(a.prozent)]);
+  wert('Umgelegte Lohnnebenkosten in %', e.lohnnebenkostenProzent, '#,##0.0000', true);
+  ws.addRow([]);
+  fett(ws.addRow(['4. Lohngebundene Kosten', '', '', 'Betrag', 'je']));
+  for (const k of s.lohngebunden) ws.addRow([k.bezeichnung, '', '', Number(k.betrag), k.je === 'tag' ? 'Tag' : 'Stunde']);
+  wert('Lohngebundene Kosten je Stunde', e.lohngebundenJeStunde);
+  ws.addRow([]);
+  fett(ws.addRow(['5. Mittellohnkosten je Stunde']));
+  wert('Mittellohn', e.mittellohn);
+  wert('Aufzahlungen', e.aufzahlungen);
+  wert('Umgelegte Lohnnebenkosten', e.lohnnebenkosten);
+  wert('Lohngebundene Kosten', e.lohngebundenJeStunde);
+  wert('Mittellohnkosten', e.mittellohnkosten, '#,##0.0000', true);
+  if (e.hinweise.length) { ws.addRow([]); for (const h of e.hinweise) ws.addRow([`Hinweis: ${h}`]); }
+  return ws;
+}
+
+/** Einzelner K3-Satz als Excel-Datei */
+export async function exportK3SatzXlsx(s: K3Satz): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Ausschreibung';
+  k3Blatt(wb, s, k3Rechnen(s));
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
 
 const n = (v?: string) => (v === undefined || v === '' ? undefined : Number(v));
 const EUR = '#,##0.00';
@@ -49,6 +112,8 @@ export async function exportKalkulationXlsx(lv: Leistungsverzeichnis): Promise<B
   zeile('Mittellohnkosten', ml.mittellohnkosten, true);
   zeile(`Gesamtzuschlag Lohn ${ml.gesamtzuschlagLohn} %`, String(Number(ml.mittellohnpreis) - Number(ml.mittellohnkosten)));
   zeile('Mittellohnpreis', ml.mittellohnpreis, true);
+
+  if (g.k3) k3Blatt(wb, g.k3.satz, g.k3.ergebnis, `${titel} – übernommen am ${g.k3.am.slice(0, 10)}`);
 
   // K6
   const k6 = wb.addWorksheet('K6 Gesamtzuschlag');

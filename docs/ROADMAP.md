@@ -189,6 +189,16 @@ Teil 2 ✅ – im LV unter „Unternehmer“ und im Bereich „Angebotsbuch“:
   Abweichung und Ergebnis; Leistungsstand je Position oder aus der letzten Rechnung (Excel)
 - **Angebotsbuch** über alle LVs: Status, Abgabe, Bindefrist, Summe, Bestbieter, Abstand, Rang, Trefferquote (Excel)
 
+### Phase 15 – Bruttomittellohn ✅
+- **K3-Sätze** in den Stammdaten (beliebig viele, kopierbar): Partie mit Beschäftigungsgruppe, KV-Lohn und Überzahlung;
+  Überstunden mit Zuschlag, Zulagen mit Stundenanteil; bezahlte Nichtleistungszeiten (Urlaub, Feiertage, Krankenstand,
+  Ausfallstunden) und Sonderzahlungen als Zeitanteil der produktiven Stunden; Abgaben des Dienstgebers auf Bruttolohn
+  oder Lohn; lohngebundene Kosten je Stunde oder Arbeitstag → Mittellohnkosten
+- **Lohntafeln** mit Gültigkeitsdatum; „Löhne aus Lohntafel“ aktualisiert die Partie nach Gruppe
+- **Übernahme in die Kalkulation** eines LV (Partie, Aufzahlungen, Lohnnebenkosten, lohngebundene Kosten); der übernommene
+  Stand bleibt im LV gespeichert und erscheint als eigenes Blatt in den K-Blättern (Excel); K3-Satz auch einzeln als Excel
+- Neue Sätze enthalten Beispielwerte, die mit dem gültigen Kollektivvertrag zu ersetzen sind
+
 Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektmanagement ab (Anbindung statt Doppelung).
 
 ## Offene Punkte

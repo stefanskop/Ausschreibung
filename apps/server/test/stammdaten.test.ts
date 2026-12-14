@@ -30,6 +30,17 @@ describe('Stammdaten über die API', async () => {
     expect((await app.inject({ method: 'DELETE', url: '/api/stammdaten/betriebsmittel/bm1' })).statusCode).toBe(204);
     expect((await app.inject('/api/stammdaten/betriebsmittel')).json()).toHaveLength(0);
   });
+
+  it('speichert K3-Sätze und gibt sie als Excel aus', async () => {
+    const { neuerK3Satz } = await import('@ausschreibung/core');
+    const k3 = { ...neuerK3Satz('Hochbau 2027'), id: 'k3a' };
+    expect((await app.inject({ method: 'PUT', url: '/api/stammdaten/k3satz/k3a', payload: k3 })).statusCode).toBe(200);
+    const x = await app.inject('/api/stammdaten/k3satz/k3a/xlsx');
+    expect(x.statusCode).toBe(200);
+    expect(x.rawPayload.subarray(0, 2).toString()).toBe('PK');
+    expect((await app.inject('/api/stammdaten/k3satz/fehlt/xlsx')).statusCode).toBe(404);
+    expect((await app.inject({ method: 'PUT', url: '/api/stammdaten/lohntafel/lt1', payload: { name: 'KV', gruppen: [] } })).statusCode).toBe(200);
+  });
 });
 
 describe('Unternehmerseite über die API', async () => {
