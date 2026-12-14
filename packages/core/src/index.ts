@@ -23,6 +23,7 @@ export * from './bim/zuordnung.js';
 export * from './abrechnung.js';
 export * from './kalkulation.js';
 export * from './k3.js';
+export * from './planung.js';
 export * from './bautagebuch.js';
 export * from './projektkonto.js';
 export * from './kosten.js';

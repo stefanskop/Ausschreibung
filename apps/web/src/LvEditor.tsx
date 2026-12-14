@@ -54,6 +54,7 @@ import { RichTextView } from './RichTextView';
 import { RichTextEditor } from './RichTextEditor';
 import { darfBearbeiten, useBenutzer } from './App';
 import { LeistungsbuchDialog } from './LeistungsbuchDialog';
+import { Planung } from './Planung';
 import { Vergabe } from './Vergabe';
 import { Abrechnung } from './Abrechnung';
 import { Werkzeuge } from './Werkzeuge';
@@ -103,7 +104,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const [pruefung, setPruefung] = useState<DatentraegerBericht | null>(null);
   const [markiert, setMarkiert] = useState<Set<string>>(new Set());
   const anker = useRef<string | null>(null);
-  const [ansicht, setAnsicht] = useState<'lv' | 'kenndaten' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer'>('lv');
+  const [ansicht, setAnsicht] = useState<'lv' | 'kenndaten' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer' | 'planung'>('lv');
   const [preise, setPreise] = useState<Record<string, Preisstatistik> | null>(null);
   const [suche, setSuche] = useState('');
   const [projekte, setProjekte] = useState<Projekt[]>([]);
@@ -440,6 +441,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
           {lv.art !== 'leistungsbuch' && <button className={ansicht === 'kalkulation' ? 'active' : ''} onClick={() => setAnsicht('kalkulation')}>Kalkulation</button>}
           {lv.art === 'angebots-lv' && <button className={ansicht === 'abrechnung' ? 'active' : ''} onClick={() => setAnsicht('abrechnung')}>Abrechnung</button>}
           {!istLb && <button className={ansicht === 'bim' ? 'active' : ''} onClick={() => setAnsicht('bim')}>BIM</button>}
+          {!istLb && <button className={ansicht === 'planung' ? 'active' : ''} onClick={() => setAnsicht('planung')} title="Leistungs- und Mittelabflussplanung">Planung</button>}
           {!istLb && <button className={ansicht === 'unternehmer' ? 'active' : ''} onClick={() => setAnsicht('unternehmer')} title="Angebot, Nachunternehmer, Stundenvorgabe, Soll-Ist">Unternehmer</button>}
           {!istLb && <button className={ansicht === 'werkzeuge' ? 'active' : ''} onClick={() => setAnsicht('werkzeuge')}>Werkzeuge</button>}
         </nav>
@@ -586,6 +588,9 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       )}
       {ansicht === 'bim' && (
         <Bim lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} />
+      )}
+      {ansicht === 'planung' && (
+        <Planung lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} />
       )}
       {ansicht === 'unternehmer' && (
         <Unternehmer lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} />
