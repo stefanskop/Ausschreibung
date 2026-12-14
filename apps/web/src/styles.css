@@ -356,3 +356,11 @@ tr.klickbar { cursor: pointer; }
 tr.klickbar:hover td { background: #f1f5ff; }
 .unternehmer details.leistungsstand { margin: 0.75rem 0; }
 .unternehmer details.leistungsstand summary { cursor: pointer; font-weight: 600; }
+
+/* BIM 3D-Ansicht */
+.bim3d { margin: 8px 0 12px; }
+.bim3d-leiste { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
+.bim3d-flaeche { height: 460px; position: relative; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden; background: #f8fafc; }
+.bim3d-status { position: absolute; top: 8px; left: 12px; margin: 0; }
+.bim-wahl { border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; background: #fff; }
+.bim-wahl table { width: auto; }

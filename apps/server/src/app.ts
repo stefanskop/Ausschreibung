@@ -14,8 +14,9 @@ import { randomUUID } from 'node:crypto';
 import { unzipSync } from 'fflate';
 import {
   bimModellInfo,
-  ifcLesen,
+  ifcLesenMitNetz,
   type BimModell,
+  type BimNetz,
   alsLeistungsbuch,
   allePositionen,
   kostenverfolgung,
@@ -827,11 +828,12 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
       return reply.code(400).send({ fehler: 'Bitte das Modell als IFC-Datei (.ifc, STEP) exportieren. IFC-ZIP und IFC-XML werden noch nicht gelesen.' });
     }
     let m: BimModell;
-    try { m = ifcLesen(req.body.toString('utf8'), dateiname); } catch (e) {
+    let netz: BimNetz | undefined;
+    try { ({ modell: m, netz } = ifcLesenMitNetz(req.body.toString('utf8'), dateiname)); } catch (e) {
       return reply.code(400).send({ fehler: `IFC-Datei konnte nicht gelesen werden: ${(e as Error).message}` });
     }
     if (!m.elemente.length) return reply.code(400).send({ fehler: 'Das Modell enthält keine Bauteile.' });
-    await bim.speichern(req.params.id, m);
+    await bim.speichern(req.params.id, m, netz);
     melden('bim.eingelesen', { lvId: req.params.id, modellId: m.id, dateiname: m.dateiname, anzahlElemente: m.elemente.length }, req.benutzer?.mandantId ?? undefined);
     return bimModellInfo(m);
   });
@@ -849,6 +851,15 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
   app.get<{ Params: { id: string; mid: string } }>('/api/lvs/:id/bim/:mid', async (req, reply) => {
     const x = await bimLaden(req, reply);
     return x?.m;
+  });
+
+  app.get<{ Params: { id: string; mid: string } }>('/api/lvs/:id/bim/:mid/netz', async (req, reply) => {
+    if (!bim) return reply.code(501).send({ fehler: 'BIM ist nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'leser')) return;
+    if (!(await laden(req.params.id, reply, req))) return;
+    const n = await bim.netz(req.params.id, req.params.mid).catch(() => undefined);
+    if (!n) return reply.code(404).send({ fehler: 'Für dieses Modell gibt es keine 3D-Ansicht. Bitte das Modell erneut einlesen.' });
+    return reply.header('Content-Type', 'application/json; charset=utf-8').send(n);
   });
 
   app.get<{ Params: { id: string; mid: string } }>('/api/lvs/:id/bim/:mid/xlsx', async (req, reply) => {

@@ -29,6 +29,9 @@ describe.each([
     expect(info.elemente).toBeUndefined();
     const m = (await app.inject(`/api/lvs/${lv.id}/bim/${info.id}`)).json();
     expect(m.elemente).toHaveLength(4);
+    const netz = (await app.inject(`/api/lvs/${lv.id}/bim/${info.id}/netz`)).json();
+    expect(netz.teile).toHaveLength(3);
+    expect((await app.inject(`/api/lvs/${lv.id}/bim/unbekannt/netz`)).statusCode).toBe(404);
     const x = await app.inject(`/api/lvs/${lv.id}/bim/${info.id}/xlsx`);
     expect(x.headers['content-disposition']).toContain('BIM-Mengen');
     expect((await app.inject({ method: 'POST', url: `/api/lvs/${lv.id}/bim?dateiname=x.ifc`, payload: Buffer.from('kein ifc'), headers: oct })).statusCode).toBe(400);

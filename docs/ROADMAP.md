@@ -94,7 +94,9 @@ Einheit, Eventualposition).
   Extrusion: Volumen, Oberfläche, Grund-/Seitenfläche, Länge/Breite/Höhe, je Schicht über IfcShapeAspect)
 - ✅ **Zuordnungsregeln** Bauteilfilter → Position mit Menge, Faktor und Gruppierung (je Bauteil/Geschoß/Typ/Summe);
   Übernahme in die Mengenermittlung oder ins Rechnungsausmaß, erneut übernehmen nach neuem Modellstand; Bauteilliste als Excel
-- Offen: 3D-Ansicht des Modells, IFC-ZIP/IFC-XML, Abzug von Öffnungen bei Extrusionskörpern
+- ✅ **3D-Ansicht** des Modells (three.js): drehen, zoomen, Bauteil per Klick wählen, Färbung nach Filter, Zuordnung oder Bauteilart
+- ✅ **Abzug von Öffnungen** (IfcRelVoidsElement) bei Extrusionskörpern: Volumen, Seiten- und Oberfläche netto, Brutto-Werte und Öffnungsfläche zusätzlich
+- Offen: IFC-ZIP/IFC-XML, Öffnungsabzug bei Körpern aus Flächenmodellen
 - ÖNORM B 2063 (1996, .dtn/.dta) einlesen: Satzaufbau nicht öffentlich, wartet auf Beispieldateien;
   ÖNORM B 2114 (Datenaustausch für Kostenermittlung) ebenso
 

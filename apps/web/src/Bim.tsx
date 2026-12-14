@@ -5,6 +5,7 @@ import {
   type BimFilter, type BimGruppierung, type BimModell, type BimRegel, type Leistungsverzeichnis,
 } from '@ausschreibung/core';
 import { api } from './api';
+import { Bim3d } from './Bim3d';
 
 interface Props {
   lv: Leistungsverzeichnis;
@@ -42,6 +43,8 @@ export function Bim({ lv, schreibrecht, mutate, meldung }: Props) {
   const [gruppierung, setGruppierung] = useState<BimGruppierung>('geschoss');
   const [faktor, setFaktor] = useState('');
   const [ziel, setZiel] = useState('');
+  const [zeige3d, setZeige3d] = useState(false);
+  const [ausgewaehlt, setAusgewaehlt] = useState<string | undefined>();
   const dateiRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -68,7 +71,11 @@ export function Bim({ lv, schreibrecht, mutate, meldung }: Props) {
   const eigenschaftNamen = useMemo(() => [...new Set(elemente.flatMap((e) => Object.keys(e.eigenschaften)))].sort(), [elemente]);
   const gefiltert = useMemo(() => bimFiltern(elemente, filter), [elemente, filter]);
   const arten = useMemo(() => bimMengenarten(gefiltert), [gefiltert]);
+  const gefiltertIds = useMemo(() => new Set(gefiltert.map((e) => e.gid)), [gefiltert]);
+  const filterAktiv = gefiltert.length < elemente.length;
+  const gewaehlt = ausgewaehlt ? elemente.find((e) => e.gid === ausgewaehlt) : undefined;
   const zuordnung = useMemo(() => (modell ? bimZuordnungen(modell, regeln) : new Map<string, string[]>()), [modell, regeln]);
+  const zugeordnetIds = useMemo(() => new Set(zuordnung.keys()), [zuordnung]);
   const pos = positionen.find((p) => p.key === position);
   const mengeAktiv = arten.some((a) => a.name === menge) ? menge : bimMengeVorschlag(arten, pos?.einheit) ?? arten[0]?.name ?? '';
   const mitMenge = gefiltert.filter((e) => e.mengen[mengeAktiv]).length;
@@ -200,7 +207,20 @@ export function Bim({ lv, schreibrecht, mutate, meldung }: Props) {
           </aside>
 
           <section className="bim-liste">
+            {zeige3d && modellId && (
+              <Bim3d lvId={lv.id} modellId={modellId} hervorgehoben={gefiltertIds} filterAktiv={filterAktiv} zugeordnet={zugeordnetIds} ausgewaehlt={ausgewaehlt} onWahl={setAusgewaehlt} />
+            )}
+            {gewaehlt && (
+              <div className="bim-wahl">
+                <strong>{klassenText(grundKlasse(gewaehlt.klasse))}{gewaehlt.name ? ` „${gewaehlt.name}“` : ''}</strong>
+                {gewaehlt.typ && <span> · {gewaehlt.typ}</span>}{gewaehlt.geschoss && <span> · {gewaehlt.geschoss}</span>}{gewaehlt.material && <span> · {gewaehlt.material}</span>}
+                {zuordnung.get(gewaehlt.gid) && <span className="mono small"> · Pos. {zuordnung.get(gewaehlt.gid)!.join(', ')}</span>}
+                <div className="small muted">{Object.entries(gewaehlt.mengen).map(([k, m]) => `${k} ${f3(m.wert)}`).join(' · ')}</div>
+                <button className="btn small" onClick={() => setAusgewaehlt(undefined)}>×</button>
+              </div>
+            )}
             <div className="row center">
+              <button className={`btn small${zeige3d ? ' active' : ''}`} onClick={() => setZeige3d(!zeige3d)}>{zeige3d ? '3D-Ansicht ausblenden' : '3D-Ansicht'}</button>
               <strong>{gefiltert.length} von {elemente.length} Bauteilen</strong>
               {mitMenge < gefiltert.length && <span className="muted small">({mitMenge} mit dieser Menge)</span>}
               <span className="spacer" />
@@ -216,7 +236,7 @@ export function Bim({ lv, schreibrecht, mutate, meldung }: Props) {
                 <thead><tr><th>Bauteil</th><th>Name</th><th>Typ</th><th>Geschoß</th><th>Material</th><th className="num">{mengeAktiv}</th><th>Position</th></tr></thead>
                 <tbody>
                   {gefiltert.slice(0, ANZEIGE_MAX).map((e) => (
-                    <tr key={e.gid} title={e.gid}>
+                    <tr key={e.gid} title={e.gid} className={e.gid === ausgewaehlt ? 'selected' : ''} onClick={() => setAusgewaehlt(e.gid === ausgewaehlt ? undefined : e.gid)}>
                       <td>{klassenText(grundKlasse(e.klasse))}</td>
                       <td>{e.name}</td>
                       <td>{e.typ}</td>
