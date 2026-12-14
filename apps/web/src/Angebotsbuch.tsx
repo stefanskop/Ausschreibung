@@ -25,6 +25,7 @@ export function Angebotsbuch({ onOpen }: { onOpen: (id: string) => void }) {
         ))}
         {st.trefferquote && <div><span className="muted small">Trefferquote</span><strong>{st.trefferquote.replace('.', ',')} %</strong></div>}
         <span className="spacer" />
+        <a className="btn small" href="/api/angebotsbuch/ics" title="Abgabetermine und Ende der Bindefristen für Outlook &amp; Co.">Kalender (.ics)</a>
         <a className="btn small" href="/api/angebotsbuch/xlsx">Excel</a>
       </div>
       {!liste.length && <p className="muted">Das Angebotsbuch ist leer. Nehmen Sie ein LV über „Unternehmer → Angebot“ auf.</p>}

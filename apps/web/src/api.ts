@@ -1,4 +1,4 @@
-import type { AngebotsbuchEintrag, Artikel, Bauelement, Betriebsmittel, K3Satz, Lieferant, Lohntafel, Preisliste, BimModell, BimModellInfo, Bautagebuch, KontoAuswertung, Kostenplan, Kostenverfolgung, Partner, Projektkonto, Projektpartner, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht, UebernahmeOptionen, KostenEintrag } from '@ausschreibung/core';
+import type { AngebotsbuchEintrag, HaftbriefEintrag, Artikel, Bauelement, Betriebsmittel, K3Satz, Lieferant, Lohntafel, Preisliste, BimModell, BimModellInfo, Bautagebuch, KontoAuswertung, Kostenplan, Kostenverfolgung, Partner, Projektkonto, Projektpartner, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht, UebernahmeOptionen, KostenEintrag } from '@ausschreibung/core';
 
 export interface LvSummary {
   id: string;
@@ -147,6 +147,7 @@ export const stammdaten = {
 };
 
 export const angebotsbuch = () => fetch('/api/angebotsbuch').then(json<AngebotsbuchEintrag[]>);
+export const haftbriefe = () => fetch('/api/haftbriefe').then(json<HaftbriefEintrag[]>);
 
 export const api = {
   status: () => fetch('/api/auth/status').then(json<AuthStatus>),

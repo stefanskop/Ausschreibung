@@ -56,6 +56,14 @@ describe('Unternehmerseite über die API', async () => {
     expect(buch).toHaveLength(1);
     expect(buch[0]).toMatchObject({ nr: 'A-1', status: 'abgegeben' });
     expect((await app.inject('/api/angebotsbuch/xlsx')).statusCode).toBe(200);
+    s.lv.angebot = { status: 'abgegeben', nr: 'A-1', abgabeAm: '2026-12-01', bindefrist: '2027-02-01' };
+    s.lv.abrechnung = { rechnungen: [], regie: [], nachtraege: [], haftbriefe: [{ id: 'hb1', art: 'haftruecklass', bank: 'Bank A', betrag: '5000', gueltigBis: '2029-01-05' }] };
+    expect((await app.inject({ method: 'PUT', url: `/api/lvs/${s.lv.id}`, payload: { lv: s.lv, version: s.version + 1 } })).statusCode).toBe(200);
+    const kal = await app.inject('/api/angebotsbuch/ics');
+    expect(kal.headers['content-type']).toContain('text/calendar');
+    expect(kal.body).toContain('DTSTART;VALUE=DATE:20270201');
+    expect((await app.inject('/api/haftbriefe')).json()[0]).toMatchObject({ status: 'aktiv', haftbrief: { id: 'hb1' } });
+    expect((await app.inject('/api/haftbriefe/ics?erinnerung=14')).body).toContain('TRIGGER:-P14D');
     for (const f of ['nu-preisspiegel-xlsx', 'stundenvorgabe-xlsx', 'controlling-xlsx']) expect((await app.inject(`/api/lvs/${s.lv.id}/export/${f}`)).statusCode).toBe(200);
   });
 });
