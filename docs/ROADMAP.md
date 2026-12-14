@@ -288,7 +288,15 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - Rechnung als PDF mit Zusammenstellung; Statistik aller Rechnungsmengen je Position und Rechnungsliste als Excel
 
 ## Offene Punkte
-- **XSD-Schemas der ÖNORM A 2063**: liegen nicht öffentlich vor. Mit den Schemadateien kann
-  der Export zusätzlich formal validiert werden. Angebots-LVs mit Preisen werden bereits geschrieben
-  und mit echten Angebotsdateien verlustfrei geprüft.
-- Weitere Beispieldateien: echte GAEB-90-Dateien (D83/D84), GAEB DA XML von anderen Programmen, Abrechnungsdaten.
+- **XSD-Schemas der ÖNORM A 2063**: liegen nicht öffentlich vor (die AUER-Dokumentation nennt nur die Namen,
+  auch für onpr/onaek/onpek/onbgs/onix 2015/2021). Mit den Schemadateien kann der Export zusätzlich formal
+  validiert werden. Angebots-LVs mit Preisen werden bereits geschrieben und mit echten Angebotsdateien geprüft.
+- **ONRE**: der Elementname für die Schlussrechnung ist angenommen; eine echte Schlussrechnungs-ONRE wäre hilfreich.
+- **Beispieldateien gesucht**: B 2114 / REB-Abrechnungsdateien, Altformate B 2063/B 2062, echte GAEB-90-Dateien
+  (D83/D84), GAEB DA XML anderer Programme.
+- **IFC**: nur IFC-SPF (.ifc); IFC-ZIP (.ifczip) und IFC-XML werden noch nicht gelesen.
+- **ebInterface**: nur Version 6.1; 5.0/6.0 bei Bedarf.
+- **K3-Vorgaben** (Bruttomittellohn): Standardwerte sind Beispiele und müssen gegen den aktuellen KV geprüft werden.
+- **Noch nicht umgesetzt**: Gerätefaktoren nach ÖBGL, Zeichenwerkzeug für Skizzen (derzeit Bilder/Fotos),
+  mobile Aufmaßerfassung, Schnittstelle 123erfasst, EFB-Blätter (deutsches Vergaberecht), eigene Textverarbeitung
+  (Dokumente kommen aus dem PM-Programm), Bauarbeitsschlüssel (BAS) im Controlling.
