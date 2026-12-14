@@ -17,7 +17,8 @@ ergänzt wird.
 ## 1. Betrieb auf der Synology
 
 Die Vorlage liegt unter [`deploy/docker-compose.yml`](../deploy/docker-compose.yml): Container Manager →
-Projekt → Erstellen → Datei einfügen, die Platzhalter `HIER-…` ersetzen. Das Image
+Projekt → Erstellen → Datei einfügen, die Platzhalter `HIER-…` ersetzen. Vorher im Projektordner die
+Unterordner `data` und `db` anlegen (File Station), der Container Manager legt sie nicht selbst an. Das Image
 `ghcr.io/stefanskop/ausschreibung` wird bei jeder Änderung auf `main` automatisch gebaut.
 
 > Beim ersten Bau ist das Paket auf GitHub privat. Unter *Packages → ausschreibung → Package settings*

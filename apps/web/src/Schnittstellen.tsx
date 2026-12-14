@@ -47,7 +47,7 @@ function SchluesselListe() {
       {token && (
         <div className="hinweis">
           <strong>Neuer Schlüssel – bitte jetzt kopieren, er wird nicht noch einmal angezeigt:</strong>
-          <div className="row"><code className="token">{token}</code><button className="btn small" onClick={() => navigator.clipboard?.writeText(token)}>Kopieren</button><button className="btn small" onClick={() => setToken(null)}>Fertig</button></div>
+          <div className="row"><code className="token">{token}</code><button className="btn small" onClick={(e) => kopieren(token, e.currentTarget)}>Kopieren</button><button className="btn small" onClick={() => setToken(null)}>Fertig</button></div>
         </div>
       )}
       <table className="grid">
@@ -115,7 +115,7 @@ function WebhookListe() {
       {geheimnis && (
         <div className="hinweis">
           <strong>Geheimnis für die Signatur – bitte jetzt im Empfänger hinterlegen, es wird nicht noch einmal angezeigt:</strong>
-          <div className="row"><code className="token">{geheimnis}</code><button className="btn small" onClick={() => navigator.clipboard?.writeText(geheimnis)}>Kopieren</button><button className="btn small" onClick={() => setGeheimnis(null)}>Fertig</button></div>
+          <div className="row"><code className="token">{geheimnis}</code><button className="btn small" onClick={(e) => kopieren(geheimnis, e.currentTarget)}>Kopieren</button><button className="btn small" onClick={() => setGeheimnis(null)}>Fertig</button></div>
         </div>
       )}
       <table className="grid">
@@ -154,4 +154,20 @@ function WebhookListe() {
       </form>
     </section>
   );
+}
+
+/** In die Zwischenablage; ohne HTTPS gibt es die Zwischenablage-Schnittstelle nicht, dann den Text markieren */
+function kopieren(text: string, knopf: HTMLElement) {
+  if (navigator.clipboard) { navigator.clipboard.writeText(text).catch(() => markieren(knopf)); return; }
+  markieren(knopf);
+  try { document.execCommand('copy'); } catch { /* Benutzer kopiert selbst mit Strg+C */ }
+}
+function markieren(knopf: HTMLElement) {
+  const code = knopf.parentElement?.querySelector('code');
+  if (!code) return;
+  const r = document.createRange();
+  r.selectNodeContents(code);
+  const sel = getSelection();
+  sel?.removeAllRanges();
+  sel?.addRange(r);
 }
