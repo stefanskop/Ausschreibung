@@ -252,6 +252,12 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - Vorgabescheine je Aufmaßblatt (PDF) mit Feldern für Ist-Stunden, Differenz und Unterschriften
 - Vorgabe-LV (PDF): LV ohne Preise mit Aufwandswerten und Vorgabestunden je LG als Arbeitsunterlage
 
+### Phase 24 – Deckungsbeiträge und Umlageverfolgung ✅
+
+- Deckungsbeitragsliste je Position: EP − Einzelkosten der Kalkulation, DB in % und auf die Auftragsmenge
+- Umlageverfolgung: Umlage je Einheit × Leistungsmenge; Rückstellungsbetrag und bereinigte Leistung zum Stichtag (Bauerlösabgrenzung)
+- Excel-Ausgabe
+
 ## Offene Punkte
 - **XSD-Schemas der ÖNORM A 2063**: liegen nicht öffentlich vor. Mit den Schemadateien kann
   der Export zusätzlich formal validiert werden. Angebots-LVs mit Preisen werden bereits geschrieben

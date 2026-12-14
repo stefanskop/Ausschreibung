@@ -7,7 +7,7 @@ import type { Leistungsverzeichnis } from '../model.js';
 import { formatDecimal } from '../util/decimal.js';
 import { pdfAusDefinition } from './pdf.js';
 import {
-  ANGEBOTS_STATUS, angebotsStatistik, controllingAuswerten, KOSTEN_ARTEN, NU_STATUS, nuPreisspiegel, stundenvorgabe, stundenvorgabeBlaetter,
+  ANGEBOTS_STATUS, angebotsStatistik, controllingAuswerten, KOSTEN_ARTEN, NU_STATUS, nuPreisspiegel, stundenvorgabe, stundenvorgabeBlaetter, deckungsbeitraege,
   type AngebotsbuchEintrag, type KostenArt,
 } from '../unternehmer.js';
 
@@ -194,4 +194,24 @@ export async function exportVorgabeLvPdf(lv: Leistungsverzeichnis, o: { basis?: 
       sv.zeilen.length ? { table: { headerRows: 1, widths: [58, '*', 28, 60, 50, 60], body }, layout: 'lightHorizontalLines' } : { text: 'Keine Positionen mit Aufwandswert.', italics: true },
     ],
   });
+}
+
+/** Deckungsbeitragsliste mit Umlageverfolgung und Rückstellungsbetrag */
+export async function exportDeckungsbeitragXlsx(lv: Leistungsverzeichnis): Promise<Buffer> {
+  const d = deckungsbeitraege(lv);
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Deckungsbeiträge', { views: [{ state: 'frozen', ySplit: 3, xSplit: 2 }] });
+  ws.addRow([`Deckungsbeitragsliste: ${titel(lv)}${lv.controlling?.stichtag ? ` · Stichtag ${datum(lv.controlling.stichtag)}` : ''}`]).font = { bold: true, size: 13 };
+  ws.addRow(['', '', '', '', '', '', '', 'Deckungsbeitrag', '', '', 'Umlageverfolgung']);
+  fett(ws.addRow(['Pos.-Nr.', 'Kurztext', 'EH', 'Menge', 'Leistung', 'EP', 'Einzelkosten', 'je EH', '%', 'Auftrag', 'EP kalkuliert', 'Umlage je EH', 'Umlage × Leistung']));
+  for (const z of d.zeilen) ws.addRow([z.key, z.stichwort, z.einheit, n(z.menge), n(z.leistung), n(z.ep), n(z.kosten), n(z.db), n(z.dbProzent), n(z.dbAuftrag), n(z.epKalkuliert), n(z.umlage), n(z.umlageLeistung)]);
+  fett(ws.addRow(['', 'Summe Auftrag', '', null, null, n(d.auftrag), n(d.kosten), null, n(d.dbProzent), n(d.db), null, null, n(d.rueckstellung)]));
+  ws.addRow([]);
+  ws.addRow(['', 'Leistung zum Stichtag', '', null, null, n(d.leistung)]);
+  ws.addRow(['', 'Rückstellungsbetrag aus Umlagen', '', null, null, n(d.rueckstellung)]);
+  fett(ws.addRow(['', 'Bereinigte Leistung (Bauerlösabgrenzung)', '', null, null, n(d.leistungBereinigt)]));
+  ws.columns = [{ width: 13 }, { width: 40 }, { width: 6 }, { width: 11 }, { width: 11 }, ...Array(8).fill({ width: 13 })];
+  for (const c of [4, 5]) ws.getColumn(c).numFmt = '#,##0.000';
+  for (let c = 6; c <= 13; c++) ws.getColumn(c).numFmt = '#,##0.00';
+  return Buffer.from(await wb.xlsx.writeBuffer());
 }
