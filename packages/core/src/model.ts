@@ -207,6 +207,8 @@ export interface Leistungsverzeichnis {
   /** Zweitsprache (z.B. „en“, „sl“) für Übersetzungen und Druck */
   zweitsprache?: string;
   /** Tops (Wohnungen, Bauteile) für die Mengenaufteilung */
+  /** Stoffgruppen mit Umrechnungsfaktor je Einheit der Position (Schuttmassenberechnung), z.B. 0,25 m³ je m² */
+  stoffgruppen?: Record<string, { faktor?: string; einheit?: string }>;
   tops?: string[];
   /** Kostengruppe nach ÖNORM B 1801-1 für die Kostenverfolgung (z.B. „2“ oder „2C“) */
   kostengruppe?: string;

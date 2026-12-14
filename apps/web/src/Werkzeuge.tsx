@@ -5,6 +5,7 @@ import {
   type Leistungsverzeichnis, type UmrechnenOptionen, type UmrechnenProtokoll,
 } from '@ausschreibung/core';
 import { api, stammdaten, type LvSummary } from './api';
+import { Ausschreibungslisten } from './Listen';
 
 interface Props {
   lv: Leistungsverzeichnis;
@@ -192,6 +193,8 @@ export function Werkzeuge({ lv, schreibrecht, mutate, meldung, springen }: Props
           </div>
         )}
       </section>
+
+      <Ausschreibungslisten lv={lv} ro={!schreibrecht} mutate={mutate} meldung={meldung} />
 
       <section>
         <h3>Gliederung und Sammel-LV</h3>

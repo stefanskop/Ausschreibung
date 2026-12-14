@@ -75,6 +75,7 @@ import { datanormLesen, datanormText, preislisteAusZeilen, type K3Satz, type Pre
 import { STAMMDATEN_ARTEN, type StammdatenDokument, type StammdatenRepository } from './stammdaten-repository.js';
 import { exportOeffnungsprotokollDocx, exportOeffnungsprotokollPdf, exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibung/core/export/vergabevermerk';
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
+import { exportAusschreibungslistePdf, LISTEN_TITEL, type ListenArt } from '@ausschreibung/core/export/listen';
 import { exportAufmassblaetterPdf, exportMengenvergleichXlsx, exportSummenblattPdf, exportSummenblattXlsx } from '@ausschreibung/core/export/aufmassblatt';
 import { exportK3SatzXlsx, exportKalkulationXlsx } from '@ausschreibung/core/export/kalkulation';
 import { exportKostenXlsx, exportPlanungXlsx } from '@ausschreibung/core/export/kosten';
@@ -1294,6 +1295,11 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           return send(await exportVorgabeLvPdf(lv, { basis: (req.query as Record<string, string>).basis === 'leistung' ? 'leistung' : 'lv' }), 'application/pdf', 'pdf', 'Vorgabe-LV');
         case 'vorgabescheine-pdf':
           return send(await exportVorgabescheinePdf(lv), 'application/pdf', 'pdf', 'Vorgabescheine');
+        case 'liste-pdf': {
+          const art = String((req.query as Record<string, string>).art ?? '') as ListenArt;
+          if (!(art in LISTEN_TITEL)) return reply.code(400).send({ fehler: 'Unbekannte Liste' });
+          return send(await exportAusschreibungslistePdf(lv, art), 'application/pdf', 'pdf', LISTEN_TITEL[art]);
+        }
         case 'deckungsbeitrag-xlsx':
           return send(await exportDeckungsbeitragXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Deckungsbeiträge');
         case 'controlling-xlsx':

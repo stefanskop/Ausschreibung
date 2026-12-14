@@ -23,7 +23,8 @@
     "./export/ebinterface": "./src/export/ebinterface.ts",
     "./export/werkzeuge": "./src/export/werkzeuge.ts",
     "./export/unternehmer": "./src/export/unternehmer.ts",
-    "./export/kosten": "./src/export/kosten.ts"
+    "./export/kosten": "./src/export/kosten.ts",
+    "./export/listen": "./src/export/listen.ts"
   },
   "scripts": {
     "test": "vitest run",
