@@ -393,3 +393,11 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .planung-tabelle tr.vergangen td { background: #f8fafc; }
 .balken.breit { min-width: 200px; }
 .mengen-b { display: inline-block; font-size: 10px; font-weight: 600; color: #2563eb; border: 1px solid #93c5fd; border-radius: 3px; padding: 0 3px; margin-right: 4px; line-height: 14px; }
+
+/* Umlagen und Betriebsmittel in der Kalkulation */
+.kalk-umlagen, .kalk-bm { margin-top: 16px; }
+.kalk-umlagen .umlage { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 2px; background: #eef2ff; border-radius: 10px; padding: 1px 4px 1px 8px; font-size: 12px; }
+.badge.abc-A { background: #dbeafe; color: #1e40af; }
+.badge.abc-B { background: #e0f2fe; color: #075985; }
+.badge.abc-C { background: #f1f5f9; color: #475569; }

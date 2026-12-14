@@ -228,6 +228,12 @@ Teil 2 ✅ – im LV unter „Unternehmer“ und im Bereich „Angebotsbuch“:
 - **Prognosemengen** (Werkzeuge): LV-Menge × Faktor, Übernahme aus einem anderen LV (Prognose-, LV- oder abgerechnete Mengen der
   letzten Rechnung), Prognosemengen als LV-Mengen übernehmen (Positionen mit Mengenermittlung bleiben unverändert)
 
+### Phase 20 – Kalkulation vertiefen ✅
+- **Umlagen** (Preisabstimmung): kalkulierte Beträge von Quellpositionen (anteilig) und/oder feste Beträge auf Zielpositionen
+  bzw. -LGs verteilen, nach Gesamtpreis, Lohn oder Sonstiges; Eventual- und Wahlpositionen bleiben außen vor; Spalte
+  „EP nach Umlage“ mit Änderung, Protokoll mit Rundungsdifferenz; „Preise ins LV übernehmen“ verwendet die umgelegten Preise
+- **Betriebsmittel tauschen** in allen Positionen (Mengen bleiben), **ABC-Analyse der Betriebsmittel** inkl. Lohn
+
 Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektmanagement ab (Anbindung statt Doppelung).
 
 ## Offene Punkte

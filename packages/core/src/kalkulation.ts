@@ -13,6 +13,7 @@
  * der Einheitspreis ist ihre Summe (wie in der Angebots-ONLV).
  */
 import { allePositionen } from './lv-ops.js';
+import { zaehltZurSumme } from './calc.js';
 import { newId, type Leistungsverzeichnis, type Position } from './model.js';
 import { divRound, fromScaled, toScaled } from './util/decimal.js';
 import { childElements, el } from './xml/tree.js';
@@ -86,10 +87,30 @@ export interface PositionsKalkulation {
   anmerkung?: string;
 }
 
+/**
+ * Umlage (Preisabstimmung): Der kalkulierte Betrag der Quellpositionen (z.B. Baustellengemeinkosten)
+ * oder ein fester Betrag wird ganz oder teilweise auf die Zielpositionen verteilt.
+ */
+export interface Umlage {
+  id: string;
+  bezeichnung: string;
+  /** Positions-IDs, deren Betrag umgelegt wird */
+  quellen: string[];
+  /** Anteil des Quellbetrags, der umgelegt wird (Standard 100 %) */
+  anteilProzent?: string;
+  /** Zusätzlicher fester Betrag (z.B. nicht als Position ausgeschriebene Gemeinkosten) */
+  betrag?: string;
+  /** Ziel: Leistungsgruppen-Nummern; leer = alle übrigen Positionen */
+  zielLgs?: string[];
+  /** Verteilung nach dem kalkulierten Gesamtpreis, nur auf Lohn oder nur auf Sonstiges */
+  basis: 'gesamt' | 'lohn' | 'sonstiges';
+}
+
 export interface Kalkulation {
   grundlagen: Kalkulationsgrundlagen;
   /** Positions-ID → Kalkulation */
   positionen: Record<string, PositionsKalkulation>;
+  umlagen?: Umlage[];
 }
 
 export const leereKalkulation = (): Kalkulation => ({
@@ -244,12 +265,14 @@ export function kalkulationUebernehmen(lv: Leistungsverzeichnis, opts: { nurPosi
   if (!k) return { positionen: 0, mitPreisanteilen: false };
   const ml = mittellohn(k.grundlagen);
   const mitPa = hatPreisanteile(lv);
+  const umgelegt = k.umlagen?.length ? umlagenRechnen(lv).preise : undefined;
   let n = 0;
   for (const { pos } of allePositionen(lv)) {
     const pk = k.positionen[pos.id];
     if (!pk || pos.einheit === undefined) continue;
     if (opts.nurPositionen && !opts.nurPositionen.includes(pos.id)) continue;
-    const r = positionsPreis(k.grundlagen, pk, ml);
+    const u = umgelegt?.get(pos.id);
+    const r = u ? { ...positionsPreis(k.grundlagen, pk, ml), lohn: u.lohn, sonstiges: u.sonstiges, ep: u.ep } : positionsPreis(k.grundlagen, pk, ml);
     setzePreis(pos, r, mitPa);
     n++;
   }
@@ -297,4 +320,148 @@ export function epAusAnteilen(lohn: string | undefined, sonstiges: string | unde
   if (!lohn && !sonstiges) return { einheitspreis: undefined, preisanteilLohn: undefined, preisanteilSonstiges: undefined };
   const l = toScaled(lohn || '0', 2), s = toScaled(sonstiges || '0', 2);
   return { einheitspreis: fromScaled(l + s, 2), preisanteilLohn: fromScaled(l, 2), preisanteilSonstiges: fromScaled(s, 2) };
+}
+
+// ---------------------------------------------------------------------------
+// Umlagen
+
+export interface UmlagePreis { lohn: string; sonstiges: string; ep: string; /** Änderung des EP durch Umlagen */ delta: string }
+
+export interface UmlageErgebnis {
+  /** Positions-ID → Preis nach Umlagen (nur kalkulierte Positionen) */
+  preise: Map<string, UmlagePreis>;
+  protokoll: { id: string; bezeichnung: string; umgelegt: string; basis: string; zielPositionen: number; rundungsdifferenz: string }[];
+}
+
+/**
+ * Wendet die Umlagen der Reihe nach auf die kalkulierten Preise an. Quellpositionen werden um den
+ * umgelegten Anteil vermindert, Zielpositionen erhalten je Einheit einen Zuschlag im Verhältnis
+ * ihres (Lohn-, Sonstiges- oder Gesamt-)Betrags. Preise werden je Einheit auf Cent gerundet; die
+ * dadurch entstehende Differenz wird im Protokoll ausgewiesen.
+ */
+export function umlagenRechnen(lv: Leistungsverzeichnis): UmlageErgebnis {
+  const k = lv.kalkulation;
+  const preise = new Map<string, UmlagePreis>();
+  const protokoll: UmlageErgebnis['protokoll'] = [];
+  if (!k) return { preise, protokoll };
+  const ml = mittellohn(k.grundlagen);
+  type Z = { lohn: bigint; sonst: bigint; ep0: bigint; menge: bigint; lg: string; zaehlt: boolean };
+  const z = new Map<string, Z>();
+  for (const { pos, lg } of allePositionen(lv)) {
+    const pk = k.positionen[pos.id];
+    if (!pk || pos.einheit === undefined) continue;
+    const r = positionsPreis(k.grundlagen, pk, ml);
+    const lohn = toScaled(r.lohn, 2), sonst = toScaled(r.sonstiges, 2);
+    z.set(pos.id, { lohn, sonst, ep0: lohn + sonst, menge: toScaled(pos.menge ?? '0', 3), lg: lg.nr, zaehlt: zaehltZurSumme(pos) });
+  }
+  const betragVon = (x: Z, teil: bigint) => divRound(teil * x.menge, 1000n); // Cent
+  for (const u of k.umlagen ?? []) {
+    const anteil = toScaled(u.anteilProzent || '100', 4);
+    let summe = toScaled(u.betrag || '0', 2);
+    const quellen = new Set(u.quellen);
+    for (const id of quellen) {
+      const x = z.get(id);
+      if (!x || !x.zaehlt) continue; // Eventual- und Wahlpositionen sind nicht in der Angebotssumme
+      const abzugL = divRound(x.lohn * anteil, 1000000n), abzugS = divRound(x.sonst * anteil, 1000000n);
+      summe += betragVon(x, abzugL + abzugS);
+      x.lohn -= abzugL; x.sonst -= abzugS;
+    }
+    const ziele = [...z.entries()].filter(([id, x]) => !quellen.has(id) && x.zaehlt && x.menge > 0n && (!u.zielLgs?.length || u.zielLgs.includes(x.lg)));
+    const teil = (x: Z) => (u.basis === 'lohn' ? x.lohn : u.basis === 'sonstiges' ? x.sonst : x.lohn + x.sonst);
+    const basis = ziele.reduce((s, [, x]) => s + betragVon(x, teil(x)), 0n);
+    let verteilt = 0n;
+    if (basis > 0n && summe !== 0n) {
+      for (const [, x] of ziele) {
+        const t = teil(x);
+        if (t === 0n) continue;
+        // Zuschlag je Einheit = Teil × Summe / Basis (auf Cent)
+        const zuschlag = divRound(t * summe, basis);
+        if (u.basis === 'lohn') x.lohn += zuschlag;
+        else if (u.basis === 'sonstiges') x.sonst += zuschlag;
+        else {
+          const zl = x.lohn + x.sonst === 0n ? 0n : divRound(zuschlag * x.lohn, x.lohn + x.sonst);
+          x.lohn += zl; x.sonst += zuschlag - zl;
+        }
+        verteilt += betragVon(x, zuschlag);
+      }
+    }
+    protokoll.push({ id: u.id, bezeichnung: u.bezeichnung, umgelegt: fromScaled(summe, 2), basis: fromScaled(basis, 2), zielPositionen: ziele.length, rundungsdifferenz: fromScaled(verteilt - (basis > 0n ? summe : 0n), 2) });
+  }
+  for (const [id, x] of z) {
+    const ep = x.lohn + x.sonst;
+    preise.set(id, { lohn: fromScaled(x.lohn, 2), sonstiges: fromScaled(x.sonst, 2), ep: fromScaled(ep, 2), delta: fromScaled(ep - x.ep0, 2) });
+  }
+  return { preise, protokoll };
+}
+
+export const neueUmlage = (bezeichnung = 'Umlage Baustellengemeinkosten'): Umlage => ({ id: newId('um'), bezeichnung, quellen: [], anteilProzent: '100', basis: 'gesamt' });
+
+// ---------------------------------------------------------------------------
+// Betriebsmittel in der Kalkulation
+
+/** Ersetzt eine Komponente (nach Betriebsmittel oder Art + Bezeichnung) in allen Positionen; Mengen bleiben erhalten */
+export function komponentenTauschen(lv: Leistungsverzeichnis, alt: { art: KomponentenArt; bezeichnung: string; betriebsmittelId?: string }, neu: Pick<Komponente, 'art' | 'bezeichnung' | 'preis' | 'einheit' | 'betriebsmittelId'>): { komponenten: number; positionen: number } {
+  let komponenten = 0, positionen = 0;
+  const passt = (c: Komponente) => (alt.betriebsmittelId ? c.betriebsmittelId === alt.betriebsmittelId : c.art === alt.art && c.bezeichnung.trim().toLowerCase() === alt.bezeichnung.trim().toLowerCase());
+  for (const pk of Object.values(lv.kalkulation?.positionen ?? {})) {
+    let hier = 0;
+    for (const c of pk.komponenten) {
+      if (!passt(c)) continue;
+      c.art = neu.art; c.bezeichnung = neu.bezeichnung; c.preis = neu.preis; c.einheit = neu.einheit;
+      if (neu.betriebsmittelId) c.betriebsmittelId = neu.betriebsmittelId; else delete c.betriebsmittelId;
+      hier++;
+    }
+    if (hier) { komponenten += hier; positionen++; }
+  }
+  return { komponenten, positionen };
+}
+
+export interface BetriebsmittelAbcZeile {
+  art: KomponentenArt | 'lohn';
+  bezeichnung: string;
+  einheit?: string;
+  /** Gesamtmenge über alle Positionen (LV-Menge × Menge je Einheit bzw. Stunden) */
+  menge: string;
+  /** Kosten ohne Zuschlag */
+  kosten: string;
+  anteil: string;
+  kumuliert: string;
+  klasse: 'A' | 'B' | 'C';
+}
+
+/** ABC-Analyse der Betriebsmittel (Kosten ohne Zuschläge über das ganze LV), Lohn als eine Zeile */
+export function betriebsmittelAbc(lv: Leistungsverzeichnis, grenzen: { a: number; b: number } = { a: 80, b: 95 }): BetriebsmittelAbcZeile[] {
+  const k = lv.kalkulation;
+  if (!k) return [];
+  const ml = mittellohn(k.grundlagen);
+  const m = new Map<string, { art: BetriebsmittelAbcZeile['art']; bezeichnung: string; einheit?: string; menge: bigint; kosten: bigint }>();
+  const add = (key: string, d: { art: BetriebsmittelAbcZeile['art']; bezeichnung: string; einheit?: string }, menge: bigint, kosten: bigint) => {
+    const e = m.get(key) ?? { ...d, menge: 0n, kosten: 0n };
+    e.menge += menge; e.kosten += kosten;
+    m.set(key, e);
+  };
+  for (const { pos } of allePositionen(lv)) {
+    const pk = k.positionen[pos.id];
+    if (!pk || pos.einheit === undefined || !pos.menge) continue;
+    const pm = z(pos.menge);
+    const std = mal(pm, z(pk.aufwandswert));
+    if (std) add('lohn', { art: 'lohn', bezeichnung: 'Lohn (Mittellohnkosten)', einheit: 'h' }, std, mal(std, z(ml.mittellohnkosten)));
+    for (const c of pk.komponenten) {
+      const menge = mal(pm, z(c.menge));
+      add(`${c.art}|${c.betriebsmittelId ?? c.bezeichnung.trim().toLowerCase()}`, { art: c.art, bezeichnung: c.bezeichnung, einheit: c.einheit }, menge, mal(menge, z(c.preis)));
+    }
+  }
+  const liste = [...m.values()].filter((x) => x.kosten > 0n).sort((a, b) => (b.kosten > a.kosten ? 1 : b.kosten < a.kosten ? -1 : 0));
+  const gesamt = liste.reduce((s, x) => s + x.kosten, 0n);
+  let kum = 0n;
+  return liste.map((x) => {
+    const vorher = gesamt ? Number((kum * 10000n) / gesamt) / 100 : 0;
+    kum += x.kosten;
+    const anteil = gesamt ? divRound(x.kosten * 100n * E, gesamt) : 0n;
+    return {
+      art: x.art, bezeichnung: x.bezeichnung, einheit: x.einheit, menge: aus(x.menge, 3), kosten: aus(x.kosten, 2),
+      anteil: aus(anteil, 2), kumuliert: aus(gesamt ? divRound(kum * 100n * E, gesamt) : 0n, 2),
+      klasse: vorher < grenzen.a ? 'A' : vorher < grenzen.b ? 'B' : 'C',
+    };
+  });
 }
