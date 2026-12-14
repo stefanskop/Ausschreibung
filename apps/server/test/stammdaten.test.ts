@@ -64,6 +64,6 @@ describe('Unternehmerseite über die API', async () => {
     expect(kal.body).toContain('DTSTART;VALUE=DATE:20270201');
     expect((await app.inject('/api/haftbriefe')).json()[0]).toMatchObject({ status: 'aktiv', haftbrief: { id: 'hb1' } });
     expect((await app.inject('/api/haftbriefe/ics?erinnerung=14')).body).toContain('TRIGGER:-P14D');
-    for (const f of ['nu-preisspiegel-xlsx', 'stundenvorgabe-xlsx', 'controlling-xlsx']) expect((await app.inject(`/api/lvs/${s.lv.id}/export/${f}`)).statusCode).toBe(200);
+    for (const f of ['nu-preisspiegel-xlsx', 'stundenvorgabe-xlsx', 'controlling-xlsx', 'vorgabe-lv-pdf', 'vorgabescheine-pdf']) expect((await app.inject(`/api/lvs/${s.lv.id}/export/${f}`)).statusCode).toBe(200);
   });
 });

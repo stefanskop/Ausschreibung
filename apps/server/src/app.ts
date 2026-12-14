@@ -66,7 +66,7 @@ import { exportDocx } from '@ausschreibung/core/export/docx';
 import { exportAbcXlsx, exportPreisspiegelLgPdf, exportPreisspiegelPdf, exportPreisspiegelXlsx } from '@ausschreibung/core/export/preisspiegel';
 import { exportLeistungsmeldungXlsx, exportRechnungPdf } from '@ausschreibung/core/export/rechnung';
 import { exportEbInterface } from '@ausschreibung/core/export/ebinterface';
-import { exportAngebotsbuchXlsx, exportControllingXlsx, exportNuPreisspiegelXlsx, exportStundenvorgabeXlsx } from '@ausschreibung/core/export/unternehmer';
+import { exportAngebotsbuchXlsx, exportControllingXlsx, exportNuPreisspiegelXlsx, exportStundenvorgabeXlsx, exportVorgabeLvPdf, exportVorgabescheinePdf } from '@ausschreibung/core/export/unternehmer';
 import { angebotsbuchEintrag, angebotsbuchTermine, haftbriefEintraege, haftbriefTermine, kalenderIcs, type AngebotsbuchEintrag, type HaftbriefEintrag } from '@ausschreibung/core';
 import { exportLvVergleichPdf, exportLvVergleichXlsx, exportNachtragshistoriePdf, exportTopsXlsx, exportUebersetzungXlsx, uebersetzungAusXlsx } from '@ausschreibung/core/export/werkzeuge';
 import { datentraegerPruefen, exportOnre, lvAusOnre, lvInZweitsprache, onreLesen, teilLv } from '@ausschreibung/core';
@@ -1290,6 +1290,10 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           return send(await exportNuPreisspiegelXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'NU-Preisspiegel');
         case 'stundenvorgabe-xlsx':
           return send(await exportStundenvorgabeXlsx(lv, { basis: (req.query as Record<string, string>).basis === 'leistung' ? 'leistung' : 'lv' }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Stundenvorgabe');
+        case 'vorgabe-lv-pdf':
+          return send(await exportVorgabeLvPdf(lv, { basis: (req.query as Record<string, string>).basis === 'leistung' ? 'leistung' : 'lv' }), 'application/pdf', 'pdf', 'Vorgabe-LV');
+        case 'vorgabescheine-pdf':
+          return send(await exportVorgabescheinePdf(lv), 'application/pdf', 'pdf', 'Vorgabescheine');
         case 'controlling-xlsx':
           return send(await exportControllingXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Soll-Ist');
         case 'planung-xlsx': {
