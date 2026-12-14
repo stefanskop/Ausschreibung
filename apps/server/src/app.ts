@@ -61,6 +61,7 @@ import { exportAbcXlsx, exportPreisspiegelLgPdf, exportPreisspiegelPdf, exportPr
 import { exportRechnungPdf } from '@ausschreibung/core/export/rechnung';
 import { exportOeffnungsprotokollDocx, exportOeffnungsprotokollPdf, exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibung/core/export/vergabevermerk';
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
+import { exportAufmassblaetterPdf, exportMengenvergleichXlsx, exportSummenblattPdf, exportSummenblattXlsx } from '@ausschreibung/core/export/aufmassblatt';
 import { exportKalkulationXlsx } from '@ausschreibung/core/export/kalkulation';
 import { exportBautagebuchPdf } from '@ausschreibung/core/export/bautagebuch';
 import { exportBimXlsx } from '@ausschreibung/core/export/bim';
@@ -1049,6 +1050,22 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           } catch (e) {
             return reply.code(404).send({ fehler: (e as Error).message });
           }
+        case 'aufmassblaetter-pdf': case 'summenblatt-pdf': case 'summenblatt-xlsx': {
+          const q = req.query as Record<string, string | undefined>;
+          const auswahl = {
+            bisRechnung: q.nr ? Number(q.nr) : undefined,
+            mitAbgrenzung: q.abgrenzung === '1' || (req.params.format === 'aufmassblaetter-pdf' && !q.nr),
+            bauteil: q.bauteil,
+            blattIds: q.blatt ? q.blatt.split(',') : undefined,
+          };
+          if (req.params.format === 'aufmassblaetter-pdf') return send(await exportAufmassblaetterPdf(lv, auswahl), 'application/pdf', 'pdf', 'Aufmassblaetter');
+          if (req.params.format === 'summenblatt-pdf') return send(await exportSummenblattPdf(lv, auswahl), 'application/pdf', 'pdf', 'Summenblatt');
+          return send(await exportSummenblattXlsx(lv, auswahl), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Summenblatt');
+        }
+        case 'mengenvergleich-xlsx': {
+          const q = req.query as Record<string, string | undefined>;
+          return send(await exportMengenvergleichXlsx(lv, { schwelleProzent: q.schwelle || undefined }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Mengenvergleich');
+        }
         default:
           return reply.code(400).send({ fehler: `Unbekanntes Exportformat: ${req.params.format}` });
       }

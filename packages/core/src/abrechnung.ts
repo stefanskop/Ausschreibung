@@ -17,6 +17,7 @@ import { newId, type Leistungsverzeichnis, type Position } from './model.js';
 import { betrag, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
 import { ausmassAuswerten, FormelFehler, type AusmassZeile, type RechenUmgebung } from './mengenermittlung.js';
 import { positionsSchluessel } from './vergabe.js';
+import type { Aufmassblatt } from './aufmassblatt.js';
 
 export interface RechnungsMenge {
   /** Kumulierte Menge laut Auftragnehmer */
@@ -45,6 +46,8 @@ export interface Rechnung {
   deckungsruecklassProzent?: string;
   haftruecklassProzent?: string;
   anmerkung?: string;
+  /** Mengen wurden aus den Aufmaßblättern übernommen */
+  ausBlaettern?: boolean;
 }
 
 export interface RegieEintrag {
@@ -78,6 +81,7 @@ export interface Abrechnung {
   deckungsruecklassProzent?: string;
   haftruecklassProzent?: string;
   ustProzent?: string;
+  aufmassblaetter?: Aufmassblatt[];
 }
 
 export const leereAbrechnung = (): Abrechnung => ({ rechnungen: [], regie: [], nachtraege: [] });

@@ -120,11 +120,16 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
 - **ABC-Analyse** (LV-Preise oder Angebot, Grenzen einstellbar) mit Excel
 - **Niederschrift über die Angebotsöffnung** (PDF, Word); **Anmerkungen je Bieterpreis** im Preisspiegel
 
-### Phase 10 – Bauabrechnung (geplant)
-Aufmaßblätter mit Kopf (Blattnummer, Bauteil/Top/Geschoß, Leistungs- und Abrechnungszeitraum, Abgrenzung), gegliedertes
-Verzeichnis, Prüfung mit Korrekturzeilen (Original und Korrektur nebeneinander, Prüfstatus, Korrekturprotokoll),
-Summenblatt, Mengenvergleich LV/Abrechnung/Prognose, Prüfpfad von der Rechnungsmenge zum Blatt, Formelkatalog
-(feste Formeln), Skizzen und Fotos, ungeprüfte Zeilen, Schwellenwertnachweis, Übernahme aus dem Bautagebuch
+### Phase 10 – Bauabrechnung ✅
+- **Aufmaßblätter** mit Kopf (Blattnummer, Bezeichnung, Bauteil/Top/Geschoß, Leistungszeitraum, Abrechnungszeitraum = Rechnung,
+  Abgrenzung, Status, aufgestellt/geprüft), Verzeichnis gegliedert nach Bauteil mit Filtern nach Zeitraum und Status
+- **Prüfung** je Zeile: Korrekturansatz, Streichen, geprüft-Haken, Prüfvermerk; Ansatz des Auftragnehmers bleibt erhalten
+  (PDF: durchgestrichen, Prüfergebnis rot); ungeprüfte Zeilen und Korrekturen werden gezählt
+- **Summenblatt** je Abrechnungszeitraum (PDF, Excel mit allen Zeilen und Korrekturprotokoll)
+- **Mengen aus Aufmaßblättern** in die Rechnung übernehmen (eingereicht und geprüft), **Prüfpfad** von der Rechnungsmenge zu den Blättern
+- **Mengenvergleich** Auftrag – Prognose – Aufmaß – abgerechnet mit Schwellenwert und Mehr-/Minderkosten (Excel)
+- **Formelkatalog** (19 Formeln für Flächen, Körper, Längen und Erdbau) und **Skizzen/Fotos** (verkleinert gespeichert, im PDF gedruckt)
+- Offen: Übernahme aus dem Bautagebuch (folgt mit Phase 11)
 
 ### Phase 11 – Rechnung (geplant)
 Preisgleitung (Indexgruppen, Preisperioden), Rechnungsdeckblatt, Haftbriefverwaltung (Bankgarantien mit Fristen),

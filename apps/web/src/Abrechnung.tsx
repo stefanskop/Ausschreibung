@@ -5,6 +5,8 @@ import {
   rechnungsUmgebung,
   formatDecimal,
   leereAbrechnung,
+  mengenAusBlaettern,
+  summenblatt,
   nachtragAnlegen,
   nachtragssumme,
   newId,
@@ -17,6 +19,7 @@ import {
 } from '@ausschreibung/core';
 import { api } from './api';
 import { AusmassEditor } from './Ausmass';
+import { Aufmassblaetter, Mengenvergleich } from './Aufmassblaetter';
 
 interface Props {
   lv: Leistungsverzeichnis;
@@ -36,6 +39,9 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
   const [rechnungId, setRechnungId] = useState<string | null>(sortiert.at(-1)?.id ?? null);
   const [ausmassPos, setAusmassPos] = useState<string | null>(null);
   const [nurBelegt, setNurBelegt] = useState(false);
+  const [ansicht, setAnsicht] = useState<'rechnungen' | 'blaetter' | 'vergleich'>('rechnungen');
+  const [blattPosition, setBlattPosition] = useState<string | undefined>();
+  const hatBlaetter = !!a.aufmassblaetter?.length;
   const r = sortiert.find((x) => x.id === rechnungId) ?? sortiert.at(-1);
   const umgebung = useMemo(() => (r ? rechnungsUmgebung(r, lv) : undefined), [r, lv]);
   const idx = r ? sortiert.indexOf(r) : -1;
@@ -56,6 +62,19 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
     if (mutate((d) => { id = rechnungAnlegen(d, art).id; })) setRechnungId(id);
   };
 
+  // Prüfpfad: aus welchen Blättern stammen die Mengen dieser Rechnung?
+  const herkunft = useMemo(() => {
+    if (!r || !hatBlaetter) return new Map<string, string[]>();
+    return new Map(summenblatt(lv, { bisRechnung: r.nr }).zeilen.map((z) => [z.key, z.blaetter.map((b) => b.nr)]));
+  }, [lv, r, hatBlaetter]);
+  const ausBlaettern = () => {
+    if (!r) return;
+    const belegt = Object.values(r.mengen).some((m) => m.eingereicht !== undefined || m.geprueft !== undefined || m.ausmass?.length);
+    if (belegt && !r.ausBlaettern && !confirm('Die Mengen der Positionen mit Aufmaßblättern werden überschrieben (eingereicht und geprüft). Fortfahren?')) return;
+    let n = 0;
+    if (mutate((d) => { const t = d.abrechnung?.rechnungen.find((y) => y.id === r.id); if (t) n = mengenAusBlaettern(d, t); })) meldung(`Mengen von ${n} Positionen aus den Aufmaßblättern übernommen.`);
+  };
+
   const positionen = stand.positionen.filter((p) => !nurBelegt || p.mengen[idx] !== undefined || (r?.mengen[p.key] !== undefined));
   const ausmassFuer = ausmassPos && r ? stand.positionen.find((p) => p.key === ausmassPos) : undefined;
 
@@ -73,6 +92,16 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
         </div>
       </section>
 
+      <nav className="tabs unteransicht">
+        <button className={ansicht === 'rechnungen' ? 'active' : ''} onClick={() => setAnsicht('rechnungen')}>Rechnungen, Regie, Nachträge</button>
+        <button className={ansicht === 'blaetter' ? 'active' : ''} onClick={() => setAnsicht('blaetter')}>Aufmaßblätter{hatBlaetter ? ` (${a.aufmassblaetter!.length})` : ''}</button>
+        <button className={ansicht === 'vergleich' ? 'active' : ''} onClick={() => setAnsicht('vergleich')}>Mengenvergleich</button>
+      </nav>
+
+      {ansicht === 'blaetter' && <section><Aufmassblaetter lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} position={blattPosition} onPositionZuruecksetzen={() => setBlattPosition(undefined)} /></section>}
+      {ansicht === 'vergleich' && <section><Mengenvergleich lv={lv} /></section>}
+
+      {ansicht === 'rechnungen' && <>
       <section>
         <h3>Rechnungen</h3>
         <div className="row center">
@@ -101,6 +130,8 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
               <label className="inline">Leistung bis<input type="date" disabled={!schreibrecht} value={r.leistungBis ?? ''} onChange={(e) => rAendern((t) => { t.leistungBis = e.target.value || undefined; })} /></label>
               <label className="inline">Betrag netto lt. AN<input className="num w8" disabled={!schreibrecht} defaultValue={r.betragAn?.replace('.', ',') ?? ''} key={r.id} onBlur={(e) => rAendern((t) => { t.betragAn = zahlFeld(e.target.value); })} /></label>
               <span className="spacer" />
+              {schreibrecht && hatBlaetter && <button className="btn small" onClick={ausBlaettern} title="Kumulierte Mengen aller Aufmaßblätter bis zu diesem Abrechnungszeitraum übernehmen">Mengen aus Aufmaßblättern</button>}
+              {hatBlaetter && <a className="btn small" href={api.exportUrl(lv.id, 'summenblatt-pdf', `?nr=${r.nr}`)} target="_blank" rel="noreferrer">Summenblatt</a>}
               <a className="btn small" href={api.exportUrl(lv.id, 'rechnung-pdf', `?nr=${r.nr}`)} target="_blank" rel="noreferrer">PDF</a>
               <a className="btn small" href={api.exportUrl(lv.id, 'ausmass-pdf', `?nr=${r.nr}`)} target="_blank" rel="noreferrer" title="Ausmaßblätter des Auftragnehmers zu dieser Rechnung">Ausmaßblätter</a>
               {schreibrecht && r.id === sortiert.at(-1)?.id && (
@@ -133,6 +164,7 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
                               <span className="mengen-feld">
                                 <input key={`${r.id}e${p.key}${m?.eingereicht ?? ''}`} className="num w8" disabled={!schreibrecht || !!ausmass} defaultValue={ausmass ? formatDecimal(ausmass, 3) : m?.eingereicht?.replace('.', ',') ?? ''} onBlur={(e) => mengeSetzen(p.key, 'eingereicht', e.target.value)} />
                                 <button className={`btn tiny ${ausmass ? 'primary' : ''}`} title="Ausmaß (Rechenansätze)" onClick={() => setAusmassPos(p.key)}>∑</button>
+                                {herkunft.get(p.key) && <button className="btn tiny" title={`Aufmaßblätter: ${herkunft.get(p.key)!.join(', ')}`} onClick={() => { setBlattPosition(p.key); setAnsicht('blaetter'); }}>Bl.</button>}
                               </span>
                             </td>
                             <td className="num">
@@ -226,6 +258,8 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
         </table>
         {schreibrecht && <button className="btn small" onClick={() => { const b = prompt('Bezeichnung des Nachtrags'); if (b) mutate((d) => { nachtragAnlegen(d, b); }); }}>+ Nachtrag</button>}
       </section>
+
+      </>}
 
       {ausmassFuer && r && (
         <div className="modal-bg" onClick={() => setAusmassPos(null)}>
