@@ -26,6 +26,7 @@ import {
 } from '@ausschreibung/core';
 import { api, stammdaten } from './api';
 import { BM_ARTEN } from './Stammdaten';
+import { K3Uebernahme } from './Mittellohn';
 
 interface Props {
   lv: Leistungsverzeichnis;
@@ -111,6 +112,7 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
       <div className="kalk-grundlagen">
         <section>
           <h4>K3 – Mittellohn</h4>
+          <K3Uebernahme grundlagen={g} schreibrecht={schreibrecht} meldung={meldung} aendern={(fn) => aendern((x) => fn(x.grundlagen))} />
           <table className="grid">
             <thead><tr><th>Arbeitskraft</th><th className="num">Anzahl</th><th className="num">Lohn €/h</th><th /></tr></thead>
             <tbody>

@@ -5,9 +5,10 @@ import {
 } from '@ausschreibung/core';
 import { stammdaten, type PreislisteKopf } from './api';
 import { darfBearbeiten, useBenutzer } from './App';
+import { Bruttomittellohn } from './Mittellohn';
 
-type Tab = 'preislisten' | 'betriebsmittel' | 'lieferanten' | 'bauelemente';
-const TABS: Record<Tab, string> = { preislisten: 'Preislisten', betriebsmittel: 'Betriebsmittel', lieferanten: 'Lieferanten und Nachunternehmer', bauelemente: 'Bauelemente' };
+type Tab = 'preislisten' | 'betriebsmittel' | 'mittellohn' | 'lieferanten' | 'bauelemente';
+const TABS: Record<Tab, string> = { preislisten: 'Preislisten', betriebsmittel: 'Betriebsmittel', mittellohn: 'Bruttomittellohn', lieferanten: 'Lieferanten und Nachunternehmer', bauelemente: 'Bauelemente' };
 export const BM_ARTEN: Record<Betriebsmittel['art'], string> = { lohn: 'Lohn', material: 'Material', geraet: 'Gerät', fremdleistung: 'Fremdleistung', sonstiges: 'Sonstiges' };
 const LF_ARTEN: Record<Lieferant['art'], string> = { lieferant: 'Lieferant', nachunternehmer: 'Nachunternehmer', beides: 'Lieferant und NU' };
 const dez = (v: string | undefined, d = 2) => (v === undefined || v === '' ? '' : formatDecimal(v, d));
@@ -31,6 +32,7 @@ export function Stammdaten() {
       </div>
       {tab === 'preislisten' && <Preislisten darf={darf} melde={melde} />}
       {tab === 'betriebsmittel' && <BetriebsmittelListe darf={darf} melde={melde} />}
+      {tab === 'mittellohn' && <Bruttomittellohn darf={darf} melde={melde} />}
       {tab === 'lieferanten' && <Lieferanten darf={darf} melde={melde} />}
       {tab === 'bauelemente' && <Bauelemente darf={darf} melde={melde} />}
     </main>

@@ -66,12 +66,12 @@ import { angebotsbuchEintrag, type AngebotsbuchEintrag } from '@ausschreibung/co
 import { exportLvVergleichPdf, exportLvVergleichXlsx, exportNachtragshistoriePdf, exportTopsXlsx, exportUebersetzungXlsx, uebersetzungAusXlsx } from '@ausschreibung/core/export/werkzeuge';
 import { datentraegerPruefen, exportOnre, lvAusOnre, lvInZweitsprache, onreLesen, teilLv } from '@ausschreibung/core';
 import { csvZeilen, lvAusCsv, lvAusXlsx, zeilenAusXlsx } from '@ausschreibung/core/tabelle-import';
-import { datanormLesen, datanormText, preislisteAusZeilen, type Preisliste, type StammdatenArt } from '@ausschreibung/core';
+import { datanormLesen, datanormText, preislisteAusZeilen, type K3Satz, type Preisliste, type StammdatenArt } from '@ausschreibung/core';
 import { STAMMDATEN_ARTEN, type StammdatenDokument, type StammdatenRepository } from './stammdaten-repository.js';
 import { exportOeffnungsprotokollDocx, exportOeffnungsprotokollPdf, exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibung/core/export/vergabevermerk';
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
 import { exportAufmassblaetterPdf, exportMengenvergleichXlsx, exportSummenblattPdf, exportSummenblattXlsx } from '@ausschreibung/core/export/aufmassblatt';
-import { exportKalkulationXlsx } from '@ausschreibung/core/export/kalkulation';
+import { exportK3SatzXlsx, exportKalkulationXlsx } from '@ausschreibung/core/export/kalkulation';
 import { exportBautagebuchPdf } from '@ausschreibung/core/export/bautagebuch';
 import { exportBimXlsx } from '@ausschreibung/core/export/bim';
 import type { BimRepository } from './bim-repository.js';
@@ -973,6 +973,18 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     if (!d || !sieht(req, d)) return reply.code(404).send({ fehler: 'Nicht gefunden' });
     const { artikelSuchen } = await import('@ausschreibung/core');
     return artikelSuchen(d, req.query.q ?? '', Math.min(Number(req.query.max) || 50, 500));
+  });
+  /** K3-Satz (Bruttomittellohn) als Excel */
+  app.get<{ Params: { id: string } }>('/api/stammdaten/k3satz/:id/xlsx', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    const d = await stamm.get('k3satz', req.params.id);
+    if (!d || !sieht(req, d)) return reply.code(404).send({ fehler: 'Nicht gefunden' });
+    const buf = await exportK3SatzXlsx(d as unknown as K3Satz);
+    const name = String(d.name ?? 'K3-Satz').replace(/[^\w äöüÄÖÜß.-]/g, '_');
+    return reply
+      .header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(name)}.xlsx`)
+      .send(buf);
   });
   app.put<{ Params: { art: string; id: string }; Body: StammdatenDokument }>('/api/stammdaten/:art/:id', async (req, reply) => {
     if (!erlaubt(req, reply, 'bearbeiter') || !artPruefen(req.params.art, reply)) return;

@@ -1,4 +1,4 @@
-import type { AngebotsbuchEintrag, Artikel, Bauelement, Betriebsmittel, Lieferant, Preisliste, BimModell, BimModellInfo, Bautagebuch, KontoAuswertung, Kostenplan, Kostenverfolgung, Partner, Projektkonto, Projektpartner, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht } from '@ausschreibung/core';
+import type { AngebotsbuchEintrag, Artikel, Bauelement, Betriebsmittel, K3Satz, Lieferant, Lohntafel, Preisliste, BimModell, BimModellInfo, Bautagebuch, KontoAuswertung, Kostenplan, Kostenverfolgung, Partner, Projektkonto, Projektpartner, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht } from '@ausschreibung/core';
 
 export interface LvSummary {
   id: string;
@@ -133,8 +133,8 @@ const post = (url: string, body?: unknown, method = 'POST') =>
   });
 
 export type PreislisteKopf = Omit<Preisliste, 'artikel'> & { anzahl: number };
-type StammArt = 'preisliste' | 'betriebsmittel' | 'lieferant' | 'bauelement';
-type StammTyp<A extends StammArt> = A extends 'betriebsmittel' ? Betriebsmittel : A extends 'lieferant' ? Lieferant : A extends 'bauelement' ? Bauelement : Preisliste;
+type StammArt = 'preisliste' | 'betriebsmittel' | 'lieferant' | 'bauelement' | 'lohntafel' | 'k3satz';
+type StammTyp<A extends StammArt> = A extends 'k3satz' ? K3Satz : A extends 'lohntafel' ? Lohntafel : A extends 'betriebsmittel' ? Betriebsmittel : A extends 'lieferant' ? Lieferant : A extends 'bauelement' ? Bauelement : Preisliste;
 
 export const stammdaten = {
   liste: <A extends Exclude<StammArt, 'preisliste'>>(art: A) => fetch(`/api/stammdaten/${art}`).then(json<StammTyp<A>[]>),

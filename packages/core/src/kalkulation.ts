@@ -16,6 +16,7 @@ import { allePositionen } from './lv-ops.js';
 import { newId, type Leistungsverzeichnis, type Position } from './model.js';
 import { divRound, fromScaled, toScaled } from './util/decimal.js';
 import { childElements, el } from './xml/tree.js';
+import type { K3Uebernahme } from './k3.js';
 
 export interface Arbeitskraft {
   id: string;
@@ -48,6 +49,8 @@ export interface Kalkulationsgrundlagen {
   /** K6 */
   zuschlagLohn: Zuschlaege;
   zuschlagSonstiges: Zuschlaege;
+  /** Aus diesem K3-Satz übernommen (Bruttomittellohn) */
+  k3?: K3Uebernahme;
 }
 
 export type KomponentenArt = 'material' | 'geraet' | 'fremdleistung' | 'sonstiges';
