@@ -60,6 +60,8 @@ import { exportDocx } from '@ausschreibung/core/export/docx';
 import { exportAbcXlsx, exportPreisspiegelLgPdf, exportPreisspiegelPdf, exportPreisspiegelXlsx } from '@ausschreibung/core/export/preisspiegel';
 import { exportLeistungsmeldungXlsx, exportRechnungPdf } from '@ausschreibung/core/export/rechnung';
 import { exportEbInterface } from '@ausschreibung/core/export/ebinterface';
+import { exportLvVergleichPdf, exportLvVergleichXlsx, exportNachtragshistoriePdf, exportTopsXlsx, exportUebersetzungXlsx, uebersetzungAusXlsx } from '@ausschreibung/core/export/werkzeuge';
+import { lvInZweitsprache } from '@ausschreibung/core';
 import { exportOeffnungsprotokollDocx, exportOeffnungsprotokollPdf, exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibung/core/export/vergabevermerk';
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
 import { exportAufmassblaetterPdf, exportMengenvergleichXlsx, exportSummenblattPdf, exportSummenblattXlsx } from '@ausschreibung/core/export/aufmassblatt';
@@ -899,6 +901,17 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     },
   );
 
+  /** Ausgefüllte Übersetzungstabelle lesen; die Übernahme ins LV erfolgt im Editor (rückgängig machbar). */
+  app.post<{ Body: Buffer }>('/api/werkzeuge/uebersetzung-lesen', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ fehler: 'Datei als application/octet-stream senden' });
+    try {
+      return { zeilen: await uebersetzungAusXlsx(new Uint8Array(req.body)) };
+    } catch (e) {
+      return reply.code(400).send({ fehler: `Die Datei kann nicht gelesen werden: ${(e as Error).message}` });
+    }
+  });
+
   // --- Vergabe ---------------------------------------------------------------
   /**
    * Angebot eines Bieters einlesen (Angebots-ONLV oder ausgefülltes Excel).
@@ -1009,7 +1022,7 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
         case 'xlsx':
           return send(await exportXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
         case 'pdf':
-          return send(await exportPdf(lv, { mitPreisen: req.query.preise === '1', langtext: req.query.kurz !== '1' }), 'application/pdf', 'pdf');
+          return send(await exportPdf((req.query as Record<string, string>).sprache === '2' ? lvInZweitsprache(lv) : lv, { mitPreisen: req.query.preise === '1', langtext: req.query.kurz !== '1' }), 'application/pdf', 'pdf');
         case 'docx':
           return send(await exportDocx(lv, { mitPreisen: req.query.preise === '1', langtext: req.query.kurz !== '1' }), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx');
         case 'onlb':
@@ -1073,6 +1086,21 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           if (req.params.format === 'summenblatt-pdf') return send(await exportSummenblattPdf(lv, auswahl), 'application/pdf', 'pdf', 'Summenblatt');
           return send(await exportSummenblattXlsx(lv, auswahl), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Summenblatt');
         }
+        case 'vergleich-xlsx': case 'vergleich-pdf': {
+          const mit = (req.query as Record<string, string | undefined>).mit;
+          const anderes = mit ? await laden(mit, reply, req) : undefined;
+          if (!anderes) return reply.sent ? reply : reply.code(400).send({ fehler: 'Vergleichs-LV fehlt (?mit=…)' });
+          // Das gewählte LV ist der ältere Stand
+          return req.params.format === 'vergleich-pdf'
+            ? send(await exportLvVergleichPdf(anderes.lv, lv), 'application/pdf', 'pdf', 'Mengendifferenzen')
+            : send(await exportLvVergleichXlsx(anderes.lv, lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Mengendifferenzen');
+        }
+        case 'uebersetzung-xlsx':
+          return send(await exportUebersetzungXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Uebersetzung');
+        case 'tops-xlsx':
+          return send(await exportTopsXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Topzuordnung');
+        case 'nachtraege-pdf':
+          return send(await exportNachtragshistoriePdf(lv), 'application/pdf', 'pdf', 'Nachtragshistorie');
         case 'mengenvergleich-xlsx': {
           const q = req.query as Record<string, string | undefined>;
           return send(await exportMengenvergleichXlsx(lv, { schwelleProzent: q.schwelle || undefined }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Mengenvergleich');

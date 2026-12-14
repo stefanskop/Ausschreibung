@@ -305,3 +305,14 @@ label.block { display: flex; flex-direction: column; font-size: 11px; color: var
 .werte-eingabe textarea { width: 100%; font-family: ui-monospace, monospace; }
 .grid tr.warnung td { background: #fef3c7; }
 .hinweis-box { background: #fef3c7; border: 1px solid #fcd34d; border-radius: 8px; padding: 6px 10px; font-size: 12px; }
+
+/* Werkzeuge */
+.werkzeuge section { margin-bottom: 22px; max-width: 1100px; }
+.werkzeuge .row { margin: 6px 0; flex-wrap: wrap; }
+.table-wrap.kurz { max-height: 300px; overflow: auto; }
+.grid.kompakt { width: auto; min-width: 360px; }
+.zwei-spalten { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; margin-top: 8px; }
+.weitere-angaben { margin: 8px 0; }
+.weitere-angaben summary { cursor: pointer; color: var(--muted); }
+.top-mengen { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end; }
+.top-mengen label { width: 90px; }

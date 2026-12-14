@@ -10,6 +10,12 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 
 > **Zum Ausprobieren unter Windows** (ohne Programmierkenntnisse): siehe [ANLEITUNG-TEST.md](ANLEITUNG-TEST.md).
 
+**Phase 12 (LV-Werkzeuge)**
+
+- **Preise umrechnen** (Prozent, Zielsumme, Faktor/Währung) mit Vorschau und Protokoll, **Sortieren**, **LV einfügen / Sammel-LV**
+- **Prüfsummen** und **Mengendifferenzen** gegenüber einem anderen LV-Stand (PDF, Excel), **Bieterlücken füllen**
+- **Zweitsprache** mit Übersetzungstabelle und Druck, **Stoffgruppen** und **Topzuordnung** mit Aufteilungsschlüssel, **Nachtragshistorie**
+
 **Phase 11 (Rechnung)**
 
 - **Aufschläge und Nachlässe** je Leistungsgruppe mit Mehr- und Mindergrenze, **Preisgleitung** nach Indexreihen (Basismonat, fester Anteil, Schwellenwert)

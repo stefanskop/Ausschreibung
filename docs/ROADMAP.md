@@ -143,9 +143,16 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
   Betrag stimmt mit dem Rechnungsaufbau überein; Hinweise auf fehlende Pflichtangaben
 - **Leistungsmeldung** (Excel): Leistung je Leistungsgruppe und Abrechnungsperiode, kumuliert und in % des Auftrags
 
-### Phase 12 – LV-Werkzeuge (geplant)
-LV umrechnen (Prozent, Pauschale, Währung, mit Protokoll), sortieren, Sammel-LV und LV zusammenfügen, Topzuordnungen,
-Mengendifferenzen und Nachtragshistorie drucken, Prüfsummen, Lücken automatisch füllen, Zweitsprache, Stoffgruppen
+### Phase 12 – LV-Werkzeuge ✅
+- **Preise umrechnen**: um Prozent, auf eine Zielsumme (Pauschale) oder mit Faktor/Wechselkurs samt Währung; wahlweise je LG,
+  Nachkommastellen wählbar, Preisanteile werden mitgerechnet; Vorschau und Protokoll (CSV), Rundungsdifferenz zur Zielsumme
+- **Sortieren** der Gliederung nach Nummern; **LV einfügen** (gleiche Gruppen zusammenführen oder als neue LG anhängen) für Sammel-LVs
+- **Prüfsummen** (Anzahl, Mengen- und Preissummen, Prüfzahlen über Texte/Mengen und Preise)
+- **Mengendifferenzen**: Vergleich mit einem anderen LV-Stand (neu, entfallen, Menge, EP, Text geändert) als PDF und Excel
+- **Bieterlücken**: leere Lücken zählen und mit einem Text füllen
+- **Zweitsprache**: Texte je Position und Gruppe, Übersetzungstabelle (Excel hin und zurück), LV-Druck in der Zweitsprache
+- **Stoffgruppen** je Position mit Auswertung; **Tops** mit Mengen je Position, Aufteilungsschlüssel und Kosten je Top (Excel)
+- **Nachtragshistorie** (PDF)
 
 ### Phase 13 – Datenaustausch (geplant)
 Abrechnungsdaten nach ÖNORM A 2063 (Export/Import), Mengenberechnung nach ÖNORM B 2114 und REB 23.003,

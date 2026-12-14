@@ -19,7 +19,8 @@
     "./export/bautagebuch": "./src/export/bautagebuch.ts",
     "./export/bim": "./src/export/bim.ts",
     "./export/aufmassblatt": "./src/export/aufmassblatt.ts",
-    "./export/ebinterface": "./src/export/ebinterface.ts"
+    "./export/ebinterface": "./src/export/ebinterface.ts",
+    "./export/werkzeuge": "./src/export/werkzeuge.ts"
   },
   "scripts": {
     "test": "vitest run",
