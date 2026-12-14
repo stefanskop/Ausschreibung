@@ -18,6 +18,7 @@ import type { AusmassVariable, AusmassZeile } from './mengenermittlung.js';
 import type { LvBim } from './bim/zuordnung.js';
 import type { Kalkulation } from './kalkulation.js';
 import type { Angebotsdaten, Controlling, NuAnfrage } from './unternehmer.js';
+import type { Planung } from './planung.js';
 
 /** Formatierter Text (Langtext, Vorbemerkung). Spiegelt das ÖNORM-Textmodell. */
 export type RichText = RichNode[];
@@ -215,6 +216,8 @@ export interface Leistungsverzeichnis {
   controlling?: Controlling;
   /** Unternehmerseite: Eintrag im Angebotsbuch */
   angebot?: Angebotsdaten;
+  /** Leistungs- und Mittelabflussplanung */
+  planung?: Planung;
 }
 
 /** Positionsnummer nach ÖNORM: LG(2) + ULG(2) + Grundtext(2) + Folgetext(1) */

@@ -214,6 +214,13 @@ Teil 2 ✅ – im LV unter „Unternehmer“ und im Bereich „Angebotsbuch“:
 - **Excel-Ausgabe** (Kostenplan, Kostenverfolgung, Kostenstände) und **Excel/CSV-Einlesen** des Kostenplans
 - Auftrags-, Rechnungs- und Zahlungsverwaltung je Auftragnehmer bleibt im Projektkonto
 
+### Phase 18 – Leistungs- und Mittelabflussplanung ✅
+- **Planungsdiagramme** mit Zeitraum und Verlauf (gleichmäßig, Anlauf, Auslauf, Glocke), Zuordnung je LG/ULG (Position erbt,
+  sonst Standarddiagramm); Planmenge aus Prognose- oder LV-Menge
+- **Erstplanung**: Leistung bzw. Mittelabfluss je Monat, kumuliert, Lohnstunden aus der Kalkulation
+- **Folgeplanung** zu einem Stichtag: abgerechnete Mengen als Ist im Monat der Rechnung, Restleistung über den verbleibenden
+  Diagrammzeitraum (abgelaufene Diagramme: im Folgemonat); Stände festhalten; Excel je Monat und je LG
+
 Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektmanagement ab (Anbindung statt Doppelung).
 
 ## Offene Punkte

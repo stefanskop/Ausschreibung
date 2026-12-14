@@ -71,3 +71,33 @@ export async function exportKostenXlsx(titel: string, plan: Kostenplan, verfolgu
   }
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
+
+/** Leistungs- und Mittelabflussplanung als Excel (Monate, je LG) */
+export async function exportPlanungXlsx(titel: string, e: import('../planung.js').PlanungsErgebnis): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Ausschreibung';
+  const ws = wb.addWorksheet('Planung', { views: [{ state: 'frozen', ySplit: 4 }] });
+  ws.columns = [{ width: 10 }, ...Array.from({ length: 6 }, () => ({ width: 16 }))];
+  ws.getCell('A1').value = `${e.stichtag ? `Folgeplanung zum ${e.stichtag.split('-').reverse().join('.')}` : 'Erstplanung'} – ${titel}`;
+  ws.getCell('A1').font = { bold: true, size: 13 };
+  ws.getCell('A2').value = 'Beträge netto ohne Nachlass';
+  ws.addRow([]);
+  ws.addRow(['Monat', 'Erstplanung', 'Ist', e.stichtag ? 'Folgeplanung' : 'Planung', 'Plan kumuliert', 'Prognose kumuliert', 'Lohnstunden']).font = { bold: true };
+  for (const z of e.monate) {
+    const r = ws.addRow([z.monat, Number(z.plan), Number(z.ist) || null, Number(z.prognose), Number(z.planKumuliert), Number(z.prognoseKumuliert), Number(z.stunden) || null]);
+    for (let i = 2; i <= 6; i++) r.getCell(i).numFmt = EUR;
+  }
+  const s = ws.addRow(['Summe', Number(e.summePlan), Number(e.summeIst), Number(e.summePrognose), null, null, Number(e.stunden)]);
+  s.font = { bold: true };
+  for (let i = 2; i <= 4; i++) s.getCell(i).numFmt = EUR;
+
+  const lg = wb.addWorksheet('Je Leistungsgruppe');
+  const monate = e.monate.map((z) => z.monat);
+  lg.columns = [{ width: 6 }, { width: 32 }, ...monate.map(() => ({ width: 13 })), { width: 15 }];
+  lg.addRow(['LG', 'Bezeichnung', ...monate, 'Summe']).font = { bold: true };
+  for (const l of e.jeLg) {
+    const r = lg.addRow([l.nr, l.bezeichnung, ...monate.map((m) => (l.monate[m] ? Number(l.monate[m]) : null)), Number(l.summe)]);
+    for (let i = 3; i <= 3 + monate.length; i++) r.getCell(i).numFmt = EUR;
+  }
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}

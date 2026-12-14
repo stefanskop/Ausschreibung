@@ -23,6 +23,7 @@ import {
   kostenAnteile,
   kostenEintraegeAusZeilen,
   kostenplanSummen,
+  planungRechnen,
   leererKostenplan,
   leeresProjektkonto,
   projektkonto,
@@ -76,7 +77,7 @@ import { exportOeffnungsprotokollDocx, exportOeffnungsprotokollPdf, exportVergab
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
 import { exportAufmassblaetterPdf, exportMengenvergleichXlsx, exportSummenblattPdf, exportSummenblattXlsx } from '@ausschreibung/core/export/aufmassblatt';
 import { exportK3SatzXlsx, exportKalkulationXlsx } from '@ausschreibung/core/export/kalkulation';
-import { exportKostenXlsx } from '@ausschreibung/core/export/kosten';
+import { exportKostenXlsx, exportPlanungXlsx } from '@ausschreibung/core/export/kosten';
 import { exportBautagebuchPdf } from '@ausschreibung/core/export/bautagebuch';
 import { exportBimXlsx } from '@ausschreibung/core/export/bim';
 import type { BimRepository } from './bim-repository.js';
@@ -1198,7 +1199,7 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     },
   );
 
-  app.get<{ Params: { id: string; format: string }; Querystring: { preise?: string; kurz?: string; nr?: string } }>(
+  app.get<{ Params: { id: string; format: string }; Querystring: { preise?: string; kurz?: string; nr?: string; stichtag?: string } }>(
     '/api/lvs/:id/export/:format',
     async (req, reply) => {
       if (!erlaubt(req, reply, 'leser')) return;
@@ -1263,6 +1264,11 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           return send(await exportStundenvorgabeXlsx(lv, { basis: (req.query as Record<string, string>).basis === 'leistung' ? 'leistung' : 'lv' }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Stundenvorgabe');
         case 'controlling-xlsx':
           return send(await exportControllingXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Soll-Ist');
+        case 'planung-xlsx': {
+          const stichtag = typeof req.query.stichtag === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.stichtag) ? req.query.stichtag : undefined;
+          const titel = [lv.kenndaten.lvCode, lv.kenndaten.lvBezeichnung].filter(Boolean).join(' ');
+          return send(await exportPlanungXlsx(titel, planungRechnen(lv, { stichtag })), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', stichtag ? 'Folgeplanung' : 'Erstplanung');
+        }
         case 'onre':
           try {
             const nr = Number(req.query.nr);
