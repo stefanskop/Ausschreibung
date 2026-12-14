@@ -199,6 +199,14 @@ Teil 2 ✅ – im LV unter „Unternehmer“ und im Bereich „Angebotsbuch“:
   Stand bleibt im LV gespeichert und erscheint als eigenes Blatt in den K-Blättern (Excel); K3-Satz auch einzeln als Excel
 - Neue Sätze enthalten Beispielwerte, die mit dem gültigen Kollektivvertrag zu ersetzen sind
 
+### Phase 16 – Abnahmefälle aus der Programmdokumentation ✅ (Teil 1)
+- **Preisanteile im LV bearbeiten**: Lohn und Sonstiges je Position; ein neuer Einheitspreis wird im bisherigen Verhältnis
+  aufgeteilt (Lohn auf Cent gerundet, Rest in Sonstiges; ohne bisherige Anteile alles in Sonstiges)
+- **Übernahme aus Vorlage-LV** (neben dem Leistungsbuch): Positionen wählen, Schalter für Langtexte, Vorbemerkungen,
+  Mengen, Mengenermittlung und Preise; Vorschau der neu angelegten Gruppen vor dem Übernehmen
+- **Prüfung vor dem Datenträger-Export** (ONLV, GAEB): Fehler werden vor dem Export gemeldet, das Prüfprotokoll bleibt
+  eingeblendet und springt per Klick zur Position (auch in „Datenträger prüfen“ für das eigene LV)
+
 Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektmanagement ab (Anbindung statt Doppelung).
 
 ## Offene Punkte

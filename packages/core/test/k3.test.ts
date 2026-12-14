@@ -58,3 +58,14 @@ describe('K3-Satz (Bruttomittellohn)', () => {
     expect(k3Rechnen(neuerK3Satz()).hinweise).toEqual([]);
   });
 });
+
+describe('Preisanteile aufteilen', async () => {
+  const { epAufteilen, epAusAnteilen } = await import('../src/index.js');
+  it('teilt im bisherigen Verhältnis auf, Rest in Sonstiges', () => {
+    expect(epAufteilen({ preisanteilLohn: '10', preisanteilSonstiges: '8' }, '20')).toEqual({ einheitspreis: '20.00', preisanteilLohn: '11.11', preisanteilSonstiges: '8.89' });
+    expect(epAufteilen({ preisanteilLohn: '0.79', preisanteilSonstiges: '0.53' }, '1.32')).toEqual({ einheitspreis: '1.32', preisanteilLohn: '0.79', preisanteilSonstiges: '0.53' });
+    expect(epAufteilen({}, '5')).toEqual({ einheitspreis: '5.00', preisanteilLohn: '0.00', preisanteilSonstiges: '5.00' });
+    expect(epAusAnteilen('0.79', '0.53').einheitspreis).toBe('1.32');
+    expect(epAusAnteilen(undefined, undefined).einheitspreis).toBeUndefined();
+  });
+});

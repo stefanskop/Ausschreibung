@@ -1,4 +1,4 @@
-import type { AngebotsbuchEintrag, Artikel, Bauelement, Betriebsmittel, K3Satz, Lieferant, Lohntafel, Preisliste, BimModell, BimModellInfo, Bautagebuch, KontoAuswertung, Kostenplan, Kostenverfolgung, Partner, Projektkonto, Projektpartner, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht } from '@ausschreibung/core';
+import type { AngebotsbuchEintrag, Artikel, Bauelement, Betriebsmittel, K3Satz, Lieferant, Lohntafel, Preisliste, BimModell, BimModellInfo, Bautagebuch, KontoAuswertung, Kostenplan, Kostenverfolgung, Partner, Projektkonto, Projektpartner, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht, UebernahmeOptionen } from '@ausschreibung/core';
 
 export interface LvSummary {
   id: string;
@@ -199,9 +199,9 @@ export const api = {
     }).then(json<StoredLv>),
   save: (lv: Leistungsverzeichnis, version: number) => post(`/api/lvs/${lv.id}`, { lv, version }, 'PUT').then(json<StoredLv>),
   remove: (id: string) => fetch(`/api/lvs/${id}`, { method: 'DELETE' }),
-  uebernahme: (lvId: string, lbId: string, auswahl: LbAuswahl[], version: number) =>
-    post(`/api/lvs/${lvId}/uebernahme`, { lbId, auswahl, version }).then(
-      json<StoredLv & { ergebnis: { neuePositionen: string[]; bereitsVorhanden: string[] } }>,
+  uebernahme: (lvId: string, lbId: string, auswahl: LbAuswahl[], version: number, optionen?: UebernahmeOptionen) =>
+    post(`/api/lvs/${lvId}/uebernahme`, { lbId, auswahl, version, optionen }).then(
+      json<StoredLv & { ergebnis: { neuePositionen: string[]; bereitsVorhanden: string[]; neueGruppen?: string[] } }>,
     ),
   protokoll: (id: string) => fetch(`/api/lvs/${id}/protokoll`).then(json<{ version: number; aktion: string; zeitpunkt: string; name: string | null }[]>),
   sperre: (id: string, positionen: string[]) => post(`/api/lvs/${id}/sperre`, { positionen }).then(json<{ belegt: Record<string, string> }>),

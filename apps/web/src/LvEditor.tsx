@@ -42,6 +42,12 @@ import {
   type Position,
   type RichText,
   type Zwischenablage,
+  datentraegerPruefen,
+  positionsSchluessel,
+  type DatentraegerBericht,
+  epAufteilen,
+  epAusAnteilen,
+  hatPreisanteile,
 } from '@ausschreibung/core';
 import { api, ApiError, VERBINDUNG, type LvEvent, type Projekt } from './api';
 import { RichTextView } from './RichTextView';
@@ -94,6 +100,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const [meldung, setMeldung] = useState<{ text: string; fehler?: boolean } | null>(null);
   const [auswahl, setAuswahl] = useState<Auswahl>({});
   const [posId, setPosId] = useState<string | null>(null);
+  const [pruefung, setPruefung] = useState<DatentraegerBericht | null>(null);
   const [markiert, setMarkiert] = useState<Set<string>>(new Set());
   const anker = useRef<string | null>(null);
   const [ansicht, setAnsicht] = useState<'lv' | 'kenndaten' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer'>('lv');
@@ -360,8 +367,25 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const zs = zusammenstellung(lv);
   const varianten = ansicht === 'zusammenstellung' ? variantenzusammenstellung(lv) : [];
   const exp = (f: 'onlv' | 'onlb' | 'xlsx' | 'pdf' | 'docx' | 'x81' | 'x83' | 'x84' | 'x86' | 'ausmass-pdf', q = '') => {
+    if (f === 'onlv' || f === 'x81' || f === 'x83' || f === 'x84' || f === 'x86') {
+      // Prüfung vor dem Datenträger-Export: bei Fehlern Protokoll zeigen und nachfragen
+      const b = datentraegerPruefen(lv);
+      const fehler = b.meldungen.filter((m) => m.stufe === 'fehler');
+      if (fehler.length) {
+        setPruefung(b);
+        if (!confirm(`Die Prüfung vor dem Export meldet ${fehler.length} Fehler:\n\n${fehler.slice(0, 8).map((m) => `${m.ort ?? ''} ${m.text}`).join('\n')}${fehler.length > 8 ? '\n…' : ''}\n\nTrotzdem exportieren? (Das Prüfprotokoll bleibt eingeblendet.)`)) return;
+      }
+    }
     if (dirty) setMeldung({ text: 'Hinweis: Export verwendet den zuletzt gespeicherten Stand.', fehler: true });
     window.open(api.exportUrl(lv.id, f, q), '_blank');
+  };
+
+  /** Zur Position (Schlüssel wie „011202A“) springen */
+  const springen = (ort: string) => {
+    const key = ort.replace(/\s/g, '');
+    const k = [...allePositionen(lv)].find((x) => positionsSchluessel(x.nr, x.pos.mfv) === key);
+    if (!k) return;
+    setAnsicht('lv'); setAuswahl({}); setSuche(''); setPosId(k.pos.id);
   };
 
   const mengenermittlungAendern = (z: AusmassZeile[]) => posId && mutate((d) => {
@@ -473,6 +497,15 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
         </div>
       </header>
       {meldung && <div className={meldung.fehler ? 'error banner' : 'ok banner'} onClick={() => setMeldung(null)}>{meldung.text}</div>}
+      {pruefung && (
+        <div className="pruef-panel">
+          <div className="row center"><strong>Prüfprotokoll</strong><span className="muted small">{pruefung.meldungen.filter((m) => m.stufe === 'fehler').length} Fehler · {pruefung.meldungen.filter((m) => m.stufe === 'warnung').length} Warnungen</span><span className="spacer" />
+            <button className="btn tiny" onClick={() => setPruefung(datentraegerPruefen(lv))}>neu prüfen</button><button className="btn tiny" onClick={() => setPruefung(null)}>schließen</button></div>
+          <ul>{pruefung.meldungen.filter((m) => m.stufe !== 'hinweis').slice(0, 200).map((m, i) => (
+            <li key={i} className={m.stufe}>{m.ort && <button className="link mono" onClick={() => springen(m.ort!)}>{m.ort}</button>} {m.text}</li>
+          ))}</ul>
+        </div>
+      )}
       {fremdGespeichert && (
         <div className="warn">
           {fremdGespeichert.von ?? 'Jemand anderer'} hat eine neuere Version gespeichert (Version {fremdGespeichert.version}). Ihre Änderungen werden beim Speichern automatisch zusammengeführt.
@@ -489,12 +522,12 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
         <LeistungsbuchDialog
           lv={lv}
           onClose={() => setLbDialog(false)}
-          onUebernehmen={async (lbId, auswahl) => {
+          onUebernehmen={async (lbId, auswahl, optionen) => {
             let v = version;
             if (dirty) { const s = await api.save(lv, version); v = s.version; }
-            const r = await api.uebernahme(lv.id, lbId, auswahl, v);
+            const r = await api.uebernahme(lv.id, lbId, auswahl, v, optionen);
             setLv(r.lv); setVersion(r.version); setDirty(false);
-            setMeldung({ text: `${r.ergebnis.neuePositionen.length} Position(en) übernommen${r.ergebnis.bereitsVorhanden.length ? `, ${r.ergebnis.bereitsVorhanden.length} waren bereits vorhanden` : ''}. Bitte Mengen eintragen.` });
+            setMeldung({ text: `${r.ergebnis.neuePositionen.length} Position(en) übernommen${r.ergebnis.bereitsVorhanden.length ? `, ${r.ergebnis.bereitsVorhanden.length} waren bereits vorhanden` : ''}${optionen.mengen || optionen.mengenermittlung ? '.' : '. Bitte Mengen eintragen.'}` });
             setLbDialog(false);
           }}
         />
@@ -558,7 +591,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
         <Unternehmer lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} />
       )}
       {ansicht === 'werkzeuge' && (
-        <Werkzeuge lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} />
+        <Werkzeuge lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} springen={springen} />
       )}
       {ansicht === 'abrechnung' && (
         <Abrechnung lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} />
@@ -624,7 +657,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
                 mutate((d) => { const lg = d.leistungsgruppen.find((l) => l.id === lgId); if (lg) addUnterleistungsgruppe(lg, t); });
               }}>+ ULG</button>
               <button className="btn small" disabled={!auswahl.lg && !auswahl.ulg} onClick={() => setGruppeDialog((auswahl.ulg ?? auswahl.lg)!)}>Gruppe bearbeiten</button>
-              {!istLb && <button className="btn small" onClick={() => setLbDialog(true)}>Aus Leistungsbuch …</button>}
+              {!istLb && <button className="btn small" onClick={() => setLbDialog(true)}>Aus Leistungsbuch oder Vorlage …</button>}
             </div>}
           </aside>
 
@@ -721,6 +754,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
                 variablenAendern={variablenAendern}
                 tops={lv.tops}
                 zweitsprache={lv.zweitsprache}
+                preisanteile={hatPreisanteile(lv)}
                 preiseLaden={preise === null && lv.art !== 'leistungsbuch' ? () => { setPreise({}); api.preise(lv.id).then(setPreise).catch(() => setPreise({})); } : undefined}
               />
             ) : (
@@ -735,8 +769,9 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
 
 function PositionDetail({
   nr, pos, grundtext, anzahlImGrundtext, update, updateGrundtext, readOnly, leistungsbuch, gesperrtVon, nachtraege, preis, preiseLaden,
-  umgebung, variablen, mengenermittlungAendern, variablenAendern, tops, zweitsprache,
+  umgebung, variablen, mengenermittlungAendern, variablenAendern, tops, zweitsprache, preisanteile,
 }: {
+  preisanteile?: boolean;
   tops?: string[];
   zweitsprache?: string;
   umgebung: RechenUmgebung;
@@ -875,7 +910,11 @@ function PositionDetail({
       )}
       {istMenge && !leistungsbuch && (
         <div className="row">
-          <label>Einheitspreis (EUR)<input className="num" key={pos.einheitspreis} defaultValue={pos.einheitspreis?.replace('.', ',')} onBlur={(e) => update({ einheitspreis: normalizeDecimal(e.target.value) })} /></label>
+          {preisanteile && <>
+            <label title="Preisanteil Lohn">Lohn<input className="num" key={`l${pos.preisanteilLohn}`} defaultValue={pos.preisanteilLohn?.replace('.', ',')} onBlur={(e) => { const v = normalizeDecimal(e.target.value); if (v !== pos.preisanteilLohn) update(epAusAnteilen(v, pos.preisanteilSonstiges)); }} /></label>
+            <label title="Preisanteil Sonstiges">Sonstiges<input className="num" key={`s${pos.preisanteilSonstiges}`} defaultValue={pos.preisanteilSonstiges?.replace('.', ',')} onBlur={(e) => { const v = normalizeDecimal(e.target.value); if (v !== pos.preisanteilSonstiges) update(epAusAnteilen(pos.preisanteilLohn, v)); }} /></label>
+          </>}
+          <label title={preisanteile ? 'Ein neuer Einheitspreis wird im bisherigen Verhältnis auf Lohn und Sonstiges aufgeteilt' : undefined}>Einheitspreis (EUR)<input className="num" key={pos.einheitspreis} defaultValue={pos.einheitspreis?.replace('.', ',')} onBlur={(e) => { const v = normalizeDecimal(e.target.value); if (v === pos.einheitspreis) return; update(preisanteile ? epAufteilen(pos, v) : { einheitspreis: v }); }} /></label>
           <label>Gesamtbetrag<input className="num" readOnly value={formatDecimal(positionsbetrag(pos))} /></label>
         </div>
       )}

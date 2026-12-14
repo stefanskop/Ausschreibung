@@ -41,7 +41,7 @@ describe('Übernahme aus dem Leistungsbuch', () => {
     const lv = importOnlv(onlv);
     const gt = lb.leistungsgruppen[0]!.ulgs[0]!.grundtexte[0]!;
     const r = uebernehmeAusLeistungsbuch(lv, lb, [{ grundtextId: gt.id, positionIds: [gt.positionen[0]!.id] }]);
-    expect(r).toEqual({ neuePositionen: ['070101A'], bereitsVorhanden: [] });
+    expect(r).toEqual({ neuePositionen: ['070101A'], bereitsVorhanden: [], neueGruppen: ['LG 07', 'ULG 0701'] });
 
     const nrs = [...allePositionen(lv)].map((k) => k.nr);
     expect(nrs).toContain('070101A');
@@ -52,7 +52,7 @@ describe('Übernahme aus dem Leistungsbuch', () => {
 
     // zweites Mal: nur B neu, A bereits vorhanden
     const r2 = uebernehmeAusLeistungsbuch(lv, lb, [{ grundtextId: gt.id }]);
-    expect(r2).toEqual({ neuePositionen: ['070101B'], bereitsVorhanden: ['070101A'] });
+    expect(r2).toEqual({ neuePositionen: ['070101B'], bereitsVorhanden: ['070101A'], neueGruppen: [] });
 
     // LB-Kopf im LV vermerkt (zusätzlich zum vorhandenen LB-HB), ONLV bleibt gültig importierbar
     expect(lv.leistungsbuecher.some((e) => JSON.stringify(e).includes('"TB"'))).toBe(true);
@@ -108,4 +108,28 @@ describe.runIf(lbDateien.length > 0)('ONLB-Round-Trip echter Dateien (testdata/p
       expect(strip(exportOnlb(importFile(f, src)))).toEqual(strip(src));
     }, 60000);
   }
+});
+
+describe('Übernahme aus einem Vorlage-LV', async () => {
+  const { createLv } = await import('../src/index.js');
+  it('nimmt Preise, Mengen und Langtexte nur auf Wunsch mit', () => {
+    const vorlage = importOnlv(onlv);
+    const gt = vorlage.leistungsgruppen[0]!.ulgs[0]!.grundtexte[0]!;
+    const quellePos = gt.positionen.find((p) => p.einheit !== undefined)!;
+    quellePos.einheitspreis = '12.50'; quellePos.menge = '40.00';
+    const ohne = createLv();
+    uebernehmeAusLeistungsbuch(ohne, vorlage, [{ grundtextId: gt.id }]);
+    const p1 = [...allePositionen(ohne)].find((k) => k.pos.ftnr === quellePos.ftnr)!.pos;
+    expect(p1.einheitspreis).toBeUndefined();
+    expect(p1.menge).toBe('0.00');
+    expect(p1.langtext).toBeDefined();
+
+    const mit = createLv();
+    const r = uebernehmeAusLeistungsbuch(mit, vorlage, [{ grundtextId: gt.id }], { preise: true, mengen: true, langtexte: false, vorbemerkungen: false });
+    expect(r.neueGruppen?.length).toBe(2);
+    const p2 = [...allePositionen(mit)].find((k) => k.pos.ftnr === quellePos.ftnr)!;
+    expect(p2.pos).toMatchObject({ einheitspreis: '12.50', menge: '40.00' });
+    expect(p2.pos.langtext).toBeUndefined();
+    expect(p2.lg.vorbemerkung).toBeUndefined();
+  });
 });

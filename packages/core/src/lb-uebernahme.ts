@@ -17,10 +17,27 @@ export interface LbAuswahl {
 export interface UebernahmeErgebnis {
   neuePositionen: string[];
   bereitsVorhanden: string[];
+  /** Neu angelegte Leistungs- und Unterleistungsgruppen */
+  neueGruppen?: string[];
 }
 
-export function uebernehmeAusLeistungsbuch(lv: Leistungsverzeichnis, lb: Leistungsverzeichnis, auswahl: LbAuswahl[]): UebernahmeErgebnis {
-  const ergebnis: UebernahmeErgebnis = { neuePositionen: [], bereitsVorhanden: [] };
+/** Optionen bei der Übernahme aus einer Vorlage (Leistungsbuch oder anderes LV) */
+export interface UebernahmeOptionen {
+  /** Einheitspreise und Preisanteile mitnehmen (nur aus LVs) */
+  preise?: boolean;
+  /** LV-Mengen mitnehmen (sonst 0) */
+  mengen?: boolean;
+  /** Mengenermittlung (Rechenansätze) mitnehmen; setzt die Menge */
+  mengenermittlung?: boolean;
+  /** Langtexte mitnehmen (Standard: ja) */
+  langtexte?: boolean;
+  /** Vorbemerkungen neu angelegter Gruppen mitnehmen (Standard: ja) */
+  vorbemerkungen?: boolean;
+}
+
+export function uebernehmeAusLeistungsbuch(lv: Leistungsverzeichnis, lb: Leistungsverzeichnis, auswahl: LbAuswahl[], o: UebernahmeOptionen = {}): UebernahmeErgebnis {
+  const ergebnis: UebernahmeErgebnis = { neuePositionen: [], bereitsVorhanden: [], neueGruppen: [] };
+  const vb = o.vorbemerkungen !== false;
   for (const a of auswahl) {
     const fund = findGrundtext(lb, a.grundtextId);
     if (!fund) continue;
@@ -30,9 +47,10 @@ export function uebernehmeAusLeistungsbuch(lv: Leistungsverzeichnis, lb: Leistun
     if (!lg) {
       lg = {
         id: newId('lg'), nr: srcLg.nr, ueberschrift: srcLg.ueberschrift,
-        vorbemerkung: clone(srcLg.vorbemerkung), vorbemerkungskennzeichen: srcLg.vorbemerkungskennzeichen,
+        vorbemerkung: vb ? clone(srcLg.vorbemerkung) : undefined, vorbemerkungskennzeichen: srcLg.vorbemerkungskennzeichen,
         herkunftskennzeichen: srcLg.herkunftskennzeichen, ulgs: [],
       };
+      ergebnis.neueGruppen!.push(`LG ${srcLg.nr}`);
       lv.leistungsgruppen.push(lg);
       lv.leistungsgruppen.sort((x, y) => x.nr.localeCompare(y.nr));
     }
@@ -40,9 +58,10 @@ export function uebernehmeAusLeistungsbuch(lv: Leistungsverzeichnis, lb: Leistun
     if (!ulg) {
       ulg = {
         id: newId('ulg'), nr: srcUlg.nr, ueberschrift: srcUlg.ueberschrift,
-        vorbemerkung: clone(srcUlg.vorbemerkung), vorbemerkungskennzeichen: srcUlg.vorbemerkungskennzeichen,
+        vorbemerkung: vb ? clone(srcUlg.vorbemerkung) : undefined, vorbemerkungskennzeichen: srcUlg.vorbemerkungskennzeichen,
         herkunftskennzeichen: srcUlg.herkunftskennzeichen, grundtexte: [],
       };
+      ergebnis.neueGruppen!.push(`ULG ${srcLg.nr}${srcUlg.nr}`);
       lg.ulgs.push(ulg);
       lg.ulgs.sort((x, y) => x.nr.localeCompare(y.nr));
     }
@@ -50,6 +69,7 @@ export function uebernehmeAusLeistungsbuch(lv: Leistungsverzeichnis, lb: Leistun
     if (!gt) {
       const grundtext = clone(srcGt.grundtext);
       if (grundtext) grundtext.extra = nurLvElemente(grundtext.extra);
+      if (grundtext && o.langtexte === false) grundtext.langtext = undefined;
       gt = { id: newId('gt'), nr: srcGt.nr, grundtext, positionen: [], extra: nurLvElemente(srcGt.extra) };
       ulg.grundtexte.push(gt);
       ulg.grundtexte.sort((x, y) => x.nr.localeCompare(y.nr));
@@ -61,7 +81,7 @@ export function uebernehmeAusLeistungsbuch(lv: Leistungsverzeichnis, lb: Leistun
         ergebnis.bereitsVorhanden.push(nr);
         continue;
       }
-      gt.positionen.push(alsLvPosition(p));
+      gt.positionen.push(alsLvPosition(p, o, lb.art !== 'leistungsbuch'));
       ergebnis.neuePositionen.push(nr);
     }
     gt.positionen.sort((x, y) => (x.ftnr ?? '').localeCompare(y.ftnr ?? ''));
@@ -89,10 +109,18 @@ function nurLvElemente<T extends { name: string }>(list: T[] | undefined): T[] |
   return r?.length ? r : undefined;
 }
 
-function alsLvPosition(p: Position): Position {
+function alsLvPosition(p: Position, o: UebernahmeOptionen = {}, ausLv = false): Position {
   const pos: Position = { ...clone(p)!, id: newId('pos'), order: undefined };
   pos.extra = nurLvElemente(pos.extra);
   pos.extraOuter = nurLvElemente(pos.extraOuter);
+  if (o.langtexte === false) pos.langtext = undefined;
+  if (ausLv) {
+    if (!o.preise) { delete pos.einheitspreis; delete pos.preisanteilLohn; delete pos.preisanteilSonstiges; delete pos.pospreis; }
+    if (!o.mengenermittlung) delete pos.mengenermittlung;
+    if (!o.mengen && !o.mengenermittlung && pos.einheit !== undefined) { pos.menge = '0.00'; delete pos.prognoseMenge; }
+    // Abrechnungs- und Bieterdaten gehören nicht in die Vorlage
+    delete pos.nachtrag;
+  }
   if (pos.einheit !== undefined) {
     pos.positionsart ??= 'normalposition';
     pos.leistungsteil ??= '1';
