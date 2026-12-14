@@ -225,6 +225,8 @@ Teil 2 ✅ – im LV unter „Unternehmer“ und im Bereich „Angebotsbuch“:
 - **Soll-Ist-Vergleich mit Restaufwand**: Soll-Kosten der noch offenen Menge, Prognose der Endkosten und des Ergebnisses je LG (auch Excel)
 - **Summenblatt-Excel** ab dem 2. Abrechnungszeitraum mit „Vorperioden geprüft“ und „dieser Zeitraum“
 - **LV-Tabelle**: Kennzeichen „B“ für Mengen aus der Mengenermittlung, Anzahl der Z-Positionen in der Fußzeile
+- **Prognosemengen** (Werkzeuge): LV-Menge × Faktor, Übernahme aus einem anderen LV (Prognose-, LV- oder abgerechnete Mengen der
+  letzten Rechnung), Prognosemengen als LV-Mengen übernehmen (Positionen mit Mengenermittlung bleiben unverändert)
 
 Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektmanagement ab (Anbindung statt Doppelung).
 
