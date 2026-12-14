@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  allePositionen,
   bautagebuchAuswerten,
+  positionsSchluessel,
   leeresBautagebuch,
   newId,
   tagAnlegen,
@@ -8,7 +10,7 @@ import {
   type Bautagebuch,
   type BautagebuchEintrag,
 } from '@ausschreibung/core';
-import { api, type Projekt } from './api';
+import { api, type LvSummary, type Projekt } from './api';
 import { darfBearbeiten, useBenutzer } from './App';
 
 const TAGE = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
@@ -154,6 +156,7 @@ export function BautagebuchSeite({ projektId, onClose }: { projektId: string; on
 
             <div className="formgrid">
               {text('leistungen', 'Ausgeführte Leistungen', 4, 'z.B. Fundamente Achse A–C betoniert, Schalung Wände EG')}
+              <MengenErfassung eintrag={e} projektId={projektId} gesperrt={gesperrt} aendern={eAendern} />
               {text('vorkommnisse', 'Vorkommnisse, Behinderungen, Anordnungen, Mängel', 3)}
               <label className="inline breit"><input type="checkbox" disabled={gesperrt} checked={!!e.behinderung} onChange={(ev) => eAendern((x) => { x.behinderung = ev.target.checked || undefined; })} /> Behinderung (für Auswertung und Behinderungsanzeige)</label>
               {text('geraete', 'Geräte', 2, 'z.B. Bagger 20 t, Turmdrehkran')}
@@ -166,5 +169,44 @@ export function BautagebuchSeite({ projektId, onClose }: { projektId: string; on
         )}
       </div>
     </main>
+  );
+}
+
+/** Ausgeführte Mengen je LV-Position: werden in der Abrechnung ins Aufmaßblatt übernommen */
+function MengenErfassung({ eintrag, projektId, gesperrt, aendern }: { eintrag: BautagebuchEintrag; projektId: string; gesperrt: boolean; aendern: (fn: (x: BautagebuchEintrag) => void) => void }) {
+  const [lvs, setLvs] = useState<LvSummary[]>([]);
+  const [positionen, setPositionen] = useState<Record<string, { key: string; text: string }[]>>({});
+  useEffect(() => { api.list(undefined, projektId).then(setLvs).catch(() => setLvs([])); }, [projektId]);
+  const ladePositionen = (lvId: string) => {
+    if (positionen[lvId]) return;
+    api.get(lvId).then((s) => setPositionen((alt) => ({ ...alt, [lvId]: [...allePositionen(s.lv)].filter((k) => k.pos.einheit !== undefined).map((k) => ({ key: positionsSchluessel(k.nr, k.pos.mfv), text: `${k.pos.stichwort ?? k.pos.stichwortKurz ?? ''} (${k.pos.einheit})` })) }))).catch(() => undefined);
+  };
+  const mengen = eintrag.mengen ?? [];
+  useEffect(() => { for (const m of mengen) ladePositionen(m.lvId); }, [eintrag.id]);
+  const mAendern = (id: string, fn: (m: NonNullable<BautagebuchEintrag['mengen']>[number]) => void) => aendern((x) => { const m = x.mengen?.find((y) => y.id === id); if (m) fn(m); });
+  const lvName = (l: LvSummary) => [l.lvCode, l.lvBezeichnung].filter(Boolean).join(' ') || l.id;
+  if (!lvs.length && !mengen.length) return null;
+  return (
+    <div className="breit bt-mengen">
+      <strong className="small">Ausgeführte Mengen (für das Aufmaß)</strong>
+      {mengen.length > 0 && (
+        <table className="grid kompakt">
+          <thead><tr><th>LV</th><th>Position</th><th>Menge / Ansatz</th><th>Text</th><th /></tr></thead>
+          <tbody>
+            {mengen.map((m) => (
+              <tr key={m.id}>
+                <td><select disabled={gesperrt} value={m.lvId} onChange={(ev) => { ladePositionen(ev.target.value); mAendern(m.id, (t) => { t.lvId = ev.target.value; }); }}>{lvs.map((l) => <option key={l.id} value={l.id}>{lvName(l)}</option>)}</select></td>
+                <td><input key={`${m.id}p${m.position}`} className="w8 mono" list={`btp-${m.lvId}`} disabled={gesperrt} defaultValue={m.position} aria-label="Position" onBlur={(ev) => mAendern(m.id, (t) => { t.position = ev.target.value.trim().toUpperCase(); })} /></td>
+                <td><input key={`${m.id}m${m.menge}`} className="w8 mono" disabled={gesperrt} defaultValue={m.menge} aria-label="Menge" onBlur={(ev) => mAendern(m.id, (t) => { t.menge = ev.target.value.trim(); })} /></td>
+                <td><input key={`${m.id}t`} disabled={gesperrt} defaultValue={m.text ?? ''} placeholder="z.B. Achse A–C" aria-label="Mengentext" onBlur={(ev) => mAendern(m.id, (t) => { t.text = ev.target.value.trim() || undefined; })} /></td>
+                <td>{!gesperrt && <button className="btn tiny" onClick={() => aendern((x) => { x.mengen = x.mengen?.filter((y) => y.id !== m.id); if (!x.mengen?.length) x.mengen = undefined; })}>×</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {Object.entries(positionen).map(([id, ps]) => <datalist key={id} id={`btp-${id}`}>{ps.map((p) => <option key={p.key} value={p.key}>{p.text}</option>)}</datalist>)}
+      {!gesperrt && lvs.length > 0 && <button className="btn small" onClick={() => { const lvId = mengen.at(-1)?.lvId ?? lvs[0]!.id; ladePositionen(lvId); aendern((x) => { (x.mengen ??= []).push({ id: newId('bm'), lvId, position: '', menge: '' }); }); }}>+ Menge</button>}
+    </div>
   );
 }

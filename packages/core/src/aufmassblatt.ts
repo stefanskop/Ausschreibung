@@ -11,6 +11,7 @@
  * sind kumulativ: Rechnung n enthält alle Blätter mit Abrechnungszeitraum ≤ n. Abgrenzungsblätter
  * (erbrachte, aber noch nicht abrechenbare Leistung) zählen nur in Auswertungen, nicht in Rechnungen.
  */
+import type { Bautagebuch, BautagebuchMenge } from './bautagebuch.js';
 import { abrechnungsstand, leereAbrechnung, type Rechnung } from './abrechnung.js';
 import { lvUmgebung } from './ausmass-lv.js';
 import { allePositionen } from './lv-ops.js';
@@ -325,4 +326,43 @@ export function katalogAnsatz(f: KatalogFormel, werte: Record<string, string>): 
     if (!w) throw new Error(`${f.parameter.find((p) => p.name === n)?.text ?? n} fehlt`);
     return /^[\d,.]+$/.test(w) ? w : `(${w})`;
   });
+}
+
+// ---------------------------------------------------------------------------
+// Mengen aus dem Bautagebuch
+
+export interface OffeneBautagebuchMenge extends BautagebuchMenge {
+  datum: string;
+}
+
+/** Im Bautagebuch erfasste Mengen dieses LV, die noch in keinem Aufmaßblatt stehen */
+export function bautagebuchMengenOffen(tb: Bautagebuch | undefined, lv: Leistungsverzeichnis): OffeneBautagebuchMenge[] {
+  const uebernommen = new Set(aufmassblaetter(lv).flatMap((b) => b.zeilen.map((z) => z.bautagebuch).filter(Boolean)));
+  return (tb?.eintraege ?? []).flatMap((e) => (e.mengen ?? []).filter((m) => m.lvId === lv.id && !uebernommen.has(m.id)).map((m) => ({ ...m, datum: e.datum })))
+    .sort((a, b) => a.datum.localeCompare(b.datum) || a.position.localeCompare(b.position));
+}
+
+/** Übernimmt Bautagebuchmengen als Zeilen ins Aufmaßblatt (Text mit Datum); liefert die Anzahl */
+export function bautagebuchMengenUebernehmen(blatt: Aufmassblatt, mengen: OffeneBautagebuchMenge[]): number {
+  for (const m of mengen) {
+    const tag = m.datum.split('-').reverse().join('.');
+    blatt.zeilen.push({ ...neueBlattZeile(m.position, m.menge, `Bautagebuch ${tag}${m.text ? `: ${m.text}` : ''}`), bautagebuch: m.id });
+  }
+  return mengen.length;
+}
+
+export interface AufmassAnmerkung {
+  blattNr: string;
+  bauteil?: string;
+  position?: string;
+  text: string;
+  art: 'blatt' | 'pruefvermerk';
+}
+
+/** Anmerkungen der Blätter und Prüfvermerke der Zeilen als fortlaufende Liste */
+export function aufmassAnmerkungen(lv: Leistungsverzeichnis): AufmassAnmerkung[] {
+  return aufmassblaetter(lv).flatMap((b) => [
+    ...(b.anmerkung ? [{ blattNr: b.nr, bauteil: b.bauteil, text: b.anmerkung, art: 'blatt' as const }] : []),
+    ...b.zeilen.filter((z) => z.vermerk).map((z) => ({ blattNr: b.nr, bauteil: b.bauteil, position: z.position, text: z.vermerk!, art: 'pruefvermerk' as const })),
+  ]);
 }

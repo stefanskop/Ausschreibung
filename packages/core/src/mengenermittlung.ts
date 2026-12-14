@@ -27,6 +27,8 @@ export interface AusmassZeile {
   hilfe?: boolean;
   /** Aus dem BIM-Modell übernommen (ID der Zuordnungsregel) */
   bim?: string;
+  /** Aus dem Bautagebuch übernommen (ID der Mengenangabe) */
+  bautagebuch?: string;
 }
 
 /** LV-weite Variable (z.B. Raumhöhe, Geschoßfläche), in allen Ansätzen des LV verwendbar */

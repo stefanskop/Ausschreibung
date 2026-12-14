@@ -269,6 +269,12 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - Nachlässe und Aufschläge je Leistungsgruppe und Bieter direkt erfassen (z.B. „01: 3; 03: -1,5“), nicht nur aus der Bieterdatei
 - Anmerkungen zu Angeboten und Einheitspreisen als Liste (PDF) für das Aufklärungsgespräch
 
+### Phase 27 – Bautagebuchmengen und Aufmaß-Anmerkungen ✅
+
+- Im Bautagebuch je Tag ausgeführte Mengen zu LV-Positionen erfassen (LV des Projekts, Position, Menge oder Ansatz, Text)
+- Im Aufmaßblatt „Mengen aus Bautagebuch“: offene Mengen auswählen und als Zeilen übernehmen (mit Datum), übernommene werden nicht erneut angeboten
+- Anmerkungen der Aufmaßblätter und Prüfvermerke als fortlaufende Liste (PDF)
+
 ## Offene Punkte
 - **XSD-Schemas der ÖNORM A 2063**: liegen nicht öffentlich vor. Mit den Schemadateien kann
   der Export zusätzlich formal validiert werden. Angebots-LVs mit Preisen werden bereits geschrieben
