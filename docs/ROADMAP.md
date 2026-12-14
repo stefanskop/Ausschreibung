@@ -281,6 +281,12 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - Auftragsentwicklung: voraussichtliche Umsätze je Monat bis Bauende, erwarteter Endumsatz und Abweichung zum Auftrag
 - Blatt „Leistungsbewertung“ im Soll-Ist-Excel
 
+### Phase 29 – Kontrahenten- und Jahresbauverträge ✅
+
+- Tarifrechnungen: Einzelaufträge nach den Tarifpreisen des LV abrechnen (Kopf, Auftrag/Objekt, Leistungszeitraum, Text, Mengen je Position)
+- Erhöhungen getrennt nach Lohn und Sonstigem (Preisanteile) für gewählte LG, Zu- und Abschläge auf gewählte LG, Umsatzsteuer
+- Rechnung als PDF mit Zusammenstellung; Statistik aller Rechnungsmengen je Position und Rechnungsliste als Excel
+
 ## Offene Punkte
 - **XSD-Schemas der ÖNORM A 2063**: liegen nicht öffentlich vor. Mit den Schemadateien kann
   der Export zusätzlich formal validiert werden. Angebots-LVs mit Preisen werden bereits geschrieben

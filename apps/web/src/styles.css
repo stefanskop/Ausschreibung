@@ -412,3 +412,4 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .bt-mengen { margin: 6px 0; } .btb-mengen { border: 1px solid #e5e7eb; padding: 8px; margin: 8px 0; border-radius: 6px; }
 .drei-spalten { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; align-items: start; }
 .kennzahlen .negativ { color: #b91c1c; }
+.tarif-rechnungen tr.aktiv td { background: #eef2ff; } .zusammenstellung { max-width: 560px; margin-top: 10px; }

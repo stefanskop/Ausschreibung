@@ -40,3 +40,4 @@ export * from './onre.js';
 export * from './unternehmer.js';
 export * from './termine.js';
 export * from './ausschreibungslisten.js';
+export * from './kontrahenten.js';

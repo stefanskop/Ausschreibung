@@ -25,6 +25,7 @@ import {
 import { api } from './api';
 import { AusmassEditor } from './Ausmass';
 import { Aufmassblaetter, Mengenvergleich } from './Aufmassblaetter';
+import { Tarifrechnungen } from './Tarif';
 import { RechnungsEinstellungen } from './RechnungsEinstellungen';
 
 interface Props {
@@ -45,7 +46,7 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
   const [rechnungId, setRechnungId] = useState<string | null>(sortiert.at(-1)?.id ?? null);
   const [ausmassPos, setAusmassPos] = useState<string | null>(null);
   const [nurBelegt, setNurBelegt] = useState(false);
-  const [ansicht, setAnsicht] = useState<'rechnungen' | 'blaetter' | 'vergleich' | 'einstellungen'>('rechnungen');
+  const [ansicht, setAnsicht] = useState<'rechnungen' | 'blaetter' | 'vergleich' | 'tarif' | 'einstellungen'>(lv.kontrahenten?.rechnungen.length && !lv.abrechnung?.rechnungen.length ? 'tarif' : 'rechnungen');
   const [blattPosition, setBlattPosition] = useState<string | undefined>();
   const hatBlaetter = !!a.aufmassblaetter?.length;
   const warnungen = useMemo(() => haftbriefWarnungen(lv), [lv]);
@@ -124,6 +125,7 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
         <button className={ansicht === 'rechnungen' ? 'active' : ''} onClick={() => setAnsicht('rechnungen')}>Rechnungen, Regie, Nachträge</button>
         <button className={ansicht === 'blaetter' ? 'active' : ''} onClick={() => setAnsicht('blaetter')}>Aufmaßblätter{hatBlaetter ? ` (${a.aufmassblaetter!.length})` : ''}</button>
         <button className={ansicht === 'vergleich' ? 'active' : ''} onClick={() => setAnsicht('vergleich')}>Mengenvergleich</button>
+        <button className={ansicht === 'tarif' ? 'active' : ''} onClick={() => setAnsicht('tarif')} title="Kontrahenten- und Jahresbauverträge: Einzelaufträge nach Tarifpreisen abrechnen">Tarifrechnungen{lv.kontrahenten?.rechnungen.length ? ` (${lv.kontrahenten.rechnungen.length})` : ''}</button>
         <button className={ansicht === 'einstellungen' ? 'active' : ''} onClick={() => setAnsicht('einstellungen')}>Rechnungsangaben, Preisgleitung, Haftbriefe</button>
       </nav>
       {warnungen.length > 0 && (
@@ -135,6 +137,7 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
 
       {ansicht === 'blaetter' && <section><Aufmassblaetter lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} position={blattPosition} onPositionZuruecksetzen={() => setBlattPosition(undefined)} /></section>}
       {ansicht === 'vergleich' && <section><Mengenvergleich lv={lv} /></section>}
+      {ansicht === 'tarif' && <Tarifrechnungen lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} />}
 
       {ansicht === 'rechnungen' && <>
       <section>

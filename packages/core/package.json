@@ -24,7 +24,8 @@
     "./export/werkzeuge": "./src/export/werkzeuge.ts",
     "./export/unternehmer": "./src/export/unternehmer.ts",
     "./export/kosten": "./src/export/kosten.ts",
-    "./export/listen": "./src/export/listen.ts"
+    "./export/listen": "./src/export/listen.ts",
+    "./export/kontrahenten": "./src/export/kontrahenten.ts"
   },
   "scripts": {
     "test": "vitest run",
