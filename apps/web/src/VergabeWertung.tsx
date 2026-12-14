@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import {
   abcAnalyse,
+  abweichungsanalyse,
+  identePositionen,
   bestbieter,
   formatDecimal,
   leereVergabe,
@@ -232,6 +234,90 @@ export function AbcAnalyse({ lv }: { lv: Leistungsverzeichnis }) {
             </table>
           </div>
         </>
+      )}
+    </section>
+  );
+}
+
+const STATUS_TEXT: Record<string, string> = { hoch: 'zu hoch', niedrig: 'zu niedrig', null: 'Nullpreis', fehlt: 'fehlt', 'nicht-angeboten': 'nicht angeboten', ok: 'ok' };
+
+/** Preisprüfung: Abweichungsanalyse je Bieter und gleiche Leistungen mit unterschiedlichen Preisen */
+export function Preispruefung({ lv }: { lv: Leistungsverzeichnis }) {
+  const v = lv.vergabe ?? leereVergabe();
+  const mitAngebot = v.bieter.filter((b) => v.angebote.some((a) => a.bieterId === b.id && !a.ausgeschieden));
+  const [bieterId, setBieterId] = useState(mitAngebot[0]?.id ?? '');
+  const [vergleich, setVergleich] = useState<'median' | 'mittel' | 'lv'>('median');
+  const [grenze, setGrenze] = useState(v.spekulationsgrenzeProzent ?? '30');
+  const [alle, setAlle] = useState(false);
+  const id = mitAngebot.some((b) => b.id === bieterId) ? bieterId : mitAngebot[0]?.id ?? '';
+  const r = useMemo(() => (id ? abweichungsanalyse(lv, id, { vergleich, grenzeProzent: grenze, mengenbasis: v.mengenbasis }) : undefined), [lv, id, vergleich, grenze, v.mengenbasis]);
+  const idente = useMemo(() => identePositionen(lv), [lv]);
+  if (mitAngebot.length === 0) return null;
+  const zeilen = r ? (alle ? r.zeilen : r.zeilen.filter((z) => z.status !== 'ok')) : [];
+  return (
+    <section>
+      <h3>Preisprüfung</h3>
+      <div className="row center">
+        <label className="inline">Angebot
+          <select value={id} onChange={(e) => setBieterId(e.target.value)}>
+            {mitAngebot.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        </label>
+        <label className="inline">verglichen mit
+          <select value={vergleich} onChange={(e) => setVergleich(e.target.value as typeof vergleich)}>
+            <option value="median">Median der Angebote</option>
+            <option value="mittel">Mittelwert der Angebote</option>
+            <option value="lv">Preisen des LV (Kostenschätzung)</option>
+          </select>
+        </label>
+        <label className="inline">auffällig ab ± <input className="num w4" defaultValue={grenze} onBlur={(e) => setGrenze(normalizeDecimal(e.target.value) ?? '30')} /> %</label>
+        <label className="inline"><input type="checkbox" checked={alle} onChange={(e) => setAlle(e.target.checked)} /> alle Positionen</label>
+      </div>
+      {r && (
+        <>
+          <p className="small">
+            {r.anzahl.hoch} zu hoch (Auswirkung {formatDecimal(r.summeHoch)} €) · {r.anzahl.niedrig} zu niedrig ({formatDecimal(r.summeNiedrig)} €) · {r.anzahl.null} Nullpreise · {r.anzahl.fehlt + r.anzahl['nicht-angeboten']} ohne Preis
+          </p>
+          {zeilen.length === 0 ? <p className="muted small">Keine auffälligen Einheitspreise.</p> : (
+            <div className="ps-wrap">
+              <table className="grid preispruefung">
+                <thead><tr><th>Pos.-Nr.</th><th>Kurztext</th><th className="num">Menge</th><th>EH</th><th className="num">EP</th><th className="num">Vergleich</th><th className="num">Abweichung</th><th className="num">Auswirkung</th><th>Befund</th></tr></thead>
+                <tbody>
+                  {zeilen.map((z) => (
+                    <tr key={z.schluessel} className={`pp-${z.status}`}>
+                      <td className="mono">{z.schluessel}</td><td>{z.stichwort}</td>
+                      <td className="num">{formatDecimal(z.menge, 3)}</td><td>{z.einheit}</td>
+                      <td className="num">{formatDecimal(z.ep)}</td><td className="num muted">{formatDecimal(z.vergleich)}</td>
+                      <td className="num">{z.abweichungProzent !== undefined ? `${formatDecimal(z.abweichungProzent, 1)} %` : ''}</td>
+                      <td className="num">{formatDecimal(z.auswirkung)}</td>
+                      <td>{STATUS_TEXT[z.status]}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+      <h4>Idente Positionen</h4>
+      {idente.length === 0 ? <p className="muted small">Keine gleichen Leistungen in verschiedenen Gruppen gefunden.</p> : (
+        <div className="ps-wrap">
+          <table className="grid">
+            <thead><tr><th>Leistung</th><th>EH</th><th>Positionen</th>{idente[0]!.bieter.map((b) => <th key={b.name}>{b.name}</th>)}</tr></thead>
+            <tbody>
+              {idente.map((g) => (
+                <tr key={g.positionen.join()}>
+                  <td>{g.stichwort}</td><td>{g.einheit}</td><td className="mono">{g.positionen.join(', ')}</td>
+                  {g.bieter.map((b) => (
+                    <td key={b.name} className={b.uneinheitlich ? 'pp-hoch' : ''} title={b.uneinheitlich ? `Spanne ${formatDecimal(b.spanneProzent, 1)} %` : undefined}>
+                      {b.eps.map((e) => (e === undefined ? '–' : formatDecimal(e))).join(' / ')}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );

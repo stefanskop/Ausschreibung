@@ -13,7 +13,7 @@ import {
   type Pruefbericht,
 } from '@ausschreibung/core';
 import { api } from './api';
-import { AbcAnalyse, Bestbieter, Preisuebernahme } from './VergabeWertung';
+import { AbcAnalyse, Bestbieter, Preispruefung, Preisuebernahme } from './VergabeWertung';
 
 const PZ: Record<string, string> = { eventualposition: 'E', wahlposition: 'W' };
 
@@ -306,6 +306,7 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
       )}
 
       {v.angebote.length > 0 && <Preisuebernahme lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} />}
+      <Preispruefung lv={lv} />
       <AbcAnalyse lv={lv} />
 
       {v.bieter.length > 0 && (

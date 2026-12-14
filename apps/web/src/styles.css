@@ -401,3 +401,6 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .badge.abc-A { background: #dbeafe; color: #1e40af; }
 .badge.abc-B { background: #e0f2fe; color: #075985; }
 .badge.abc-C { background: #f1f5f9; color: #475569; }
+.preispruefung tr.pp-hoch td, td.pp-hoch { background: #fde8e8; }
+.preispruefung tr.pp-niedrig td { background: #fff4d6; }
+.preispruefung tr.pp-null td, .preispruefung tr.pp-fehlt td, .preispruefung tr.pp-nicht-angeboten td { color: #8a5a00; }

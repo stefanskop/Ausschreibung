@@ -1,3 +1,4 @@
+import { toPlainText } from './richtext.js';
 /**
  * Auswertungen rund um die Vergabe:
  * - Bestbieterermittlung mit gewichteten Zuschlagskriterien
@@ -266,4 +267,115 @@ export function abcAnalyse(lv: Leistungsverzeichnis, optionen: { bieterId?: stri
     zeilen, summe: fromScaled(summe, 2), klassen: { A: k(klassen.A), B: k(klassen.B), C: k(klassen.C) },
     grenzen: { a: fromScaled(ga, 2), b: fromScaled(gb, 2) }, quelle: name ? `Angebot ${name}` : 'Preise des LV',
   };
+}
+
+// ---------------------------------------------------------------------------
+// Preisprüfung: Abweichungsanalyse und idente Positionen
+
+export interface AbweichungsZeile {
+  schluessel: string;
+  stichwort: string;
+  einheit?: string;
+  menge?: string;
+  ep?: string;
+  vergleich?: string;
+  /** Abweichung in % gegenüber dem Vergleichswert */
+  abweichungProzent?: string;
+  /** Menge × (EP − Vergleich): Auswirkung auf die Angebotssumme */
+  auswirkung?: string;
+  status: 'hoch' | 'niedrig' | 'null' | 'fehlt' | 'nicht-angeboten' | 'ok';
+}
+
+export interface Abweichungsanalyse {
+  bieter: string;
+  vergleich: 'median' | 'mittel' | 'lv';
+  grenzeProzent: string;
+  zeilen: AbweichungsZeile[];
+  summeHoch: string;
+  summeNiedrig: string;
+  anzahl: Record<AbweichungsZeile['status'], number>;
+}
+
+/**
+ * Abweichungsanalyse eines Bieters: Einheitspreise gegen den Median bzw. Mittelwert aller gültigen Angebote
+ * oder gegen die Preise im LV (Kostenschätzung); auffällig ist eine Abweichung über der Grenze.
+ * Sortiert nach der Auswirkung auf die Angebotssumme (Mengenspekulation zuerst).
+ */
+export function abweichungsanalyse(lv: Leistungsverzeichnis, bieterId: string, o: { vergleich?: 'median' | 'mittel' | 'lv'; grenzeProzent?: string; mengenbasis?: Mengenbasis } = {}): Abweichungsanalyse | undefined {
+  const ps = preisspiegel(lv, { mengenbasis: o.mengenbasis });
+  const i = ps.bieter.findIndex((b) => b.bieterId === bieterId);
+  if (i < 0) return undefined;
+  const vergleich = o.vergleich ?? 'median';
+  const grenze = toScaled(o.grenzeProzent ?? ps.grenzeProzent ?? '30', 2);
+  const lvEp = new Map([...allePositionen(lv)].map((k) => [positionsSchluessel(k.nr, k.pos.mfv), k.pos.einheitspreis]));
+  const anzahl: Abweichungsanalyse['anzahl'] = { hoch: 0, niedrig: 0, null: 0, fehlt: 0, 'nicht-angeboten': 0, ok: 0 };
+  let hoch = 0n, niedrig = 0n;
+  const zeilen: AbweichungsZeile[] = ps.zeilen.filter((z) => z.zaehlt).map((z) => {
+    const c = z.zellen[i]!;
+    const basis: AbweichungsZeile = { schluessel: z.schluessel, stichwort: z.stichwort, einheit: z.einheit, menge: z.menge, ep: c.ep, status: 'ok' };
+    if (c.ep === undefined) { basis.status = c.nichtAngeboten ? 'nicht-angeboten' : 'fehlt'; anzahl[basis.status]++; return basis; }
+    const v = vergleich === 'lv' ? lvEp.get(z.schluessel) : vergleich === 'mittel' ? z.mittel : z.median;
+    basis.vergleich = v;
+    const ep = toScaled(c.ep, 2);
+    if (ep === 0n) basis.status = 'null';
+    if (v !== undefined && toScaled(v, 2) > 0n) {
+      const vv = toScaled(v, 2);
+      const abw = divRound((ep - vv) * 10000n, vv); // Prozent × 100
+      basis.abweichungProzent = fromScaled(abw, 2);
+      const wirkung = toScaled(betrag(z.menge, fromScaled(ep - vv, 2)), 2);
+      basis.auswirkung = fromScaled(wirkung, 2);
+      if (basis.status !== 'null') {
+        if (abw > grenze) { basis.status = 'hoch'; hoch += wirkung; }
+        else if (abw < -grenze) { basis.status = 'niedrig'; niedrig += wirkung; }
+      }
+    }
+    anzahl[basis.status]++;
+    return basis;
+  });
+  const rang = (z: AbweichungsZeile) => (z.status === 'ok' ? 1 : 0);
+  zeilen.sort((a, b) => rang(a) - rang(b) || Math.abs(Number(b.auswirkung ?? 0)) - Math.abs(Number(a.auswirkung ?? 0)));
+  return { bieter: ps.bieter[i]!.name, vergleich, grenzeProzent: fromScaled(grenze, 2), zeilen, summeHoch: fromScaled(hoch, 2), summeNiedrig: fromScaled(niedrig, 2), anzahl };
+}
+
+export interface IdenteGruppe {
+  /** Gemeinsame Beschreibung (Stichwort) und Einheit */
+  stichwort: string;
+  einheit?: string;
+  positionen: string[];
+  /** Je Bieter die Einheitspreise der Positionen (gleiche Reihenfolge); uneinheitlich = unterschiedliche Preise */
+  bieter: { name: string; eps: (string | undefined)[]; uneinheitlich: boolean; spanneProzent?: string }[];
+}
+
+/**
+ * Gleiche Leistungen in verschiedenen Leistungs- oder Unterleistungsgruppen (gleiche Einheit und gleicher Text
+ * bzw. gleiche Standardposition): zeigt, ob ein Bieter sie unterschiedlich bepreist hat.
+ */
+export function identePositionen(lv: Leistungsverzeichnis): IdenteGruppe[] {
+  const ps = preisspiegel(lv);
+  const zeilen = new Map(ps.zeilen.map((z) => [z.schluessel, z]));
+  const gruppen = new Map<string, { stichwort: string; einheit?: string; keys: string[] }>();
+  for (const k of allePositionen(lv)) {
+    if (k.pos.einheit === undefined || !zaehltZurSumme(k.pos)) continue;
+    const gtText = toPlainText(k.gt.grundtext?.langtext).replace(/\s+/g, ' ').trim();
+    const text = `${gtText}|${toPlainText(k.pos.langtext).replace(/\s+/g, ' ').trim()}|${k.pos.stichwort ?? k.pos.stichwortKurz ?? ''}`.toLowerCase();
+    if (text.replace(/\|/g, '').length < 3) continue;
+    const id = `${k.pos.einheit.toLowerCase()}|${text}`;
+    const key = positionsSchluessel(k.nr, k.pos.mfv);
+    const g = gruppen.get(id) ?? { stichwort: k.pos.stichwort ?? [k.pos.stichwortKurz, k.pos.stichwortLuecke].filter(Boolean).join(' '), einheit: k.pos.einheit, keys: [] };
+    g.keys.push(key);
+    gruppen.set(id, g);
+  }
+  const out: IdenteGruppe[] = [];
+  for (const g of gruppen.values()) {
+    if (g.keys.length < 2) continue;
+    const bieter = ps.bieter.map((b, i) => {
+      const eps = g.keys.map((k) => zeilen.get(k)?.zellen[i]?.ep);
+      const werte = eps.filter((x): x is string => x !== undefined).map((x) => toScaled(x, 2));
+      const min = werte.length ? werte.reduce((a, c) => (c < a ? c : a)) : 0n;
+      const max = werte.length ? werte.reduce((a, c) => (c > a ? c : a)) : 0n;
+      return { name: b.name, eps, uneinheitlich: min !== max, spanneProzent: min > 0n && min !== max ? fromScaled(divRound((max - min) * 10000n, min), 2) : undefined };
+    });
+    out.push({ stichwort: g.stichwort, einheit: g.einheit, positionen: g.keys, bieter });
+  }
+  return out.sort((a, b) => Number(b.bieter.some((x) => x.uneinheitlich)) - Number(a.bieter.some((x) => x.uneinheitlich)));
 }
