@@ -162,7 +162,12 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
 - **Preise aus Datei übernehmen** (ONLV, GAEB, Excel, CSV) nach Positionsnummer, wahlweise nur leere Preise und mit Aufschlag
 - **Datenträger prüfen und betrachten** ohne Speichern: Format, Ersteller, Summen, Prüfmeldungen (doppelte Nummern, fehlende
   Einheiten/Mengen/Preise, Positionspreis ≠ Menge × EP, Preisanteile, Wahlpositionen ohne Normalposition, leere Bieterlücken)
-- **Offen, weil Normtext bzw. Beispieldateien fehlen**: Abrechnungsdaten nach ÖNORM A 2063 (ONRE), B 2114/REB 23.003,
+- **Abrechnungsdatei ONRE (ÖNORM A 2063)**: Einlesen als neues LV oder in die Abrechnung eines bestehenden LV (Mengen je
+  Leistungszeitraum, Aufmaßblätter mit Rechenansätzen, Rechnungsnummer/-datum, Nachlass; Meldung fehlender Positionen und
+  abweichender Einheitspreise); Ausgabe je Teil- oder Schlussrechnung. An einer iTWO-Teilrechnung geprüft: Summen je ULG,
+  LG und Gesamt (mit Preisanteilen und Nachlass) sowie alle Aufmaßansätze stimmen nach Ein- und Ausgabe überein.
+  Erläuterungen in Hochkommas im Rechenansatz („138,30 'Wanddämmung'“) werden nicht gerechnet.
+- **Offen, weil Normtext bzw. Beispieldateien fehlen**: B 2114/REB 23.003,
   Altformate B 2063/B 2062. Mit der Norm oder je einer Beispieldatei lassen sie sich anbinden.
 - DATANORM folgt mit den Preislisten in Phase 14
 

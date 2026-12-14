@@ -26,7 +26,7 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 
 - **Aufschläge und Nachlässe** je Leistungsgruppe mit Mehr- und Mindergrenze, **Preisgleitung** nach Indexreihen (Basismonat, fester Anteil, Schwellenwert)
 - **Haftbriefe** mit Ablaufwarnung und Ablöse des Rücklasses, **Rechnungsdeckblatt** mit Zahlungsfrist und Skonto
-- **E-Rechnung ebInterface 6.1** je Teil- oder Schlussrechnung, **Leistungsmeldung** je Leistungsgruppe und Periode (Excel)
+- **Abrechnungsdatei ONRE** (ÖNORM A 2063) einlesen und je Rechnung ausgeben, **E-Rechnung ebInterface 6.1** je Teil- oder Schlussrechnung, **Leistungsmeldung** je Leistungsgruppe und Periode (Excel)
 
 **Phase 10 (Bauabrechnung)**
 

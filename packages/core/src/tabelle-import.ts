@@ -145,6 +145,17 @@ function zellwert(v: ExcelJS.CellValue): unknown {
   return v;
 }
 
+/** Alle Zeilen des ersten Tabellenblatts */
+export async function zeilenAusXlsx(daten: Uint8Array): Promise<unknown[][]> {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(Buffer.from(daten) as unknown as ArrayBuffer);
+  const ws = wb.worksheets[0];
+  if (!ws) throw new Error('Die Datei enthält kein Tabellenblatt.');
+  const zeilen: unknown[][] = [];
+  ws.eachRow((row) => { zeilen.push((row.values as ExcelJS.CellValue[]).map(zellwert)); });
+  return zeilen;
+}
+
 export async function lvAusXlsx(daten: Uint8Array, dateiname = 'tabelle.xlsx'): Promise<TabellenImportErgebnis> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(Buffer.from(daten) as unknown as ArrayBuffer);

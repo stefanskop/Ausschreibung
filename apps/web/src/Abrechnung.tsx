@@ -12,6 +12,8 @@ import {
   summenblatt,
   nachtragAnlegen,
   nachtragssumme,
+  onreUebernehmen,
+  type OnreDatei,
   newId,
   normalizeDecimal,
   rechnungAnlegen,
@@ -66,6 +68,26 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
   const neueRechnung = (art: Rechnung['art']) => {
     let id = '';
     if (mutate((d) => { id = rechnungAnlegen(d, art).id; })) setRechnungId(id);
+  };
+
+  /** Abrechnungsdatei (ONRE) des Auftragnehmers einlesen: Mengen, Leistungszeiträume und Aufmaßblätter */
+  const onreEinlesen = async (datei: File | undefined) => {
+    if (!datei) return;
+    try {
+      const res = await fetch(`/api/werkzeuge/onre-lesen?dateiname=${encodeURIComponent(datei.name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: datei });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.fehler ?? `Fehler ${res.status}`);
+      const d = j as OnreDatei;
+      const vorhanden = lv.abrechnung?.rechnungen.find((x) => x.nr === d.nr);
+      if (vorhanden && !confirm(`Rechnung ${d.nr} gibt es bereits. Eingereichte Mengen und Aufmaßblätter aus der Datei übernehmen? Geprüfte Mengen bleiben erhalten.`)) return;
+      let u: ReturnType<typeof onreUebernehmen> | undefined;
+      if (!mutate((x) => { u = onreUebernehmen(x, d); }) || !u) return;
+      setRechnungId(u.rechnung.id);
+      const teile = [`${d.art === 'schluss' ? 'Schlussrechnung' : `${d.nr}. Teilrechnung`}: ${u.uebernommen} Positionen und ${u.blaetter} Aufmaßblätter übernommen.`];
+      if (u.unbekannt.length) teile.push(`Nicht im LV: ${u.unbekannt.slice(0, 8).join(', ')}${u.unbekannt.length > 8 ? ' …' : ''}.`);
+      if (u.preisabweichungen.length) teile.push(`${u.preisabweichungen.length} Einheitspreise weichen vom LV ab (z.B. ${u.preisabweichungen[0]!.key}: LV ${dez(u.preisabweichungen[0]!.lv)}, Datei ${dez(u.preisabweichungen[0]!.datei)}).`);
+      meldung(teile.join(' '), !!(u.unbekannt.length || u.preisabweichungen.length));
+    } catch (e) { meldung((e as Error).message, true); }
   };
 
   // Prüfpfad: aus welchen Blättern stammen die Mengen dieser Rechnung?
@@ -129,6 +151,7 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
             <button className="btn small" onClick={() => neueRechnung('teil')}>+ Teilrechnung</button>
             <button className="btn small" onClick={() => neueRechnung('schluss')}>+ Schlussrechnung</button>
           </>}
+          {schreibrecht && <label className="btn small" title="Abrechnungsdatei nach ÖNORM A 2063 (ONRE) mit Mengen und Aufmaßblättern einlesen">ONRE einlesen …<input type="file" accept=".onre,.xml" hidden onChange={(e) => { void onreEinlesen(e.target.files?.[0]); e.target.value = ''; }} /></label>}
           <span className="spacer" />
           {sortiert.length > 0 && <a className="btn small" href={api.exportUrl(lv.id, 'leistungsmeldung-xlsx')} title="Leistung je Leistungsgruppe und Abrechnungsperiode">Leistungsmeldung</a>}
         </div>
@@ -161,6 +184,7 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
               {hatBlaetter && <a className="btn small" href={api.exportUrl(lv.id, 'summenblatt-pdf', `?nr=${r.nr}`)} target="_blank" rel="noreferrer">Summenblatt</a>}
               <a className="btn small" href={api.exportUrl(lv.id, 'rechnung-pdf', `?nr=${r.nr}`)} target="_blank" rel="noreferrer">PDF</a>
               <a className="btn small" href={api.exportUrl(lv.id, 'rechnung-pdf', `?nr=${r.nr}&deckblatt=1`)} target="_blank" rel="noreferrer">Deckblatt</a>
+              <a className="btn small" href={api.exportUrl(lv.id, 'onre', `?nr=${r.nr}`)} title="Abrechnungsdatei nach ÖNORM A 2063 mit Mengen je Leistungszeitraum und Aufmaßblättern">ONRE</a>
               <a className="btn small" href={api.exportUrl(lv.id, 'ebinterface', `?nr=${r.nr}`)} title="E-Rechnung im Format ebInterface 6.1 (Periode dieser Rechnung)">E-Rechnung</a>
               <a className="btn small" href={api.exportUrl(lv.id, 'ausmass-pdf', `?nr=${r.nr}`)} target="_blank" rel="noreferrer" title="Ausmaßblätter des Auftragnehmers zu dieser Rechnung">Ausmaßblätter</a>
               {schreibrecht && r.id === sortiert.at(-1)?.id && (

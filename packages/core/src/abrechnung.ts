@@ -29,6 +29,8 @@ export interface RechnungsMenge {
   ausmass?: AusmassZeile[];
   /** Prüfvermerk */
   vermerk?: string;
+  /** Aufteilung der kumulierten Menge auf Leistungszeiträume (JJJJ-MM), z.B. aus einer ONRE-Datei */
+  zeitraeume?: { lz: string; menge: string; akz?: string }[];
 }
 
 export interface Rechnung {

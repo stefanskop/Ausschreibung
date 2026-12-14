@@ -33,3 +33,5 @@ export * from './aufmassblatt.js';
 export * from './rechnungswesen.js';
 export * from './lv-werkzeuge.js';
 export * from './austausch.js';
+export * from './stammdaten.js';
+export * from './onre.js';

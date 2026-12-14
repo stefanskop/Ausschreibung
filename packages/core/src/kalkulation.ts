@@ -70,6 +70,8 @@ export interface Komponente {
   preis: string;
   /** Abweichender Zuschlag in % (sonst Gesamtzuschlag Sonstiges) */
   zuschlagProzent?: string;
+  /** Verweis auf ein Betriebsmittel der Stammdaten (Preis aktualisierbar) */
+  betriebsmittelId?: string;
 }
 
 export interface PositionsKalkulation {

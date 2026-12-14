@@ -105,8 +105,8 @@ function ordered(
   return out;
 }
 
-function writeKenndaten(k: Kenndaten): XmlElement {
-  return el('kenndaten', {}, ordered(
+export function writeKenndaten(k: Kenndaten, name = 'kenndaten'): XmlElement {
+  return el(name, {}, ordered(
     {
       lvcode: textEl('lvcode', k.lvCode),
       vorhaben: textEl('vorhaben', k.vorhaben),
@@ -123,7 +123,7 @@ function writeKenndaten(k: Kenndaten): XmlElement {
     k.extra,
     k.order,
     ['lvcode', 'vorhaben', 'lvbezeichnung', 'auftraggeber', 'vergebendestelle', 'lversteller',
-      'bearbeitungsstand', 'preisanteilmodell', 'wkz', 'preisbasis', 'angebotsfrist', 'bieter_auftragnehmer'],
+      'bearbeitungsstand', 'preisanteilmodell', 'wkz', 'preisbasis', 'angebotsfrist', 'bieter_auftragnehmer', 'auftragcode'],
   ));
 }
 
