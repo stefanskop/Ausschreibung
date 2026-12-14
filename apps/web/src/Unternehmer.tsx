@@ -243,8 +243,8 @@ function SollIst({ lv, schreibrecht, mutate }: Props) {
         <div className="table-wrap">
           <table className="grid controlling">
             <thead>
-              <tr><th rowSpan={2}>LG</th><th rowSpan={2}>Bezeichnung</th><th rowSpan={2} className="num">Leistung</th><th colSpan={2} className="mitte">Stunden</th>{arten.map((a) => <th key={a} colSpan={2} className="mitte">{KOSTEN_ARTEN[a]}</th>)}<th colSpan={2} className="mitte">Kosten</th><th rowSpan={2} className="num">Abweichung</th><th rowSpan={2} className="num">Ergebnis</th></tr>
-              <tr><th className="num">Soll</th><th className="num">Ist</th>{arten.flatMap((a) => [<th key={`${a}s`} className="num">Soll</th>, <th key={`${a}i`} className="num">Ist</th>])}<th className="num">Soll</th><th className="num">Ist</th></tr>
+              <tr><th rowSpan={2}>LG</th><th rowSpan={2}>Bezeichnung</th><th rowSpan={2} className="num">Leistung</th><th colSpan={2} className="mitte">Stunden</th>{arten.map((a) => <th key={a} colSpan={2} className="mitte">{KOSTEN_ARTEN[a]}</th>)}<th colSpan={2} className="mitte">Kosten</th><th rowSpan={2} className="num">Abweichung</th><th rowSpan={2} className="num">Ergebnis</th><th colSpan={3} className="mitte" title="Restaufwand = Soll-Kosten der noch offenen Menge (LV-Menge − Leistung)">Prognose</th></tr>
+              <tr><th className="num">Soll</th><th className="num">Ist</th>{arten.flatMap((a) => [<th key={`${a}s`} className="num">Soll</th>, <th key={`${a}i`} className="num">Ist</th>])}<th className="num">Soll</th><th className="num">Ist</th><th className="num">Restaufwand</th><th className="num">Endkosten</th><th className="num">Ergebnis</th></tr>
             </thead>
             <tbody>
               {[...c.zeilen, c.summe].map((z, i) => (
@@ -254,6 +254,8 @@ function SollIst({ lv, schreibrecht, mutate }: Props) {
                   <td className="num">{dez(z.soll.gesamt)}</td><td className="num">{dez(z.ist.gesamt)}</td>
                   <td className={`num${z.abweichung.startsWith('-') ? ' gut' : z.abweichung !== '0.00' ? ' schlecht' : ''}`}>{dez(z.abweichung)}</td>
                   <td className={`num${z.ergebnis.startsWith('-') ? ' schlecht' : ''}`}>{dez(z.ergebnis)}</td>
+                  <td className="num">{dez(z.restaufwand)}</td><td className="num">{dez(z.prognoseKosten)}</td>
+                  <td className={`num${z.prognoseErgebnis.startsWith('-') ? ' schlecht' : ''}`}>{dez(z.prognoseErgebnis)}</td>
                 </tr>
               ))}
             </tbody>

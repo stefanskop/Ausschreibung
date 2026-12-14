@@ -62,6 +62,10 @@ describe('Unternehmerseite Teil 2', () => {
     expect(lg01.ergebnis).toBe('10.00');
     expect(c.zeilen.some((z) => z.lg === '' && z.titel === 'nicht zugeordnet')).toBe(true);
     expect(c.summe.ist.gesamt).toBe('540.00');
+    // Restaufwand: Soll-Kosten der offenen Menge; Prognose = Ist + Rest
+    expect(Number(lg01.restaufwand)).toBeGreaterThan(0);
+    expect(Number(lg01.prognoseKosten)).toBeCloseTo(Number(lg01.ist.gesamt) + Number(lg01.restaufwand), 2);
+    expect(Number(c.summe.restaufwand)).toBeCloseTo(c.zeilen.reduce((s, z) => s + Number(z.restaufwand), 0), 2);
   });
 
   it('führt das Angebotsbuch', () => {

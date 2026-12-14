@@ -183,13 +183,19 @@ export async function exportSummenblattXlsx(lv: Leistungsverzeichnis, auswahl: B
   const ws = wb.addWorksheet('Summenblatt', { views: [{ state: 'frozen', ySplit: 3 }] });
   ws.addRow([`${summenblattTitel(auswahl)} – ${lvTitel(lv)}`]).font = { bold: true, size: 13 };
   ws.addRow([`Blätter: ${s.blaetter.map((b) => b.nr).join(', ')}`]);
-  ws.addRow(['Pos.-Nr.', 'Kurztext', 'EH', 'EP', 'Auftragsmenge', 'eingereicht', 'geprüft', 'Differenz Prüfung', 'Betrag geprüft', 'ungeprüfte Zeilen']).font = { bold: true };
-  ws.columns = [{ width: 13 }, { width: 44 }, { width: 6 }, { width: 11 }, { width: 14 }, { width: 13 }, { width: 13 }, { width: 14 }, { width: 15 }, { width: 10 }];
+  // Bei einem Abrechnungszeitraum ab 2: Summe aus den vorherigen Leistungszeiträumen und Zuwachs dieses Zeitraums
+  const vor = auswahl.bisRechnung && auswahl.bisRechnung > 1
+    ? new Map(summenblatt(lv, { ...auswahl, bisRechnung: auswahl.bisRechnung - 1, blattIds: undefined }).zeilen.map((z) => [z.key, Number(z.geprueft)]))
+    : undefined;
+  ws.addRow(['Pos.-Nr.', 'Kurztext', 'EH', 'EP', 'Auftragsmenge', 'eingereicht', 'geprüft', 'Differenz Prüfung', 'Betrag geprüft', 'ungeprüfte Zeilen', ...(vor ? ['Vorperioden geprüft', 'dieser Zeitraum'] : [])]).font = { bold: true };
+  ws.columns = [{ width: 13 }, { width: 44 }, { width: 6 }, { width: 11 }, { width: 14 }, { width: 13 }, { width: 13 }, { width: 14 }, { width: 15 }, { width: 10 }, { width: 15 }, { width: 15 }];
   for (const z of s.zeilen) {
-    const r = ws.addRow([z.key, z.stichwort, z.einheit, Number(z.ep ?? 0), Number(z.auftragsmenge ?? 0), Number(z.original), Number(z.geprueft), Number(z.geprueft) - Number(z.original), null, z.ungeprueft || null]);
+    const v = vor?.get(z.key) ?? 0;
+    const r = ws.addRow([z.key, z.stichwort, z.einheit, Number(z.ep ?? 0), Number(z.auftragsmenge ?? 0), Number(z.original), Number(z.geprueft), Number(z.geprueft) - Number(z.original), null, z.ungeprueft || null, ...(vor ? [v, null] : [])]);
     r.getCell(9).value = { formula: `D${r.number}*G${r.number}`, result: Math.round(Number(z.ep ?? 0) * Number(z.geprueft) * 100) / 100 };
+    if (vor) r.getCell(12).value = { formula: `G${r.number}-K${r.number}`, result: Math.round((Number(z.geprueft) - v) * 1000) / 1000 };
   }
-  for (const c of [5, 6, 7, 8]) ws.getColumn(c).numFmt = '#,##0.000';
+  for (const c of [5, 6, 7, 8, 11, 12]) ws.getColumn(c).numFmt = '#,##0.000';
   for (const c of [4, 9]) ws.getColumn(c).numFmt = '#,##0.00';
 
   const bl = wb.addWorksheet('Blätter', { views: [{ state: 'frozen', ySplit: 1 }] });

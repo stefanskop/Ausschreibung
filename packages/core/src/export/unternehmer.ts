@@ -63,9 +63,9 @@ export async function exportControllingXlsx(lv: Leistungsverzeichnis): Promise<B
   const ws = wb.addWorksheet('Soll-Ist', { views: [{ state: 'frozen', ySplit: 3 }] });
   ws.addRow([`Soll-Ist-Vergleich: ${titel(lv)}${lv.controlling?.stichtag ? ` · Stichtag ${lv.controlling.stichtag.split('-').reverse().join('.')}` : ''}`]).font = { bold: true, size: 13 };
   ws.addRow(['', '', '', 'Stunden', '', ...arten.flatMap((a) => [KOSTEN_ARTEN[a], '']), 'Kosten gesamt', '', '', '']);
-  fett(ws.addRow(['LG', 'Bezeichnung', 'Leistung', 'Soll', 'Ist', ...arten.flatMap(() => ['Soll', 'Ist']), 'Soll', 'Ist', 'Abweichung', 'Ergebnis']));
+  fett(ws.addRow(['LG', 'Bezeichnung', 'Leistung', 'Soll', 'Ist', ...arten.flatMap(() => ['Soll', 'Ist']), 'Soll', 'Ist', 'Abweichung', 'Ergebnis', 'Restaufwand', 'Prognose Kosten', 'Prognose Ergebnis']));
   const zeile = (z: (typeof c.zeilen)[number], b = false) => {
-    const r = ws.addRow([z.lg, z.titel, n(z.leistung), n(z.sollStunden), n(z.istStunden), ...arten.flatMap((a) => [n(z.soll[a]), n(z.ist[a])]), n(z.soll.gesamt), n(z.ist.gesamt), n(z.abweichung), n(z.ergebnis)]);
+    const r = ws.addRow([z.lg, z.titel, n(z.leistung), n(z.sollStunden), n(z.istStunden), ...arten.flatMap((a) => [n(z.soll[a]), n(z.ist[a])]), n(z.soll.gesamt), n(z.ist.gesamt), n(z.abweichung), n(z.ergebnis), n(z.restaufwand), n(z.prognoseKosten), n(z.prognoseErgebnis)]);
     if (b) fett(r);
   };
   for (const z of c.zeilen) zeile(z);

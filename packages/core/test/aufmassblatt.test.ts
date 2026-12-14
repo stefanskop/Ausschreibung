@@ -50,6 +50,19 @@ describe('Aufmaßblätter', () => {
     expect(summenblatt(lv, { mitAbgrenzung: true }).zeilen.find((z) => z.key === P2)!.geprueft).toBe('155.000');
   });
 
+  it('weist im Summenblatt-Excel Vorperioden und Zuwachs aus', async () => {
+    const lv = lvMitBlaettern();
+    const { exportSummenblattXlsx } = await import('../src/export/aufmassblatt.js');
+    const ExcelJS = (await import('exceljs')).default;
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await exportSummenblattXlsx(lv, { bisRechnung: 2 })) as unknown as ArrayBuffer);
+    const ws = wb.getWorksheet('Summenblatt')!;
+    expect(ws.getRow(3).getCell(11).value).toBe('Vorperioden geprüft');
+    const zeile = [...Array(ws.rowCount).keys()].map((i) => ws.getRow(i + 1)).find((r) => r.getCell(1).value === P1)!;
+    expect(zeile.getCell(11).value).toBe(2);
+    expect((zeile.getCell(12).value as { result: number }).result).toBe(1);
+  });
+
   it('übernimmt Mengen in eine Rechnung', () => {
     const lv = lvMitBlaettern();
     const r = rechnungAnlegen(lv);
