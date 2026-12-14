@@ -67,6 +67,13 @@ export interface Position {
   variantennummer?: string;
   leistungsteil?: string;
   menge?: string;
+  /** Zweitsprache: Stichwort und Langtext (Klartext) */
+  stichwortZweit?: string;
+  langtextZweit?: string;
+  /** Stoffgruppe (Auswertung, Preisgleitung) */
+  stoffgruppe?: string;
+  /** Aufteilung der Menge auf Tops (Wohnungen, Bauteile) */
+  topMengen?: Record<string, string>;
   /** Prognosemenge: erwartete tatsächliche Menge für Preisspiegel und Kostenprognose (intern, nicht im Datenträger) */
   prognoseMenge?: string;
   /** Bieter: Einheitspreis gesamt */
@@ -105,6 +112,8 @@ export interface Grundtextnummer {
 
 export interface GruppenEigenschaften {
   ueberschrift?: string;
+  /** Überschrift in der Zweitsprache */
+  ueberschriftZweit?: string;
   vorbemerkung?: RichText;
   vorbemerkungskennzeichen?: string;
   herkunftskennzeichen?: string;
@@ -193,6 +202,10 @@ export interface Leistungsverzeichnis {
   bim?: LvBim;
   /** Auftrags-LV: ID des Ausschreibungs-LV, aus dem es erstellt wurde */
   ausschreibungId?: string;
+  /** Zweitsprache (z.B. „en“, „sl“) für Übersetzungen und Druck */
+  zweitsprache?: string;
+  /** Tops (Wohnungen, Bauteile) für die Mengenaufteilung */
+  tops?: string[];
   /** Kostengruppe nach ÖNORM B 1801-1 für die Kostenverfolgung (z.B. „2“ oder „2C“) */
   kostengruppe?: string;
 }

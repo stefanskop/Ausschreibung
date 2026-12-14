@@ -50,6 +50,7 @@ import { darfBearbeiten, useBenutzer } from './App';
 import { LeistungsbuchDialog } from './LeistungsbuchDialog';
 import { Vergabe } from './Vergabe';
 import { Abrechnung } from './Abrechnung';
+import { Werkzeuge } from './Werkzeuge';
 import { Kalkulation } from './Kalkulation';
 import { Bim } from './Bim';
 import { AusmassEditor, VariablenEditor } from './Ausmass';
@@ -94,7 +95,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const [posId, setPosId] = useState<string | null>(null);
   const [markiert, setMarkiert] = useState<Set<string>>(new Set());
   const anker = useRef<string | null>(null);
-  const [ansicht, setAnsicht] = useState<'lv' | 'kenndaten' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim'>('lv');
+  const [ansicht, setAnsicht] = useState<'lv' | 'kenndaten' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge'>('lv');
   const [preise, setPreise] = useState<Record<string, Preisstatistik> | null>(null);
   const [suche, setSuche] = useState('');
   const [projekte, setProjekte] = useState<Projekt[]>([]);
@@ -414,6 +415,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
           {lv.art !== 'leistungsbuch' && <button className={ansicht === 'kalkulation' ? 'active' : ''} onClick={() => setAnsicht('kalkulation')}>Kalkulation</button>}
           {lv.art === 'angebots-lv' && <button className={ansicht === 'abrechnung' ? 'active' : ''} onClick={() => setAnsicht('abrechnung')}>Abrechnung</button>}
           {!istLb && <button className={ansicht === 'bim' ? 'active' : ''} onClick={() => setAnsicht('bim')}>BIM</button>}
+          {!istLb && <button className={ansicht === 'werkzeuge' ? 'active' : ''} onClick={() => setAnsicht('werkzeuge')}>Werkzeuge</button>}
         </nav>
         <span className="spacer" />
         {anwesend.length > 0 && (
@@ -549,6 +551,9 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       )}
       {ansicht === 'bim' && (
         <Bim lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} />
+      )}
+      {ansicht === 'werkzeuge' && (
+        <Werkzeuge lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} />
       )}
       {ansicht === 'abrechnung' && (
         <Abrechnung lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} />
@@ -709,6 +714,8 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
                 variablen={lv.ausmassVariablen ?? []}
                 mengenermittlungAendern={mengenermittlungAendern}
                 variablenAendern={variablenAendern}
+                tops={lv.tops}
+                zweitsprache={lv.zweitsprache}
                 preiseLaden={preise === null && lv.art !== 'leistungsbuch' ? () => { setPreise({}); api.preise(lv.id).then(setPreise).catch(() => setPreise({})); } : undefined}
               />
             ) : (
@@ -723,8 +730,10 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
 
 function PositionDetail({
   nr, pos, grundtext, anzahlImGrundtext, update, updateGrundtext, readOnly, leistungsbuch, gesperrtVon, nachtraege, preis, preiseLaden,
-  umgebung, variablen, mengenermittlungAendern, variablenAendern,
+  umgebung, variablen, mengenermittlungAendern, variablenAendern, tops, zweitsprache,
 }: {
+  tops?: string[];
+  zweitsprache?: string;
   umgebung: RechenUmgebung;
   variablen: AusmassVariable[];
   mengenermittlungAendern: (z: AusmassZeile[]) => void;
@@ -818,6 +827,34 @@ function PositionDetail({
             />
           )}
         </div>
+      )}
+      {istMenge && !leistungsbuch && (
+        <details className="weitere-angaben" open={!!(pos.stoffgruppe || (pos.topMengen && Object.keys(pos.topMengen).length) || pos.stichwortZweit)}>
+          <summary className="small">Stoffgruppe{tops?.length ? ', Tops' : ''}{zweitsprache ? `, Zweitsprache (${zweitsprache})` : ''}</summary>
+          <label>Stoffgruppe<input key={`sg${pos.id}`} defaultValue={pos.stoffgruppe ?? ''} placeholder="z.B. Beton, Stahl" onBlur={(e) => update({ stoffgruppe: e.target.value.trim() || undefined })} /></label>
+          {!!tops?.length && (
+            <div className="top-mengen">
+              {tops.map((t) => (
+                <label key={t}>{t}
+                  <input className="num" key={`${t}${pos.topMengen?.[t] ?? ''}`} defaultValue={pos.topMengen?.[t]?.replace('.', ',') ?? ''} placeholder="–" onBlur={(e) => {
+                    const v = normalizeDecimal(e.target.value.replace(/\./g, '').replace(',', '.'));
+                    const tm = { ...pos.topMengen };
+                    if (v === undefined) delete tm[t]; else tm[t] = v;
+                    update({ topMengen: Object.keys(tm).length ? tm : undefined });
+                  }} />
+                </label>
+              ))}
+              {pos.topMengen && (() => {
+                const rest = Number(pos.menge ?? 0) - Object.values(pos.topMengen).reduce((x, v) => x + Number(v), 0);
+                return Math.abs(rest) > 0.0005 ? <span className="small muted">nicht zugeordnet: {formatDecimal(rest.toFixed(3), 3)} {pos.einheit}</span> : null;
+              })()}
+            </div>
+          )}
+          {zweitsprache && <>
+            <label>Stichwort ({zweitsprache})<input key={`sz${pos.id}`} defaultValue={pos.stichwortZweit ?? ''} onBlur={(e) => update({ stichwortZweit: e.target.value.trim() || undefined })} /></label>
+            <label>Langtext ({zweitsprache})<textarea rows={4} key={`lz${pos.id}`} defaultValue={pos.langtextZweit ?? ''} onBlur={(e) => update({ langtextZweit: e.target.value.trim() || undefined })} /></label>
+          </>}
+        </details>
       )}
       {istMenge && nachtraege && (
         <label>Nachtrag

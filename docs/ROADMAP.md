@@ -143,13 +143,28 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
   Betrag stimmt mit dem Rechnungsaufbau überein; Hinweise auf fehlende Pflichtangaben
 - **Leistungsmeldung** (Excel): Leistung je Leistungsgruppe und Abrechnungsperiode, kumuliert und in % des Auftrags
 
-### Phase 12 – LV-Werkzeuge (geplant)
-LV umrechnen (Prozent, Pauschale, Währung, mit Protokoll), sortieren, Sammel-LV und LV zusammenfügen, Topzuordnungen,
-Mengendifferenzen und Nachtragshistorie drucken, Prüfsummen, Lücken automatisch füllen, Zweitsprache, Stoffgruppen
+### Phase 12 – LV-Werkzeuge ✅
+- **Preise umrechnen**: um Prozent, auf eine Zielsumme (Pauschale) oder mit Faktor/Wechselkurs samt Währung; wahlweise je LG,
+  Nachkommastellen wählbar, Preisanteile werden mitgerechnet; Vorschau und Protokoll (CSV), Rundungsdifferenz zur Zielsumme
+- **Sortieren** der Gliederung nach Nummern; **LV einfügen** (gleiche Gruppen zusammenführen oder als neue LG anhängen) für Sammel-LVs
+- **Prüfsummen** (Anzahl, Mengen- und Preissummen, Prüfzahlen über Texte/Mengen und Preise)
+- **Mengendifferenzen**: Vergleich mit einem anderen LV-Stand (neu, entfallen, Menge, EP, Text geändert) als PDF und Excel
+- **Bieterlücken**: leere Lücken zählen und mit einem Text füllen
+- **Zweitsprache**: Texte je Position und Gruppe, Übersetzungstabelle (Excel hin und zurück), LV-Druck in der Zweitsprache
+- **Stoffgruppen** je Position mit Auswertung; **Tops** mit Mengen je Position, Aufteilungsschlüssel und Kosten je Top (Excel)
+- **Nachtragshistorie** (PDF)
 
-### Phase 13 – Datenaustausch (geplant)
-Abrechnungsdaten nach ÖNORM A 2063 (Export/Import), Mengenberechnung nach ÖNORM B 2114 und REB 23.003,
-LV aus Excel/CSV einlesen, Sub-LV zum Auspreisen, DATANORM, Datenträger prüfen und betrachten; B 2063/B 2062 mit Beispieldateien
+### Phase 13 – Datenaustausch ✅ (Teil 1)
+- **Tabellen-Import** (Excel, CSV): Kopfzeile wird erkannt (Pos.-Nr./OZ, Kurztext, Langtext, Menge, EH, EP); ÖNORM-Nummern
+  mit oder ohne Punkte, sonst hierarchische Ordnungszahlen; Folgezeilen ohne Nummer ergänzen den Langtext; der eigene Excel-Export
+  lässt sich wieder einlesen
+- **Teil-LV zum Auspreisen** (ausgewählte LGs, mit oder ohne Preise) als ONLV, z.B. für Nachunternehmer
+- **Preise aus Datei übernehmen** (ONLV, GAEB, Excel, CSV) nach Positionsnummer, wahlweise nur leere Preise und mit Aufschlag
+- **Datenträger prüfen und betrachten** ohne Speichern: Format, Ersteller, Summen, Prüfmeldungen (doppelte Nummern, fehlende
+  Einheiten/Mengen/Preise, Positionspreis ≠ Menge × EP, Preisanteile, Wahlpositionen ohne Normalposition, leere Bieterlücken)
+- **Offen, weil Normtext bzw. Beispieldateien fehlen**: Abrechnungsdaten nach ÖNORM A 2063 (ONRE), B 2114/REB 23.003,
+  Altformate B 2063/B 2062. Mit der Norm oder je einer Beispieldatei lassen sie sich anbinden.
+- DATANORM folgt mit den Preislisten in Phase 14
 
 ### Phase 14 – Unternehmerseite (geplant)
 Preislisten (Lohn, Material, Gerät, Aktivitäten) mit Preiswartung, erweiterte Kalkulation (K-Blätter, Preiszuordnung),
