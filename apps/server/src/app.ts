@@ -67,7 +67,7 @@ import { exportAbcXlsx, exportPreisspiegelLgPdf, exportPreisspiegelPdf, exportPr
 import { exportLeistungsmeldungXlsx, exportRechnungPdf } from '@ausschreibung/core/export/rechnung';
 import { exportEbInterface } from '@ausschreibung/core/export/ebinterface';
 import { exportAngebotsbuchXlsx, exportControllingXlsx, exportNuPreisspiegelXlsx, exportStundenvorgabeXlsx } from '@ausschreibung/core/export/unternehmer';
-import { angebotsbuchEintrag, type AngebotsbuchEintrag } from '@ausschreibung/core';
+import { angebotsbuchEintrag, angebotsbuchTermine, haftbriefEintraege, haftbriefTermine, kalenderIcs, type AngebotsbuchEintrag, type HaftbriefEintrag } from '@ausschreibung/core';
 import { exportLvVergleichPdf, exportLvVergleichXlsx, exportNachtragshistoriePdf, exportTopsXlsx, exportUebersetzungXlsx, uebersetzungAusXlsx } from '@ausschreibung/core/export/werkzeuge';
 import { datentraegerPruefen, exportOnre, lvAusOnre, lvInZweitsprache, onreLesen, teilLv } from '@ausschreibung/core';
 import { csvZeilen, lvAusCsv, lvAusXlsx, zeilenAusXlsx } from '@ausschreibung/core/tabelle-import';
@@ -501,6 +501,34 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     if (!erlaubt(req, reply, 'leser')) return;
     return reply.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       .header('Content-Disposition', 'attachment; filename="Angebotsbuch.xlsx"').send(await exportAngebotsbuchXlsx(await angebotsbuch(req)));
+  });
+
+  const ics = (reply: FastifyReply, name: string, text: string) =>
+    reply.header('Content-Type', 'text/calendar; charset=utf-8').header('Content-Disposition', `attachment; filename="${name}.ics"`).send(text);
+  app.get<{ Querystring: { erinnerung?: string } }>('/api/angebotsbuch/ics', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    const t = angebotsbuchTermine(await angebotsbuch(req), { erinnerungTage: req.query.erinnerung ? Number(req.query.erinnerung) : undefined });
+    return ics(reply, 'Angebotstermine', kalenderIcs(t, { name: 'Angebotstermine' }));
+  });
+
+  /** Haftbriefverwaltung: Haftbriefe aller sichtbaren LVs */
+  const haftbriefe = async (req: FastifyRequest): Promise<HaftbriefEintrag[]> => {
+    const lvs = [];
+    for (const l of (await repo.list({ ohneLeistungsbuecher: true })).filter((x) => sieht(req, x))) {
+      const s = await repo.get(l.id).catch(() => undefined);
+      const h = s?.lv.abrechnung?.haftbriefe ?? [];
+      if (h.length) lvs.push({ id: s!.lv.id, lvCode: s!.lv.kenndaten.lvCode, bezeichnung: s!.lv.kenndaten.lvBezeichnung, vorhaben: s!.lv.kenndaten.vorhaben, projektId: s!.lv.projektId, haftbriefe: h });
+    }
+    return haftbriefEintraege(lvs);
+  };
+  app.get('/api/haftbriefe', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    return haftbriefe(req);
+  });
+  app.get<{ Querystring: { erinnerung?: string } }>('/api/haftbriefe/ics', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    const t = haftbriefTermine(await haftbriefe(req), { erinnerungTage: req.query.erinnerung ? Number(req.query.erinnerung) : undefined });
+    return ics(reply, 'Haftbriefe', kalenderIcs(t, { name: 'Haftbriefe' }));
   });
 
   // --- Projekte -------------------------------------------------------------

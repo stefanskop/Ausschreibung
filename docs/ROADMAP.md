@@ -241,6 +241,11 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - Abweichungsanalyse je Angebot: Einheitspreise gegen Median, Mittelwert oder LV-Preise, frei wählbare Auffälligkeitsgrenze, Auswirkung (Menge × Differenz) und Sortierung nach Wirkung auf die Angebotssumme, Nullpreise und fehlende Preise
 - Idente Positionen: gleiche Leistungen (Einheit und Text) in verschiedenen Haupt- und Untergruppen, uneinheitliche Preise je Bieter mit Spanne
 
+### Phase 22 – Haftbriefverwaltung und Termine ✅
+
+- Haftbriefverwaltung über alle Projekte (eigener Bereich): Status aktiv / läuft bald ab / abgelaufen / zurückgegeben, offene Haftungssumme
+- Termine als iCalendar-Datei (.ics) für Outlook, Thunderbird oder Google: Ablauf von Haftbriefen, Angebotsabgabe und Ende der Bindefrist aus dem Angebotsbuch, mit Erinnerung
+
 ## Offene Punkte
 - **XSD-Schemas der ÖNORM A 2063**: liegen nicht öffentlich vor. Mit den Schemadateien kann
   der Export zusätzlich formal validiert werden. Angebots-LVs mit Preisen werden bereits geschrieben
