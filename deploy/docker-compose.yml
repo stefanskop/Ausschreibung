@@ -3,6 +3,11 @@
 # Synology Container Manager → Projekt → Erstellen → diese Datei einfügen.
 # Das fertige Programm wird von GitHub geladen (kein Bauen auf der NAS nötig).
 #
+# Vorher im Projektordner (z.B. /volume1/docker/ausschreibung) die Unterordner „data“ und „db“
+# anlegen (File Station → Erstellen → Ordner erstellen). Container Manager legt sie nicht selbst an.
+#
+# Aufruf im Browser: http://<Adresse der NAS>:8090 – beim ersten Aufruf den Administrator anlegen.
+#
 # Läuft das Projektmanagement im selben Projekt bzw. Netzwerk, erreicht die Ausschreibung
 # es unter http://protokollwesen:8080. Liegt es in einem anderen Container-Projekt,
 # stattdessen die Adresse der NAS eintragen (z.B. http://192.168.1.10:8080).
