@@ -277,3 +277,24 @@ export function komponentenKatalog(k: Kalkulation | undefined): Komponente[] {
   for (const pk of Object.values(k?.positionen ?? {})) for (const c of pk.komponenten) if (c.bezeichnung.trim()) m.set(`${c.art}|${c.bezeichnung.trim().toLowerCase()}`, c);
   return [...m.values()].sort((a, b) => a.bezeichnung.localeCompare(b.bezeichnung));
 }
+
+/**
+ * Neuen Einheitspreis auf die Preisanteile Lohn/Sonstiges aufteilen: im bisherigen Verhältnis,
+ * Lohn auf Cent gerundet, die Rundungsdifferenz trägt „Sonstiges“. Ohne bisherige Anteile
+ * (oder bei bisherigem Preis 0) geht der ganze Preis in „Sonstiges“.
+ */
+export function epAufteilen(pos: Pick<Position, 'preisanteilLohn' | 'preisanteilSonstiges'>, neuerEp: string | undefined): Pick<Position, 'einheitspreis' | 'preisanteilLohn' | 'preisanteilSonstiges'> {
+  if (neuerEp === undefined || neuerEp === '') return { einheitspreis: undefined, preisanteilLohn: undefined, preisanteilSonstiges: undefined };
+  const neu = toScaled(neuerEp, 2);
+  const l = toScaled(pos.preisanteilLohn || '0', 2), s = toScaled(pos.preisanteilSonstiges || '0', 2);
+  const alt = l + s;
+  const lohn = alt === 0n ? 0n : divRound(neu * l, alt);
+  return { einheitspreis: fromScaled(neu, 2), preisanteilLohn: fromScaled(lohn, 2), preisanteilSonstiges: fromScaled(neu - lohn, 2) };
+}
+
+/** Einheitspreis als Summe der Preisanteile */
+export function epAusAnteilen(lohn: string | undefined, sonstiges: string | undefined): Pick<Position, 'einheitspreis' | 'preisanteilLohn' | 'preisanteilSonstiges'> {
+  if (!lohn && !sonstiges) return { einheitspreis: undefined, preisanteilLohn: undefined, preisanteilSonstiges: undefined };
+  const l = toScaled(lohn || '0', 2), s = toScaled(sonstiges || '0', 2);
+  return { einheitspreis: fromScaled(l + s, 2), preisanteilLohn: fromScaled(l, 2), preisanteilSonstiges: fromScaled(s, 2) };
+}

@@ -11,6 +11,8 @@ interface Props {
   schreibrecht: boolean;
   mutate: (fn: (d: Leistungsverzeichnis) => void) => boolean;
   meldung: (text: string, fehler?: boolean) => void;
+  /** Zur Position springen (Schlüssel wie „011202A“) */
+  springen?: (ort: string) => void;
 }
 
 const zahl = (v: string) => normalizeDecimal(v.trim().replace(/\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
@@ -27,7 +29,7 @@ function csvSpeichern(name: string, zeilen: (string | undefined)[][]) {
   URL.revokeObjectURL(a.href);
 }
 
-export function Werkzeuge({ lv, schreibrecht, mutate, meldung }: Props) {
+export function Werkzeuge({ lv, schreibrecht, mutate, meldung, springen }: Props) {
   const ro = !schreibrecht;
   const [andere, setAndere] = useState<LvSummary[]>([]);
   useEffect(() => { api.list().then((l) => setAndere(l.filter((x) => x.id !== lv.id && x.art !== 'leistungsbuch'))).catch(() => setAndere([])); }, [lv.id]);
@@ -87,6 +89,7 @@ export function Werkzeuge({ lv, schreibrecht, mutate, meldung }: Props) {
   const [nurLeere, setNurLeere] = useState(false);
   const [aufschlag, setAufschlag] = useState('');
   const [bericht, setBericht] = useState<DatentraegerBericht | null>(null);
+  const [berichtEigen, setBerichtEigen] = useState(false);
   const dateiLesen = async (datei: File) => {
     const r = await fetch(`/api/werkzeuge/lesen?dateiname=${encodeURIComponent(datei.name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: datei });
     const j = await r.json();
@@ -105,7 +108,7 @@ export function Werkzeuge({ lv, schreibrecht, mutate, meldung }: Props) {
   };
   const pruefenDatei = async (datei: File | undefined) => {
     if (!datei) return;
-    try { setBericht((await dateiLesen(datei)).bericht); } catch (err) { meldung((err as Error).message, true); }
+    try { setBericht((await dateiLesen(datei)).bericht); setBerichtEigen(false); } catch (err) { meldung((err as Error).message, true); }
   };
 
   const schluesselAnwenden = () => {
@@ -213,7 +216,7 @@ export function Werkzeuge({ lv, schreibrecht, mutate, meldung }: Props) {
         )}
         <div className="row center">
           <label className="btn small">Datei prüfen …<input type="file" hidden accept=".onlv,.onlb,.xml,.x81,.x83,.x84,.x86,.d81,.d83,.d84,.p83,.p84,.xlsx,.csv,.zip" onChange={(e) => { void pruefenDatei(e.target.files?.[0]); e.target.value = ''; }} /></label>
-          <button className="btn small" onClick={() => setBericht(datentraegerPruefen(lv))}>Dieses LV prüfen</button>
+          <button className="btn small" onClick={() => { setBericht(datentraegerPruefen(lv)); setBerichtEigen(true); }}>Dieses LV prüfen</button>
         </div>
         <p className="muted small">Ausgepreiste Teil-LVs (ONLV, GAEB, Excel) werden nach Positionsnummer zugeordnet; abweichende Einheiten werden nicht übernommen. Excel- und CSV-Listen lassen sich auch in der Übersicht als neues LV einlesen.</p>
         {bericht && (
@@ -224,7 +227,7 @@ export function Werkzeuge({ lv, schreibrecht, mutate, meldung }: Props) {
               <div className="table-wrap kurz">
                 <table className="grid">
                   <thead><tr><th>Stufe</th><th>Ort</th><th>Meldung</th></tr></thead>
-                  <tbody>{bericht.meldungen.map((m, i) => <tr key={i} className={m.stufe === 'fehler' ? 'warnung' : ''}><td>{m.stufe}</td><td className="mono">{m.ort}</td><td>{m.text}</td></tr>)}</tbody>
+                  <tbody>{bericht.meldungen.map((m, i) => <tr key={i} className={m.stufe === 'fehler' ? 'warnung' : ''}><td>{m.stufe}</td><td className="mono">{m.ort && springen && berichtEigen ? <button className="link mono" onClick={() => springen(m.ort!)}>{m.ort}</button> : m.ort}</td><td>{m.text}</td></tr>)}</tbody>
                 </table>
               </div>
             ) : <p className="small">Keine Auffälligkeiten.</p>}

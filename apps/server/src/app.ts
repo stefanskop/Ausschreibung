@@ -53,6 +53,7 @@ import {
   type Bautagebuch,
   type Partner,
   type LbAuswahl,
+  type UebernahmeOptionen,
   type Leistungsverzeichnis,
 } from '@ausschreibung/core';
 import { exportXlsx } from '@ausschreibung/core/export/xlsx';
@@ -1130,16 +1131,16 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     }
   });
 
-  /** Positionen aus einem Leistungsbuch in das LV übernehmen. */
-  app.post<{ Params: { id: string }; Body: { lbId: string; auswahl: LbAuswahl[]; version?: number } }>(
+  /** Positionen aus einem Leistungsbuch oder einem Vorlage-LV in das LV übernehmen. */
+  app.post<{ Params: { id: string }; Body: { lbId: string; auswahl: LbAuswahl[]; version?: number; optionen?: UebernahmeOptionen } }>(
     '/api/lvs/:id/uebernahme',
     async (req, reply) => {
       if (!erlaubt(req, reply, 'bearbeiter')) return;
       const ziel = await laden(req.params.id, reply, req, true);
       if (!ziel) return;
       const lb = await repo.get(req.body?.lbId).catch(() => undefined);
-      if (!lb || !sieht(req, lb.lv) || lb.lv.art !== 'leistungsbuch') return reply.code(404).send({ fehler: 'Leistungsbuch nicht gefunden' });
-      const ergebnis = uebernehmeAusLeistungsbuch(ziel.lv, lb.lv, req.body.auswahl ?? []);
+      if (!lb || !sieht(req, lb.lv) || lb.lv.id === ziel.lv.id) return reply.code(404).send({ fehler: 'Vorlage nicht gefunden' });
+      const ergebnis = uebernehmeAusLeistungsbuch(ziel.lv, lb.lv, req.body.auswahl ?? [], req.body.optionen ?? {});
       try {
         const s = await repo.save(ziel.lv, req.body.version ?? ziel.version, bearbeiter(req));
         hub.publish(ziel.lv.id, { typ: 'gespeichert', version: s.version, von: req.benutzer?.name, verbindung: verbindungVon(req) });
