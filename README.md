@@ -10,6 +10,12 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 
 > **Zum Ausprobieren unter Windows** (ohne Programmierkenntnisse): siehe [ANLEITUNG-TEST.md](ANLEITUNG-TEST.md).
 
+**Phase 9 (Vergabe vertiefen)**
+
+- **Bestbieterermittlung** mit gewichteten Zuschlagskriterien, Preispunkten und Bewertung je Bieter
+- **Preisübernahme ins LV** (Bieter, Billigst-, Mittel-, Medianpreise) mit Differenzliste vor dem Übernehmen
+- **Prognosemengen**, **ABC-Analyse**, **Niederschrift über die Angebotsöffnung**, Anmerkungen je Bieterpreis
+
 **Phase 8 (Anbindung an das Projektmanagement)**
 
 - Gemeinsame Anmeldung mit dem Projektmanagement, Einbetten als Projekt-Reiter, Firmen und Kontakte von dort

@@ -262,3 +262,4 @@ section + section { margin-top: 28px; }
 .eingebettet .start-main { margin-top: 10px; }
 .eingebettet .topbar.eingebettet-leiste { padding: 4px 10px; }
 .hinweis { background: #f4f8ec; border: 1px solid #d7e5c2; border-radius: 6px; padding: 8px 10px; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+sup.notiz { color: #b45309; font-weight: bold; margin-left: 1px; }

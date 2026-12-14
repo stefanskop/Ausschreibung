@@ -29,6 +29,8 @@ export interface Bieter {
 }
 
 export interface AngebotsPreis {
+  /** Anmerkung des Prüfers zu diesem Preis (z.B. Rückfrage, Aufklärung) */
+  anmerkung?: string;
   /** Einheitspreis laut Angebot */
   ep?: string;
   preisanteilLohn?: string;
@@ -78,6 +80,12 @@ export interface Vergabe {
   spekulationsgrenzeProzent?: string;
   /** Gewählter Bieter für den Vergabevorschlag */
   vorschlagBieterId?: string;
+  /** Bestbieterermittlung: Zuschlagskriterien mit Gewichtung */
+  zuschlagskriterien?: Zuschlagskriterium[];
+  /** Punkte je Bieter und Kriterium (bieterId → kriteriumId → Punkte) */
+  bewertungen?: Record<string, Record<string, string>>;
+  /** Mengenbasis für Preisspiegel und Wertung */
+  mengenbasis?: Mengenbasis;
   vermerk?: Vergabevermerk;
 }
 
@@ -115,6 +123,27 @@ export const VERFAHRENSARTEN = [
   'Direktvergabe mit vorheriger Bekanntmachung',
   'Direktvergabe',
 ] as const;
+
+/** LV-Menge (ausgeschrieben) oder Prognosemenge (erwartete Ausführung) */
+export type Mengenbasis = 'lv' | 'prognose';
+
+export interface Zuschlagskriterium {
+  id: string;
+  bezeichnung: string;
+  /** Gewicht in Prozent (alle Kriterien zusammen 100) */
+  gewicht: string;
+  /** preis = aus dem Gesamtpreis berechnet, punkte = Bewertung je Bieter */
+  art: 'preis' | 'punkte';
+  /** Höchstpunkte bei Bewertung (Standard 100) */
+  maxPunkte?: string;
+  /** Preisformel: linear = Billigstpreis / Angebotspreis; abstand = 1 − (Preis − Billigst) / Billigst (nicht unter 0) */
+  formel?: 'linear' | 'abstand';
+  beschreibung?: string;
+}
+
+/** Menge einer Position je nach Mengenbasis */
+export const wertungsMenge = (pos: Position, basis: Mengenbasis | undefined): string | undefined =>
+  basis === 'prognose' && pos.prognoseMenge !== undefined ? pos.prognoseMenge : pos.menge;
 
 export const leereVergabe = (): Vergabe => ({ bieter: [], angebote: [] });
 
@@ -321,6 +350,7 @@ export interface Preisspiegel {
   lgSummen: { nr: string; ueberschrift: string; summen: string[]; nachlaesse: string[]; lohn: string[]; sonstiges: string[]; vollstaendig: boolean[]; rang: (number | undefined)[] }[];
   varianten: PreisspiegelVariante[];
   grenzeProzent: string;
+  mengenbasis: Mengenbasis;
   /** Vergleichsangebot für Differenzen (Vergabevorschlag, sonst Billigstbieter); Index in `bieter` */
   referenz?: number;
 }
@@ -335,15 +365,17 @@ const median = (xs: bigint[]): bigint | undefined => {
 /** Prozent-Abweichung a gegenüber b, 1 Nachkommastelle */
 const prozent = (a: bigint, b: bigint): string => (b === 0n ? '0.0' : fromScaled(((a - b) * 1000n * 2n + b) / (b * 2n), 1));
 
-export function preisspiegel(lv: Leistungsverzeichnis): Preisspiegel {
+export function preisspiegel(lv: Leistungsverzeichnis, optionen: { mengenbasis?: Mengenbasis } = {}): Preisspiegel {
   const v = lv.vergabe ?? leereVergabe();
+  const basis = optionen.mengenbasis ?? v.mengenbasis;
+  const mg = (pos: Position) => wertungsMenge(pos, basis);
   const grenze = toScaled(v.spekulationsgrenzeProzent ?? '30', 2);
   const angebote = v.angebote.filter((a) => v.bieter.some((b) => b.id === a.bieterId));
   const name = (a: Angebot) => v.bieter.find((b) => b.id === a.bieterId)?.name ?? '?';
   const positionen = bepreisbar(lv);
 
   const summen = angebote.map(() => 0n);
-  const wertungen = angebote.map((a) => angebotsWertung(lv, a));
+  const wertungen = angebote.map((a) => angebotsWertung(lv, a, basis));
   const vollstaendig = angebote.map(() => true);
   const auffaellig = angebote.map(() => 0);
   const lgSummenMap = new Map<string, { nr: string; ueberschrift: string; summen: bigint[]; voll: boolean[] }>();
@@ -373,7 +405,7 @@ export function preisspiegel(lv: Leistungsverzeichnis): Preisspiegel {
         if (zaehlt && !p?.nichtAngeboten) lgS.voll[i] = false;
         return { nichtAngeboten: p?.nichtAngeboten };
       }
-      const gb = betrag(k.pos.menge, fromScaled(ep, 2));
+      const gb = betrag(mg(k.pos), fromScaled(ep, 2));
       if (zaehlt) {
         summen[i]! += toScaled(gb, 2);
         lgS.summen[i]! += toScaled(gb, 2);
@@ -389,7 +421,7 @@ export function preisspiegel(lv: Leistungsverzeichnis): Preisspiegel {
       if (z.auffaellig && !a.ausgeschieden) auffaellig[i]!++;
       return z;
     });
-    const gbJe = angebote.map((_, i) => (eps[i] !== undefined ? toScaled(betrag(k.pos.menge, fromScaled(eps[i]!, 2)), 2) : undefined));
+    const gbJe = angebote.map((_, i) => (eps[i] !== undefined ? toScaled(betrag(mg(k.pos), fromScaled(eps[i]!, 2)), 2) : undefined));
     const addiere = (ziel: (bigint | undefined)[]) => gbJe.forEach((g, i) => { ziel[i] = g === undefined || ziel[i] === undefined ? undefined : ziel[i]! + g; });
     if (k.pos.zz && zaehlt) {
       const g = normalGruppe.get(k.pos.zz) ?? { gb: angebote.map(() => 0n) };
@@ -403,7 +435,7 @@ export function preisspiegel(lv: Leistungsverzeichnis): Preisspiegel {
     return {
       schluessel: key, lg: k.lg.nr,
       stichwort: k.pos.stichwort ?? [k.pos.stichwortKurz, k.pos.stichwortLuecke].filter(Boolean).join(' '),
-      menge: k.pos.menge, einheit: k.pos.einheit, positionsart: k.pos.positionsart, zaehlt, zellen,
+      menge: mg(k.pos), einheit: k.pos.einheit, positionsart: k.pos.positionsart, zaehlt, zellen,
       min: min !== undefined ? fromScaled(min, 2) : undefined,
       mittel: mittel !== undefined ? fromScaled(mittel, 2) : undefined,
       median: med !== undefined ? fromScaled(med, 2) : undefined,
@@ -466,6 +498,7 @@ export function preisspiegel(lv: Leistungsverzeichnis): Preisspiegel {
       };
     }),
     grenzeProzent: fromScaled(grenze, 2),
+    mengenbasis: basis ?? 'lv',
     referenz: (() => {
       const id = v.vorschlagBieterId ?? bester?.bieterId;
       const i = bieter.findIndex((b) => b.bieterId === id);
@@ -547,17 +580,18 @@ function nachlassBetrag(summe: bigint, lohn: bigint, sonst: bigint, n: NachlassA
   return -(p(lohn, n.pa1) + p(sonst, n.pa2));
 }
 
-export function angebotsWertung(lv: Leistungsverzeichnis, a: Angebot): AngebotsWertung {
+export function angebotsWertung(lv: Leistungsverzeichnis, a: Angebot, basis?: Mengenbasis): AngebotsWertung {
   const lg: Record<string, { s: bigint; l: bigint; so: bigint }> = {};
   for (const k of bepreisbar(lv)) {
     if (!zaehltZurSumme(k.pos)) continue;
     const p = a.preise[positionsSchluessel(k.nr, k.pos.mfv)];
     if (!p || p.ep === undefined || p.nichtAngeboten) continue;
     const e = (lg[k.lg.nr] ??= { s: 0n, l: 0n, so: 0n });
-    const gb = toScaled(betrag(k.pos.menge, p.ep), 2);
+    const m = wertungsMenge(k.pos, basis);
+    const gb = toScaled(betrag(m, p.ep), 2);
     e.s += gb;
     if (p.preisanteilLohn !== undefined && p.preisanteilSonstiges !== undefined) {
-      const l = toScaled(betrag(k.pos.menge, p.preisanteilLohn), 2);
+      const l = toScaled(betrag(m, p.preisanteilLohn), 2);
       e.l += l;
       e.so += gb - l;
     } else e.so += gb;

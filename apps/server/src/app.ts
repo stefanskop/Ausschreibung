@@ -57,9 +57,9 @@ import {
 import { exportXlsx } from '@ausschreibung/core/export/xlsx';
 import { exportPdf } from '@ausschreibung/core/export/pdf';
 import { exportDocx } from '@ausschreibung/core/export/docx';
-import { exportPreisspiegelLgPdf, exportPreisspiegelPdf, exportPreisspiegelXlsx } from '@ausschreibung/core/export/preisspiegel';
+import { exportAbcXlsx, exportPreisspiegelLgPdf, exportPreisspiegelPdf, exportPreisspiegelXlsx } from '@ausschreibung/core/export/preisspiegel';
 import { exportRechnungPdf } from '@ausschreibung/core/export/rechnung';
-import { exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibung/core/export/vergabevermerk';
+import { exportOeffnungsprotokollDocx, exportOeffnungsprotokollPdf, exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibung/core/export/vergabevermerk';
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
 import { exportKalkulationXlsx } from '@ausschreibung/core/export/kalkulation';
 import { exportBautagebuchPdf } from '@ausschreibung/core/export/bautagebuch';
@@ -1030,6 +1030,14 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           }
         case 'vergabevermerk-pdf':
           return send(await exportVergabevermerkPdf(lv), 'application/pdf', 'pdf', 'Vergabevermerk');
+        case 'oeffnungsprotokoll-pdf':
+          return send(await exportOeffnungsprotokollPdf(lv), 'application/pdf', 'pdf', 'Angebotsoeffnung');
+        case 'oeffnungsprotokoll-docx':
+          return send(await exportOeffnungsprotokollDocx(lv), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx', 'Angebotsoeffnung');
+        case 'abc-xlsx': {
+          const q = req.query as Record<string, string | undefined>;
+          return send(await exportAbcXlsx(lv, { bieterId: q.bieter || undefined, grenzeA: q.a || undefined, grenzeB: q.b || undefined, mengenbasis: q.mengen === 'prognose' ? 'prognose' : undefined }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'ABC-Analyse');
+        }
         case 'vergabevermerk-docx':
           return send(await exportVergabevermerkDocx(lv), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx', 'Vergabevermerk');
         case 'kalkulation-xlsx':

@@ -67,6 +67,8 @@ export interface Position {
   variantennummer?: string;
   leistungsteil?: string;
   menge?: string;
+  /** Prognosemenge: erwartete tatsächliche Menge für Preisspiegel und Kostenprognose (intern, nicht im Datenträger) */
+  prognoseMenge?: string;
   /** Bieter: Einheitspreis gesamt */
   einheitspreis?: string;
   /** Mengenermittlung (Rechenansätze), deren Summe die LV-Menge ergibt */
