@@ -76,6 +76,14 @@ describe('Kosten, Abrechnung und Preisdatenbank (API)', async () => {
     expect(k.plan.eintraege).toHaveLength(1);
     const kg2 = k.verfolgung.zeilen.find((z: { kg: string }) => z.kg === '2');
     expect(kg2).toMatchObject({ budget: '10000.00', auftrag: '9960.00', abgerechnet: '3200.00', prognose: '9960.00' });
+    // Excel-Ausgabe, Wiedereinlesen und Vorlagen für die Kostenschätzung
+    const kx2 = await app.inject(`/api/projekte/${p.id}/kosten/xlsx`);
+    expect(kx2.statusCode).toBe(200);
+    const kimp = await app.inject({ method: 'POST', url: `/api/projekte/${p.id}/kosten/import?dateiname=k.xlsx`, payload: kx2.rawPayload, headers: { 'content-type': 'application/octet-stream' } });
+    expect(kimp.statusCode).toBe(200);
+    expect(kimp.json().eintraege).toEqual([expect.objectContaining({ kg: '2', bezeichnung: 'Rohbau', betrag: '10000' })]);
+    const vorlagen = (await app.inject('/api/kosten/vorlagen')).json();
+    expect(vorlagen[0]).toMatchObject({ summen: { 2: '10000.00' }, anteile: { 2: '100.0000' } });
 
     // Preisdatenbank: das Auftrags-LV sieht die Angebote des Ausschreibungs-LV nicht als „fremde“ Preise
     const neu = await app.inject({ method: 'POST', url: '/api/lvs/import?dateiname=lv2.onlv', payload: fixture, headers: { 'content-type': 'application/octet-stream' } });

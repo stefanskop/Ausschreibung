@@ -20,6 +20,9 @@ import {
   alsLeistungsbuch,
   allePositionen,
   kostenverfolgung,
+  kostenAnteile,
+  kostenEintraegeAusZeilen,
+  kostenplanSummen,
   leererKostenplan,
   leeresProjektkonto,
   projektkonto,
@@ -73,6 +76,7 @@ import { exportOeffnungsprotokollDocx, exportOeffnungsprotokollPdf, exportVergab
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
 import { exportAufmassblaetterPdf, exportMengenvergleichXlsx, exportSummenblattPdf, exportSummenblattXlsx } from '@ausschreibung/core/export/aufmassblatt';
 import { exportK3SatzXlsx, exportKalkulationXlsx } from '@ausschreibung/core/export/kalkulation';
+import { exportKostenXlsx } from '@ausschreibung/core/export/kosten';
 import { exportBautagebuchPdf } from '@ausschreibung/core/export/bautagebuch';
 import { exportBimXlsx } from '@ausschreibung/core/export/bim';
 import type { BimRepository } from './bim-repository.js';
@@ -685,6 +689,48 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     const plan = req.body;
     if (!plan || !Array.isArray(plan.eintraege)) return reply.code(400).send({ fehler: 'Ungültiger Kostenplan' });
     return projekte.save({ ...p, kostenplan: plan });
+  });
+
+  /** Kostenplan und Kostenverfolgung als Excel */
+  app.get<{ Params: { id: string } }>('/api/projekte/:id/kosten/xlsx', async (req, reply) => {
+    if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
+    if (!erlaubt(req, reply, 'leser')) return;
+    const p = await projektLaden(req, reply, req.params.id);
+    if (!p) return;
+    const plan = p.kostenplan ?? leererKostenplan();
+    const lvs = await lvsLaden(p.id);
+    const titel = [p.nummer, p.name].filter(Boolean).join(' ');
+    const buf = await exportKostenXlsx(titel, plan, kostenverfolgung(plan, lvs.map(lvKennzahlen)));
+    return reply
+      .header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`Kosten ${titel}`.trim())}.xlsx`)
+      .send(buf);
+  });
+
+  /** Kostenplan-Zeilen aus Excel oder CSV lesen (nicht speichern) */
+  app.post<{ Params: { id: string }; Querystring: { dateiname?: string }; Body: Buffer }>('/api/projekte/:id/kosten/import', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ fehler: 'Datei als application/octet-stream senden' });
+    const dateiname = req.query.dateiname ?? 'kosten.xlsx';
+    const bytes = new Uint8Array(req.body);
+    try {
+      const zeilen = /\.xlsx$/i.test(dateiname) ? await zeilenAusXlsx(bytes) : csvZeilen(new TextDecoder(bytes[0] === 0xef ? 'utf-8' : 'windows-1252').decode(bytes));
+      const r = kostenEintraegeAusZeilen(zeilen);
+      if (!r.eintraege.length) return reply.code(400).send({ fehler: 'Keine Kostenpositionen gefunden (erwartet: KG | Bezeichnung | Menge | EH | Kennwert | Betrag).' });
+      return r;
+    } catch (e) {
+      return reply.code(400).send({ fehler: `Datei nicht lesbar: ${(e as Error).message}` });
+    }
+  });
+
+  /** Kostenpläne anderer Projekte als Vorlage für die Verteilung einer Kostenschätzung */
+  app.get('/api/kosten/vorlagen', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    if (!projekte) return [];
+    return (await projekte.list()).filter((p) => sieht(req, p) && p.kostenplan?.eintraege.length).map((p) => {
+      const summen = kostenplanSummen(p.kostenplan!);
+      return { projektId: p.id, name: [p.nummer, p.name].filter(Boolean).join(' '), stufe: p.kostenplan!.stufe, bgf: p.kostenplan!.bgf, summen, anteile: kostenAnteile(summen) };
+    });
   });
 
   /** Kostenverfolgung: Kostenplan des Projekts gegen Kostenberechnung, Aufträge und Abrechnung der LVs */

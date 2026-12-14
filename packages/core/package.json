@@ -22,7 +22,8 @@
     "./export/aufmassblatt": "./src/export/aufmassblatt.ts",
     "./export/ebinterface": "./src/export/ebinterface.ts",
     "./export/werkzeuge": "./src/export/werkzeuge.ts",
-    "./export/unternehmer": "./src/export/unternehmer.ts"
+    "./export/unternehmer": "./src/export/unternehmer.ts",
+    "./export/kosten": "./src/export/kosten.ts"
   },
   "scripts": {
     "test": "vitest run",
