@@ -58,7 +58,8 @@ import { exportXlsx } from '@ausschreibung/core/export/xlsx';
 import { exportPdf } from '@ausschreibung/core/export/pdf';
 import { exportDocx } from '@ausschreibung/core/export/docx';
 import { exportAbcXlsx, exportPreisspiegelLgPdf, exportPreisspiegelPdf, exportPreisspiegelXlsx } from '@ausschreibung/core/export/preisspiegel';
-import { exportRechnungPdf } from '@ausschreibung/core/export/rechnung';
+import { exportLeistungsmeldungXlsx, exportRechnungPdf } from '@ausschreibung/core/export/rechnung';
+import { exportEbInterface } from '@ausschreibung/core/export/ebinterface';
 import { exportOeffnungsprotokollDocx, exportOeffnungsprotokollPdf, exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibung/core/export/vergabevermerk';
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
 import { exportAufmassblaetterPdf, exportMengenvergleichXlsx, exportSummenblattPdf, exportSummenblattXlsx } from '@ausschreibung/core/export/aufmassblatt';
@@ -1025,10 +1026,20 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           return send(await exportPreisspiegelLgPdf(lv), 'application/pdf', 'pdf');
         case 'rechnung-pdf':
           try {
-            return send(await exportRechnungPdf(lv, Number(req.query.nr)), 'application/pdf', 'pdf');
+            return send(await exportRechnungPdf(lv, Number(req.query.nr), { nurDeckblatt: (req.query as Record<string, string>).deckblatt === '1' }), 'application/pdf', 'pdf', `Rechnung ${Number(req.query.nr)}`);
           } catch (e) {
             return reply.code(404).send({ fehler: (e as Error).message });
           }
+        case 'ebinterface':
+          try {
+            const { xml, hinweise } = exportEbInterface(lv, Number(req.query.nr));
+            if (hinweise.length) reply.header('X-Hinweise', encodeURIComponent(hinweise.join(' | ')));
+            return send(xml, 'application/xml; charset=utf-8', 'xml', `eRechnung ${Number(req.query.nr)}`);
+          } catch (e) {
+            return reply.code(404).send({ fehler: (e as Error).message });
+          }
+        case 'leistungsmeldung-xlsx':
+          return send(await exportLeistungsmeldungXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Leistungsmeldung');
         case 'vergabevermerk-pdf':
           return send(await exportVergabevermerkPdf(lv), 'application/pdf', 'pdf', 'Vergabevermerk');
         case 'oeffnungsprotokoll-pdf':

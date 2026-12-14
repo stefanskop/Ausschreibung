@@ -14,10 +14,11 @@
 import { zaehltZurSumme } from './calc.js';
 import { allePositionen } from './lv-ops.js';
 import { newId, type Leistungsverzeichnis, type Position } from './model.js';
-import { betrag, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
+import { betrag, divRound, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
 import { ausmassAuswerten, FormelFehler, type AusmassZeile, type RechenUmgebung } from './mengenermittlung.js';
 import { positionsSchluessel } from './vergabe.js';
 import type { Aufmassblatt } from './aufmassblatt.js';
+import { indexAenderung, indexFuerLg, monatVon, type Haftbrief, type Preisgleitung, type Rechnungsangaben, type ZuschlagNachlass } from './rechnungswesen.js';
 
 export interface RechnungsMenge {
   /** Kumulierte Menge laut Auftragnehmer */
@@ -48,6 +49,15 @@ export interface Rechnung {
   anmerkung?: string;
   /** Mengen wurden aus den Aufmaßblättern übernommen */
   ausBlaettern?: boolean;
+  /** Rechnungsnummer des Auftragnehmers */
+  rechnungsNrAn?: string;
+  /** Eingang beim Auftraggeber (Beginn der Zahlungsfrist) */
+  eingangAm?: string;
+  leistungVon?: string;
+  /** Leistungsmonat für die Preisgleitung (JJJJ-MM, sonst aus „Leistung bis“) */
+  preisgleitungMonat?: string;
+  /** Rücklass durch diesen Haftbrief abgelöst */
+  haftbriefId?: string;
 }
 
 export interface RegieEintrag {
@@ -82,6 +92,10 @@ export interface Abrechnung {
   haftruecklassProzent?: string;
   ustProzent?: string;
   aufmassblaetter?: Aufmassblatt[];
+  zuschlaege?: ZuschlagNachlass[];
+  preisgleitung?: Preisgleitung;
+  haftbriefe?: Haftbrief[];
+  rechnungsangaben?: Rechnungsangaben;
 }
 
 export const leereAbrechnung = (): Abrechnung => ({ rechnungen: [], regie: [], nachtraege: [] });
@@ -162,11 +176,20 @@ export interface RechnungsErgebnis {
   leistungRegie: string;
   nachlassProzent: string;
   nachlass: string;
-  /** Gesamtleistung kumuliert netto (nach Nachlass) */
+  /** Weitere Aufschläge und Nachlässe (kumuliert) */
+  zuschlaege: { id: string; bezeichnung: string; prozent: string; basis: string; betrag: string; entfallen?: boolean; begrenzt?: boolean }[];
+  /** Preisgleitung kumuliert und je Abrechnungsperiode */
+  preisgleitung: string;
+  preisgleitungPerioden: { nr: number; monat?: string; basis: string; betrag: string; aenderungen: { index: string; aenderungProzent?: string; wirksamProzent?: string }[]; fehler: string[] }[];
+  /** Leistung LV-Positionen kumuliert je Leistungsgruppe */
+  leistungJeLg: Record<string, string>;
+  /** Gesamtleistung kumuliert netto (nach Nachlass, Aufschlägen und Preisgleitung) */
   gesamtleistung: string;
   ruecklassArt: 'Deckungsrücklass' | 'Haftrücklass';
   ruecklassProzent: string;
   ruecklass: string;
+  /** Durch Haftbrief abgelöster Teil des Rücklasses */
+  ruecklassAbgeloest?: string;
   /** Abzüglich bisherige Rechnungen (deren Gesamtleistung − Rücklass) */
   bisherige: string;
   /** Rechnungsbetrag netto */
@@ -203,24 +226,35 @@ export function abrechnungsstand(lv: Leistungsverzeichnis): Abrechnungsstand {
   const pos = [...allePositionen(lv)].filter((k) => k.pos.einheit !== undefined);
 
   let auftrag = 0n, auftragOhneNt = 0n;
+  const auftragJeLg = new Map<string, bigint>();
   for (const k of pos) {
     if (!zaehltInAbrechnung(lv, k.pos)) continue;
     const b = toScaled(betrag(k.pos.menge, k.pos.einheitspreis ?? '0'), 2);
     auftrag += b;
+    auftragJeLg.set(k.lg.nr, (auftragJeLg.get(k.lg.nr) ?? 0n) + b);
     if (!k.pos.nachtrag) auftragOhneNt += b;
   }
   const nachlassVon = (x: bigint) => -pct(x, nlP);
 
   let vorher = 0n; // bisher in Rechnung gestellt (netto nach Rücklass)
+  let vorigeJeLg = new Map<string, bigint>();
+  let pgKum = 0n;
+  const pgPerioden: RechnungsErgebnis['preisgleitungPerioden'] = [];
+  const summeLgs = (m: Map<string, bigint>, lgs?: string[]) => [...m].filter(([lg]) => !lgs?.length || lgs.includes(lg)).reduce((s, [, v]) => s + v, 0n);
   const ergebnisse: RechnungsErgebnis[] = rechnungen.map((r) => {
     let lp = 0n;
+    const jeLg = new Map<string, bigint>();
     const mehrmengen: RechnungsErgebnis['mehrmengen'] = [];
     const korrigiert: RechnungsErgebnis['korrigiert'] = [];
     for (const k of pos) {
       const key = positionsSchluessel(k.nr, k.pos.mfv);
       const m = rechnungsMenge(r, key, lv);
       if (m === undefined) continue;
-      if (abrechenbar(lv, k.pos)) lp += toScaled(betrag(m, k.pos.einheitspreis ?? '0'), 2);
+      if (abrechenbar(lv, k.pos)) {
+        const b = toScaled(betrag(m, k.pos.einheitspreis ?? '0'), 2);
+        lp += b;
+        jeLg.set(k.lg.nr, (jeLg.get(k.lg.nr) ?? 0n) + b);
+      }
       if (k.pos.menge !== undefined && toScaled(m, 3) > toScaled(k.pos.menge, 3)) mehrmengen.push({ pos: key, auftrag: normalizeDecimal(k.pos.menge)!, menge: m });
       const rm = r.mengen[key];
       const ein = eingereichteMenge(r, key, lv);
@@ -232,20 +266,72 @@ export function abrechnungsstand(lv: Leistungsverzeichnis): Abrechnungsstand {
       if (r.status === 'geprueft' && e.anerkannt === false) continue;
       regie += toScaled(betrag(e.menge, e.ep), 2);
     }
-    const summe = lp + regie;
-    const nl = nachlassVon(summe);
-    const gesamt = summe + nl;
     const schluss = r.art === 'schluss';
+    // Weitere Aufschläge und Nachlässe auf die Positionsleistung (je Geltungsbereich)
+    const zuschlaege: RechnungsErgebnis['zuschlaege'] = [];
+    let zs = 0n;
+    for (const z of a.zuschlaege ?? []) {
+      const leistung = summeLgs(jeLg, z.lgs);
+      const auftragBereich = summeLgs(auftragJeLg, z.lgs);
+      let basis = leistung;
+      let begrenzt = false;
+      if (z.grenzeMehrProzent !== undefined && z.grenzeMehrProzent !== '') {
+        const grenze = auftragBereich + pct(auftragBereich, z.grenzeMehrProzent);
+        if (basis > grenze) { basis = grenze; begrenzt = true; }
+      }
+      const entfallen = schluss && z.grenzeMinderProzent !== undefined && z.grenzeMinderProzent !== ''
+        && leistung < auftragBereich - pct(auftragBereich, z.grenzeMinderProzent);
+      const b = entfallen ? 0n : (z.art === 'nachlass' ? -1n : 1n) * pct(basis, z.prozent);
+      zs += b;
+      zuschlaege.push({ id: z.id, bezeichnung: z.bezeichnung, prozent: z.art === 'nachlass' ? `-${normalizeDecimal(z.prozent)}` : normalizeDecimal(z.prozent)!, basis: fromScaled(basis, 2), betrag: fromScaled(b, 2), ...(entfallen ? { entfallen } : {}), ...(begrenzt ? { begrenzt } : {}) });
+    }
+    const summe = lp + regie + zs;
+    const nl = nachlassVon(summe);
+    // Preisgleitung: Leistungszuwachs dieser Periode je Indexreihe (nach Nachlass) × wirksame Indexänderung
+    const pg = a.preisgleitung;
+    if (pg?.aktiv) {
+      const monat = r.preisgleitungMonat ?? monatVon(r.leistungBis) ?? monatVon(r.datum);
+      const fehler: string[] = [];
+      const aenderungen: { index: string; aenderungProzent?: string; wirksamProzent?: string }[] = [];
+      let basis = 0n, periode = 0n;
+      const lgs = new Set([...jeLg.keys(), ...vorigeJeLg.keys()]);
+      for (const lg of lgs) {
+        const zuwachs = (jeLg.get(lg) ?? 0n) - (vorigeJeLg.get(lg) ?? 0n);
+        if (zuwachs === 0n) continue;
+        const idx = indexFuerLg(pg, lg);
+        if (!idx) continue;
+        const netto = zuwachs - pct(zuwachs, nlP);
+        const ae = indexAenderung(pg, idx, monat);
+        if (ae.fehler) { if (!fehler.includes(ae.fehler)) fehler.push(ae.fehler); continue; }
+        if (!aenderungen.some((x) => x.index === idx.bezeichnung)) aenderungen.push({ index: idx.bezeichnung, aenderungProzent: ae.aenderungProzent, wirksamProzent: ae.wirksamProzent });
+        basis += netto;
+        periode += divRound(netto * toScaled(ae.wirksamProzent!, 4), 1_000_000n);
+      }
+      pgKum += periode;
+      pgPerioden.push({ nr: r.nr, monat, basis: fromScaled(basis, 2), betrag: fromScaled(periode, 2), aenderungen, fehler });
+    }
+    vorigeJeLg = jeLg;
+    const gesamt = summe + nl + pgKum;
     const rlP = schluss ? r.haftruecklassProzent ?? a.haftruecklassProzent ?? '3' : r.deckungsruecklassProzent ?? a.deckungsruecklassProzent ?? '0';
-    const rl = pct(gesamt, rlP);
+    let rl = pct(gesamt, rlP);
+    let abgeloest: bigint | undefined;
+    const hb = r.haftbriefId ? a.haftbriefe?.find((h) => h.id === r.haftbriefId) : undefined;
+    if (hb && !hb.zurueckgegeben) {
+      abgeloest = rl < toScaled(hb.betrag, 2) ? rl : toScaled(hb.betrag, 2);
+      rl -= abgeloest;
+    }
     const angefordert = gesamt - rl;
     const netto = angefordert - vorher;
     const ust = pct(netto, ustP);
     const e: RechnungsErgebnis = {
       rechnungId: r.id, nr: r.nr, art: r.art, status: r.status,
       leistungPositionen: fromScaled(lp, 2), leistungRegie: fromScaled(regie, 2),
-      nachlassProzent: nlP, nachlass: fromScaled(nl, 2), gesamtleistung: fromScaled(gesamt, 2),
+      nachlassProzent: nlP, nachlass: fromScaled(nl, 2), zuschlaege,
+      preisgleitung: fromScaled(pgKum, 2), preisgleitungPerioden: [...pgPerioden],
+      leistungJeLg: Object.fromEntries([...jeLg].map(([k, v]) => [k, fromScaled(v, 2)])),
+      gesamtleistung: fromScaled(gesamt, 2),
       ruecklassArt: schluss ? 'Haftrücklass' : 'Deckungsrücklass', ruecklassProzent: rlP, ruecklass: fromScaled(-rl, 2),
+      ...(abgeloest !== undefined ? { ruecklassAbgeloest: fromScaled(abgeloest, 2) } : {}),
       bisherige: fromScaled(-vorher, 2), netto: fromScaled(netto, 2), ustProzent: ustP, ust: fromScaled(ust, 2), brutto: fromScaled(netto + ust, 2),
       mehrmengen, korrigiert,
     };
