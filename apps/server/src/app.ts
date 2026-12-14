@@ -75,6 +75,7 @@ import { datanormLesen, datanormText, preislisteAusZeilen, type K3Satz, type Pre
 import { STAMMDATEN_ARTEN, type StammdatenDokument, type StammdatenRepository } from './stammdaten-repository.js';
 import { exportOeffnungsprotokollDocx, exportOeffnungsprotokollPdf, exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibung/core/export/vergabevermerk';
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
+import { exportTarifrechnungPdf, exportTarifStatistikXlsx } from '@ausschreibung/core/export/kontrahenten';
 import { exportAusschreibungslistePdf, LISTEN_TITEL, type ListenArt } from '@ausschreibung/core/export/listen';
 import { exportAufmassblaetterPdf, exportMengenvergleichXlsx, exportSummenblattPdf, exportSummenblattXlsx } from '@ausschreibung/core/export/aufmassblatt';
 import { exportK3SatzXlsx, exportKalkulationXlsx } from '@ausschreibung/core/export/kalkulation';
@@ -1299,6 +1300,17 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           const art = String((req.query as Record<string, string>).art ?? '') as ListenArt;
           if (!(art in LISTEN_TITEL)) return reply.code(400).send({ fehler: 'Unbekannte Liste' });
           return send(await exportAusschreibungslistePdf(lv, art), 'application/pdf', 'pdf', LISTEN_TITEL[art]);
+        }
+        case 'tarifrechnung-pdf':
+          try {
+            return send(await exportTarifrechnungPdf(lv, String((req.query as Record<string, string>).r ?? '')), 'application/pdf', 'pdf', 'Tarifrechnung');
+          } catch (e) {
+            return reply.code(404).send({ fehler: (e as Error).message });
+          }
+        case 'tarifstatistik-xlsx': {
+          const q = req.query as Record<string, string>;
+          const d = (x?: string) => (x && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : undefined);
+          return send(await exportTarifStatistikXlsx(lv, { von: d(q.von), bis: d(q.bis) }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Tarifstatistik');
         }
         case 'deckungsbeitrag-xlsx':
           return send(await exportDeckungsbeitragXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Deckungsbeiträge');

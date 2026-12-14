@@ -19,6 +19,7 @@ import type { LvBim } from './bim/zuordnung.js';
 import type { Kalkulation } from './kalkulation.js';
 import type { Angebotsdaten, Controlling, NuAnfrage } from './unternehmer.js';
 import type { Planung } from './planung.js';
+import type { Kontrahententarif } from './kontrahenten.js';
 
 /** Formatierter Text (Langtext, Vorbemerkung). Spiegelt das ÖNORM-Textmodell. */
 export type RichText = RichNode[];
@@ -220,6 +221,8 @@ export interface Leistungsverzeichnis {
   angebot?: Angebotsdaten;
   /** Leistungs- und Mittelabflussplanung */
   planung?: Planung;
+  /** Kontrahenten- bzw. Jahresbauvertrag: Tarifrechnungen nach diesem LV */
+  kontrahenten?: Kontrahententarif;
 }
 
 /** Positionsnummer nach ÖNORM: LG(2) + ULG(2) + Grundtext(2) + Folgetext(1) */
