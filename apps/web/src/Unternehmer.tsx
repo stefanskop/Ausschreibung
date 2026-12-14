@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   allePositionen, ANGEBOTS_STATUS, controllingAuswerten, formatDecimal, KOSTEN_ARTEN, neueBuchung, normalizeDecimal, NU_STATUS, nuAnfrageAnlegen,
-  nuPreisspiegel, nuPreiseAusLv, nuPreiseUebernehmen, positionsSchluessel, stundenvorgabe, stundenvorgabeBlaetter, deckungsbeitraege, zusammenstellung,
-  type Angebotsdaten, type AngebotsStatus, type Controlling, type IstBuchung, type KostenArt, type Leistungsverzeichnis, type Lieferant, type NuAnfrage, type NuAnfrageStatus,
+  nuPreisspiegel, nuPreiseAusLv, nuPreiseUebernehmen, positionsSchluessel, stundenvorgabe, stundenvorgabeBlaetter, deckungsbeitraege, leistungsbewertung, newId, zusammenstellung,
+  type Angebotsdaten, type AngebotsStatus, type Controlling, type IstBuchung, type Leistungsbewertungsdaten, type KostenArt, type Leistungsverzeichnis, type Lieferant, type NuAnfrage, type NuAnfrageStatus,
 } from '@ausschreibung/core';
 import { api, stammdaten } from './api';
 
@@ -306,6 +306,7 @@ function SollIst({ lv, schreibrecht, mutate }: Props) {
           </table>
         )}
       </section>
+      <Leistungsbewertung lv={lv} ro={ro} cAendern={cAendern} />
       <Deckungsbeitraege lv={lv} />
     </>
   );
@@ -376,3 +377,63 @@ function Leistungsstand({ lv, ro, cAendern, hatRechnung }: { lv: Leistungsverzei
     </details>
   );
 }
+
+type BetragsListe = 'abgrenzung' | 'vorraete';
+
+/** Leistungsbewertung zum Stichtag (Abgrenzung, Vorräte) und Auftragsentwicklung bis Bauende */
+function Leistungsbewertung({ lv, ro, cAendern }: { lv: Leistungsverzeichnis; ro: boolean; cAendern: (fn: (x: Controlling) => void) => void }) {
+  const r = useMemo(() => leistungsbewertung(lv), [lv]);
+  const b = lv.controlling?.bewertung ?? {};
+  const bAendern = (fn: (x: Leistungsbewertungsdaten) => void) => cAendern((c) => { c.bewertung ??= {}; fn(c.bewertung); });
+  const liste = (feld: BetragsListe, titel: string, ph: string) => (
+    <div>
+      <strong className="small">{titel}</strong>
+      <table className="grid kompakt">
+        <tbody>
+          {(b[feld] ?? []).map((x) => (
+            <tr key={x.id}>
+              <td><input key={`${x.id}t`} disabled={ro} defaultValue={x.text} placeholder={ph} aria-label={`${titel} Text`} onBlur={(e) => bAendern((d) => { const t = d[feld]?.find((y) => y.id === x.id); if (t) t.text = e.target.value.trim(); })} /></td>
+              <td className="num"><input key={`${x.id}b${x.betrag}`} className="num w8" disabled={ro} defaultValue={x.betrag ? formatDecimal(x.betrag) : ''} aria-label={`${titel} Betrag`} onBlur={(e) => bAendern((d) => { const t = d[feld]?.find((y) => y.id === x.id); if (t) t.betrag = zahl(e.target.value) ?? '0'; })} /></td>
+              <td>{!ro && <button className="btn tiny" onClick={() => bAendern((d) => { d[feld] = d[feld]?.filter((y) => y.id !== x.id); })}>×</button>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!ro && <button className="btn small" onClick={() => bAendern((d) => { (d[feld] ??= []).push({ id: newId('lb'), text: '', betrag: '0' }); })}>+ {feld === 'vorraete' ? 'Vorrat' : 'Abgrenzung'}</button>}
+    </div>
+  );
+  return (
+    <section>
+      <h3>Leistungsbewertung{r.stichtag ? ` zum ${r.stichtag.split('-').reverse().join('.')}` : ''}</h3>
+      <div className="kennzahlen">
+        <div><span className="muted small">abgerechnete Leistung</span><strong>{dez(r.abgerechnet)} €</strong></div>
+        <div><span className="muted small">Abgrenzung (Blätter + sonstige)</span><strong>{dez(fromSumme(r.abgrenzungBlaetter, r.abgrenzungSonstige))} €</strong></div>
+        <div><span className="muted small">Vorräte</span><strong>{dez(r.vorraete)} €</strong></div>
+        <div><span className="muted small">bewertete Leistung{Number(r.rueckstellung) ? ' (nach Umlage-Rückstellung)' : ''}</span><strong>{dez(r.bereinigt)} €</strong>{r.leistungsgradProzent && <span className="small">{dez(r.leistungsgradProzent)} % vom Auftrag</span>}</div>
+        <div><span className="muted small">erwarteter Endumsatz</span><strong>{dez(r.endumsatz)} €</strong><span className={`small ${Number(r.abweichung) < 0 ? 'negativ' : ''}`}>{Number(r.abweichung) >= 0 ? '+' : ''}{dez(r.abweichung)} € zum Auftrag</span></div>
+      </div>
+      <div className="drei-spalten">
+        {liste('abgrenzung', 'Weitere Abgrenzungen', 'z.B. Regie Dezember')}
+        {liste('vorraete', 'Vorräte auf der Baustelle', 'z.B. Bewehrungsstahl')}
+        <div>
+          <strong className="small">Auftragsentwicklung bis Bauende</strong>
+          <table className="grid kompakt">
+            <tbody>
+              {(b.auftragsentwicklung ?? []).map((m, i) => (
+                <tr key={`${m.monat}-${i}`}>
+                  <td><input type="month" disabled={ro} value={m.monat} aria-label="Monat" onChange={(e) => bAendern((d) => { const t = d.auftragsentwicklung?.[i]; if (t) t.monat = e.target.value; })} /></td>
+                  <td className="num"><input key={`ae${i}${m.betrag}`} className="num w8" disabled={ro} defaultValue={m.betrag ? formatDecimal(m.betrag) : ''} aria-label="Umsatz" onBlur={(e) => bAendern((d) => { const t = d.auftragsentwicklung?.[i]; if (t) t.betrag = zahl(e.target.value) ?? '0'; })} /></td>
+                  <td className="num muted small">{dez(r.monate.find((x) => x.monat === m.monat)?.kumuliert)}</td>
+                  <td>{!ro && <button className="btn tiny" onClick={() => bAendern((d) => { d.auftragsentwicklung = d.auftragsentwicklung?.filter((_, j) => j !== i); })}>×</button>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!ro && <button className="btn small" onClick={() => bAendern((d) => { const l = (d.auftragsentwicklung ??= []); const letzter = l.at(-1)?.monat ?? (lv.controlling?.stichtag ?? new Date().toISOString()).slice(0, 7); const [y, mo] = letzter.split('-').map(Number); const n = new Date(Date.UTC(y!, mo!, 1)).toISOString().slice(0, 7); l.push({ monat: n, betrag: '0' }); })}>+ Monat</button>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const fromSumme = (a: string, b: string) => (Number(a) + Number(b)).toFixed(2);

@@ -275,6 +275,12 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - Im Aufmaßblatt „Mengen aus Bautagebuch“: offene Mengen auswählen und als Zeilen übernehmen (mit Datum), übernommene werden nicht erneut angeboten
 - Anmerkungen der Aufmaßblätter und Prüfvermerke als fortlaufende Liste (PDF)
 
+### Phase 28 – Leistungsbewertung und Auftragsentwicklung ✅
+
+- Bewertung der Leistung zum Stichtag: abgerechnete Leistung, Abgrenzungsblätter, weitere Abgrenzungen, Vorräte, abzüglich Umlage-Rückstellung; Leistungsgrad
+- Auftragsentwicklung: voraussichtliche Umsätze je Monat bis Bauende, erwarteter Endumsatz und Abweichung zum Auftrag
+- Blatt „Leistungsbewertung“ im Soll-Ist-Excel
+
 ## Offene Punkte
 - **XSD-Schemas der ÖNORM A 2063**: liegen nicht öffentlich vor. Mit den Schemadateien kann
   der Export zusätzlich formal validiert werden. Angebots-LVs mit Preisen werden bereits geschrieben

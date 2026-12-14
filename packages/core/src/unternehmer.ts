@@ -6,7 +6,7 @@
  *  - Angebotsbuch (Angebotsstatus des LV)
  */
 import { rechnungsMenge } from './abrechnung.js';
-import { blaetterAuswaehlen, blattAuswerten, type BlattAuswahl } from './aufmassblatt.js';
+import { aufmassblaetter, blaetterAuswaehlen, blattAuswerten, type BlattAuswahl } from './aufmassblatt.js';
 import { zaehltZurSumme } from './calc.js';
 import { leereKalkulation, mittellohn, positionsPreis, umlagenRechnen, type KomponentenArt } from './kalkulation.js';
 import { allePositionen } from './lv-ops.js';
@@ -263,6 +263,17 @@ export interface Controlling {
   leistung?: Record<string, string>;
   /** Stichtag des Leistungsstands */
   stichtag?: string;
+  /** Leistungsbewertung zum Stichtag (Bauerlös für die Buchhaltung) */
+  bewertung?: Leistungsbewertungsdaten;
+}
+
+export interface Leistungsbewertungsdaten {
+  /** Erbrachte, noch nicht abgerechnete Leistung (zusätzlich zu den Abgrenzungsblättern) */
+  abgrenzung?: { id: string; text: string; betrag: string }[];
+  /** Vorräte auf der Baustelle zum Stichtag (Material, vorgefertigte Teile) */
+  vorraete?: { id: string; text: string; betrag: string }[];
+  /** Voraussichtliche Umsätze nach dem Stichtag bis Bauende (JJJJ-MM → Betrag) */
+  auftragsentwicklung?: { monat: string; betrag: string }[];
 }
 
 export interface ControllingZeile {
@@ -482,5 +493,72 @@ export function deckungsbeitraege(lv: Leistungsverzeichnis): Deckungsbeitraege {
     zeilen, auftrag: fromScaled(auftrag, 2), kosten: fromScaled(kosten, 2), db: fromScaled(auftrag - kosten, 2),
     ...(auftrag > 0n ? { dbProzent: fromScaled(divRound((auftrag - kosten) * 10000n, auftrag), 2) } : {}),
     leistung: fromScaled(leistung, 2), rueckstellung: fromScaled(rueck, 2), leistungBereinigt: fromScaled(leistung - rueck, 2),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Leistungsbewertung und Auftragsentwicklung
+
+export interface Leistungsbewertung {
+  stichtag?: string;
+  /** Auftragswert (LV-Menge × EP) */
+  auftrag: string;
+  /** Leistung zu Einheitspreisen laut Leistungsstand (letzte Rechnung bzw. erfasste Leistung) */
+  abgerechnet: string;
+  /** Abgrenzungsblätter (geprüfte Menge × EP) */
+  abgrenzungBlaetter: string;
+  /** Weitere Abgrenzungen (manuell) */
+  abgrenzungSonstige: string;
+  vorraete: string;
+  /** Bewertete Gesamtleistung = abgerechnet + Abgrenzungen + Vorräte */
+  gesamt: string;
+  /** Rückstellung aus Umlagen (siehe Deckungsbeiträge), wird abgezogen */
+  rueckstellung: string;
+  bereinigt: string;
+  /** Leistungsgrad in % des Auftrags */
+  leistungsgradProzent?: string;
+  /** Auftragsentwicklung: voraussichtliche Umsätze bis Bauende */
+  restumsatz: string;
+  /** Erwarteter Endumsatz = bereinigte Leistung + Restumsatz */
+  endumsatz: string;
+  /** Endumsatz − Auftrag (Mehr- bzw. Minderumsatz) */
+  abweichung: string;
+  monate: { monat: string; betrag: string; kumuliert: string }[];
+}
+
+const summe = (l?: { betrag: string }[]) => (l ?? []).reduce((s, x) => s + toScaled(x.betrag || '0', 2), 0n);
+
+/** Bewertung der erbrachten Leistung zum Stichtag (Bauerlös) und erwarteter Endumsatz */
+export function leistungsbewertung(lv: Leistungsverzeichnis): Leistungsbewertung {
+  const b = lv.controlling?.bewertung;
+  const c = controllingAuswerten(lv);
+  let auftrag = 0n;
+  const ep = new Map<string, bigint>();
+  for (const k of allePositionen(lv)) {
+    if (!zaehltZurSumme(k.pos) || k.pos.einheit === undefined) continue;
+    const e = toScaled(k.pos.einheitspreis ?? '0', 2);
+    ep.set(positionsSchluessel(k.nr, k.pos.mfv), e);
+    auftrag += divRound(toScaled(k.pos.menge ?? '0', 3) * e, 1000n);
+  }
+  let blaetter = 0n;
+  for (const blatt of aufmassblaetter(lv).filter((x) => x.abgrenzung)) {
+    for (const [key, p] of Object.entries(blattAuswerten(lv, blatt).positionen)) blaetter += divRound(toScaled(p.geprueft, 3) * (ep.get(key) ?? 0n), 1000n);
+  }
+  const abgerechnet = toScaled(c.summe.leistung, 2);
+  const sonst = summe(b?.abgrenzung), vorr = summe(b?.vorraete);
+  const gesamt = abgerechnet + blaetter + sonst + vorr;
+  const rueck = toScaled(deckungsbeitraege(lv).rueckstellung, 2);
+  const bereinigt = gesamt - rueck;
+  let kum = bereinigt;
+  const monate = [...(b?.auftragsentwicklung ?? [])].sort((x, y) => x.monat.localeCompare(y.monat)).map((m) => {
+    kum += toScaled(m.betrag || '0', 2);
+    return { monat: m.monat, betrag: fromScaled(toScaled(m.betrag || '0', 2), 2), kumuliert: fromScaled(kum, 2) };
+  });
+  const rest = kum - bereinigt;
+  return {
+    stichtag: lv.controlling?.stichtag, auftrag: fromScaled(auftrag, 2), abgerechnet: fromScaled(abgerechnet, 2), abgrenzungBlaetter: fromScaled(blaetter, 2),
+    abgrenzungSonstige: fromScaled(sonst, 2), vorraete: fromScaled(vorr, 2), gesamt: fromScaled(gesamt, 2), rueckstellung: fromScaled(rueck, 2), bereinigt: fromScaled(bereinigt, 2),
+    ...(auftrag > 0n ? { leistungsgradProzent: fromScaled(divRound(bereinigt * 10000n, auftrag), 2) } : {}),
+    restumsatz: fromScaled(rest, 2), endumsatz: fromScaled(kum, 2), abweichung: fromScaled(kum - auftrag, 2), monate,
   };
 }
