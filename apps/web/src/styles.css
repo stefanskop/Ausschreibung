@@ -263,3 +263,45 @@ section + section { margin-top: 28px; }
 .eingebettet .topbar.eingebettet-leiste { padding: 4px 10px; }
 .hinweis { background: #f4f8ec; border: 1px solid #d7e5c2; border-radius: 6px; padding: 8px 10px; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
 sup.notiz { color: #b45309; font-weight: bold; margin-left: 1px; }
+
+/* Aufmaßblätter */
+.tabs.unteransicht { margin-bottom: 12px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.blatt-grid { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 14px; align-items: start; margin-top: 10px; }
+.blatt-liste { border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--panel); max-height: 75vh; overflow: auto; }
+.blatt-liste .filter { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.blatt-liste .gruppe { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; margin: 8px 0 2px; }
+.blatt-eintrag { display: block; width: 100%; text-align: left; border: none; background: none; padding: 5px 6px; border-radius: 6px; cursor: pointer; font: inherit; }
+.blatt-eintrag:hover { background: #f3f4f6; }
+.blatt-eintrag.active { background: var(--accent-bg); }
+.blatt-eintrag .badge { margin-left: 4px; }
+.badge.status-geprueft { background: #dcfce7; color: #166534; }
+.badge.status-eingereicht { background: #fef3c7; color: #92400e; }
+.blatt-kopf { display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 10px 0; }
+.blatt-kopf label { display: flex; flex-direction: column; font-size: 11px; color: var(--muted); }
+.blatt-kopf label.breit { flex: 1 1 220px; }
+.blatt-kopf label.breit input { width: 100%; }
+.blatt-tabelle input.w7 { width: 7.5em; }
+.blatt-tabelle tr.gestrichen td { background: #fef2f2; }
+.blatt-tabelle tr.markiert td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.durchgestrichen { text-decoration: line-through; }
+input.durchgestrichen { color: var(--muted); }
+.korrigiert, input.korrektur { color: var(--danger); }
+.blatt-summen { margin: 10px 0; max-width: 720px; }
+.formelkatalog { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px; margin: 6px 0; border: 1px dashed var(--line); border-radius: 8px; }
+.skizzen { margin-top: 12px; }
+.skizzen-liste { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.skizzen-liste figure { margin: 0; width: 180px; }
+.skizzen-liste img { width: 180px; height: 130px; object-fit: contain; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.skizzen-liste figcaption { display: flex; gap: 4px; }
+.skizzen-liste figcaption input { flex: 1; min-width: 0; }
+label.block { display: flex; flex-direction: column; font-size: 11px; color: var(--muted); max-width: 720px; }
+@media (max-width: 1100px) { .blatt-grid { grid-template-columns: 1fr; } }
+
+/* Rechnungsangaben */
+.formular-raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px 14px; max-width: 1000px; }
+.formular-raster label { display: flex; flex-direction: column; font-size: 11px; color: var(--muted); }
+.rechnungs-einstellungen section { margin-bottom: 22px; }
+.werte-eingabe { border: 1px dashed var(--line); border-radius: 8px; padding: 8px; margin: 8px 0; max-width: 520px; }
+.werte-eingabe textarea { width: 100%; font-family: ui-monospace, monospace; }
+.grid tr.warnung td { background: #fef3c7; }
+.hinweis-box { background: #fef3c7; border: 1px solid #fcd34d; border-radius: 8px; padding: 6px 10px; font-size: 12px; }

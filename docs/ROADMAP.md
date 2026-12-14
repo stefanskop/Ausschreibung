@@ -120,15 +120,28 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
 - **ABC-Analyse** (LV-Preise oder Angebot, Grenzen einstellbar) mit Excel
 - **Niederschrift über die Angebotsöffnung** (PDF, Word); **Anmerkungen je Bieterpreis** im Preisspiegel
 
-### Phase 10 – Bauabrechnung (geplant)
-Aufmaßblätter mit Kopf (Blattnummer, Bauteil/Top/Geschoß, Leistungs- und Abrechnungszeitraum, Abgrenzung), gegliedertes
-Verzeichnis, Prüfung mit Korrekturzeilen (Original und Korrektur nebeneinander, Prüfstatus, Korrekturprotokoll),
-Summenblatt, Mengenvergleich LV/Abrechnung/Prognose, Prüfpfad von der Rechnungsmenge zum Blatt, Formelkatalog
-(feste Formeln), Skizzen und Fotos, ungeprüfte Zeilen, Schwellenwertnachweis, Übernahme aus dem Bautagebuch
+### Phase 10 – Bauabrechnung ✅
+- **Aufmaßblätter** mit Kopf (Blattnummer, Bezeichnung, Bauteil/Top/Geschoß, Leistungszeitraum, Abrechnungszeitraum = Rechnung,
+  Abgrenzung, Status, aufgestellt/geprüft), Verzeichnis gegliedert nach Bauteil mit Filtern nach Zeitraum und Status
+- **Prüfung** je Zeile: Korrekturansatz, Streichen, geprüft-Haken, Prüfvermerk; Ansatz des Auftragnehmers bleibt erhalten
+  (PDF: durchgestrichen, Prüfergebnis rot); ungeprüfte Zeilen und Korrekturen werden gezählt
+- **Summenblatt** je Abrechnungszeitraum (PDF, Excel mit allen Zeilen und Korrekturprotokoll)
+- **Mengen aus Aufmaßblättern** in die Rechnung übernehmen (eingereicht und geprüft), **Prüfpfad** von der Rechnungsmenge zu den Blättern
+- **Mengenvergleich** Auftrag – Prognose – Aufmaß – abgerechnet mit Schwellenwert und Mehr-/Minderkosten (Excel)
+- **Formelkatalog** (19 Formeln für Flächen, Körper, Längen und Erdbau) und **Skizzen/Fotos** (verkleinert gespeichert, im PDF gedruckt)
+- Übernahme aus dem Bautagebuch entfällt: das Bautagebuch führt keine Mengen je Position
 
-### Phase 11 – Rechnung (geplant)
-Preisgleitung (Indexgruppen, Preisperioden), Rechnungsdeckblatt, Haftbriefverwaltung (Bankgarantien mit Fristen),
-Aufschläge/Nachlässe mit Mehr-/Mindergrenzen, E-Rechnung (ebInterface), Leistungsmeldung
+### Phase 11 – Rechnung ✅
+- **Aufschläge/Nachlässe** zusätzlich zum Gesamtnachlass, für alle Positionen oder einzelne Leistungsgruppen; Mehrgrenze
+  (Bemessung höchstens Auftragssumme + x %), Mindergrenze (entfällt in der Schlussrechnung bei Unterschreitung um mehr als x %)
+- **Preisgleitung**: Indexreihen mit Monatswerten (Einfügen aus Excel), fester Anteil, Schwellenwert, Zuordnung je Leistungsgruppe;
+  je Rechnung wird der Leistungszuwachs (nach Gesamtnachlass) mit der wirksamen Indexänderung des Leistungsmonats umgerechnet
+- **Haftbriefe** (Deckungs-/Haftrücklass, Vorauszahlung, Erfüllung) mit Status und Ablaufwarnung; Ablöse des Rücklasses je Rechnung
+- **Rechnungsangaben** (UID, Auftragsreferenz, Bankverbindung, Zahlungsziel, Skonto), Rechnungsnummer des AN, Eingang, Leistungszeitraum
+- **Rechnungsdeckblatt** (PDF) mit Beteiligten, Fristen, Rechnungsaufbau, Preisgleitungsnachweis und Freigabevermerken
+- **E-Rechnung ebInterface 6.1**: Periode der kumulierten Rechnung (Mengenzuwachs je Position, Regie, Zu- und Abschläge),
+  Betrag stimmt mit dem Rechnungsaufbau überein; Hinweise auf fehlende Pflichtangaben
+- **Leistungsmeldung** (Excel): Leistung je Leistungsgruppe und Abrechnungsperiode, kumuliert und in % des Auftrags
 
 ### Phase 12 – LV-Werkzeuge (geplant)
 LV umrechnen (Prozent, Pauschale, Währung, mit Protokoll), sortieren, Sammel-LV und LV zusammenfügen, Topzuordnungen,

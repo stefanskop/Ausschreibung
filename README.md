@@ -10,6 +10,19 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 
 > **Zum Ausprobieren unter Windows** (ohne Programmierkenntnisse): siehe [ANLEITUNG-TEST.md](ANLEITUNG-TEST.md).
 
+**Phase 11 (Rechnung)**
+
+- **Aufschläge und Nachlässe** je Leistungsgruppe mit Mehr- und Mindergrenze, **Preisgleitung** nach Indexreihen (Basismonat, fester Anteil, Schwellenwert)
+- **Haftbriefe** mit Ablaufwarnung und Ablöse des Rücklasses, **Rechnungsdeckblatt** mit Zahlungsfrist und Skonto
+- **E-Rechnung ebInterface 6.1** je Teil- oder Schlussrechnung, **Leistungsmeldung** je Leistungsgruppe und Periode (Excel)
+
+**Phase 10 (Bauabrechnung)**
+
+- **Aufmaßblätter** mit Kopf (Bauteil, Leistungs- und Abrechnungszeitraum, Abgrenzung), Verzeichnis nach Bauteil, Zeitraum und Status
+- **Prüfung** mit Korrekturansatz, Streichen und Prüfvermerk je Zeile; Original bleibt sichtbar (PDF: durchgestrichen und rot)
+- **Summenblatt**, Mengenübernahme in die Rechnung mit Prüfpfad zum Blatt, **Mengenvergleich** mit Schwellenwert, Korrekturprotokoll
+- **Formelkatalog** (Flächen, Körper, Längen, Erdbau) und **Skizzen/Fotos** im Blatt
+
 **Phase 9 (Vergabe vertiefen)**
 
 - **Bestbieterermittlung** mit gewichteten Zuschlagskriterien, Preispunkten und Bewertung je Bieter

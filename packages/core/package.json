@@ -17,7 +17,9 @@
     "./export/ausmass": "./src/export/ausmass.ts",
     "./export/kalkulation": "./src/export/kalkulation.ts",
     "./export/bautagebuch": "./src/export/bautagebuch.ts",
-    "./export/bim": "./src/export/bim.ts"
+    "./export/bim": "./src/export/bim.ts",
+    "./export/aufmassblatt": "./src/export/aufmassblatt.ts",
+    "./export/ebinterface": "./src/export/ebinterface.ts"
   },
   "scripts": {
     "test": "vitest run",

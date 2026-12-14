@@ -1,0 +1,328 @@
+/**
+ * Aufmaßblätter der Bauabrechnung.
+ *
+ * Ein Aufmaßblatt hält die tatsächlich ausgeführten Mengen eines Bauteils bzw. Zeitraums fest
+ * (Kopf: Blattnummer, Bauteil, Leistungszeitraum, Abrechnungszeitraum). Jede Zeile gehört zu einer
+ * Position und enthält einen Rechenansatz. Bei der Prüfung bleibt der Ansatz des Auftragnehmers
+ * erhalten; der Prüfer trägt eine Korrektur ein oder streicht die Zeile. So lässt sich jede Menge
+ * einer Rechnung bis zur einzelnen Zeile zurückverfolgen.
+ *
+ * Abrechnungszeitraum = Nummer der Rechnung, mit der das Blatt erstmals abgerechnet wird. Rechnungen
+ * sind kumulativ: Rechnung n enthält alle Blätter mit Abrechnungszeitraum ≤ n. Abgrenzungsblätter
+ * (erbrachte, aber noch nicht abrechenbare Leistung) zählen nur in Auswertungen, nicht in Rechnungen.
+ */
+import { abrechnungsstand, leereAbrechnung, type Rechnung } from './abrechnung.js';
+import { lvUmgebung } from './ausmass-lv.js';
+import { allePositionen } from './lv-ops.js';
+import { ausmassAuswerten, type AusmassZeile, type ZeilenWert } from './mengenermittlung.js';
+import { newId, type Leistungsverzeichnis } from './model.js';
+import { divRound, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
+import { positionsSchluessel } from './vergabe.js';
+
+export interface AufmassblattZeile extends AusmassZeile {
+  /** Positionsschlüssel (Positionsnummer + MFV) */
+  position: string;
+  /** Korrigierter Ansatz des Prüfers (ersetzt den Ansatz des Auftragnehmers) */
+  korrektur?: string;
+  /** Zeile vom Prüfer gestrichen (zählt nicht) */
+  gestrichen?: boolean;
+  /** Zeile geprüft (mit oder ohne Korrektur) */
+  geprueft?: boolean;
+  /** Prüfvermerk */
+  vermerk?: string;
+}
+
+export interface Skizze {
+  id: string;
+  titel?: string;
+  /** Bild als Data-URL (JPEG/PNG) */
+  bild: string;
+}
+
+export type BlattStatus = 'offen' | 'eingereicht' | 'geprueft';
+
+export interface Aufmassblatt {
+  id: string;
+  /** Blattnummer, z.B. „0001“ */
+  nr: string;
+  bezeichnung?: string;
+  /** Bauteil, Geschoß, Top, Achse … (zum Gliedern) */
+  bauteil?: string;
+  /** Leistungszeitraum */
+  leistungVon?: string;
+  leistungBis?: string;
+  /** Abrechnungszeitraum = Nummer der Rechnung, mit der das Blatt erstmals abgerechnet wird */
+  rechnungNr?: number;
+  /** Abgrenzungsblatt: Leistung erbracht, aber (noch) nicht abrechenbar */
+  abgrenzung?: boolean;
+  status: BlattStatus;
+  datum?: string;
+  aufgestelltVon?: string;
+  geprueftVon?: string;
+  geprueftAm?: string;
+  anmerkung?: string;
+  zeilen: AufmassblattZeile[];
+  skizzen?: Skizze[];
+}
+
+export interface ZeilenErgebnis {
+  /** Ergebnis des Ansatzes des Auftragnehmers */
+  original: ZeilenWert;
+  /** Ergebnis nach Prüfung (Korrektur, gestrichen = 0) */
+  geprueft: ZeilenWert;
+}
+
+export interface BlattAuswertung {
+  zeilen: Record<string, ZeilenErgebnis>;
+  /** Summen je Position */
+  positionen: Record<string, { original: string; geprueft: string; zeilen: number; ungeprueft: number }>;
+  fehlerhaft: boolean;
+}
+
+const istHilfe = (z: AufmassblattZeile) => !!z.hilfe;
+
+/** Rechnet ein Blatt: Ansätze des Auftragnehmers und nach Prüfung. Variablen gelten blattweit und aus dem LV. */
+export function blattAuswerten(lv: Leistungsverzeichnis, blatt: Aufmassblatt): BlattAuswertung {
+  const umg = lvUmgebung(lv);
+  const orig = ausmassAuswerten(blatt.zeilen, umg);
+  // Gestrichene Zeilen behalten ihren Wert für Variablen, zählen aber nicht
+  const gepr = ausmassAuswerten(blatt.zeilen.map((z) => ({ ...z, formel: z.korrektur?.trim() ? z.korrektur : z.formel })), umg);
+  const zeilen: Record<string, ZeilenErgebnis> = {};
+  const pos: Record<string, { o: bigint; g: bigint; n: number; u: number }> = {};
+  for (const z of blatt.zeilen) {
+    const o = orig.zeilen[z.id] ?? { fehler: 'nicht gerechnet' };
+    const g0 = gepr.zeilen[z.id] ?? { fehler: 'nicht gerechnet' };
+    const g: ZeilenWert = z.gestrichen ? { wert: '0.000' } : g0;
+    zeilen[z.id] = { original: o, geprueft: g };
+    const p = (pos[z.position] ??= { o: 0n, g: 0n, n: 0, u: 0 });
+    p.n++;
+    if (!z.geprueft && blatt.status !== 'geprueft') p.u++;
+    if (istHilfe(z)) continue;
+    if (o.wert !== undefined) p.o += toScaled(o.wert, 3);
+    if (g.wert !== undefined) p.g += toScaled(g.wert, 3);
+  }
+  const positionen: BlattAuswertung['positionen'] = {};
+  for (const [k, p] of Object.entries(pos)) positionen[k] = { original: fromScaled(p.o, 3), geprueft: fromScaled(p.g, 3), zeilen: p.n, ungeprueft: p.u };
+  return { zeilen, positionen, fehlerhaft: orig.fehlerhaft || gepr.fehlerhaft };
+}
+
+export const aufmassblaetter = (lv: Leistungsverzeichnis): Aufmassblatt[] => lv.abrechnung?.aufmassblaetter ?? [];
+
+/** Neues Blatt mit der nächsten freien Nummer (vierstellig) */
+export function neuesAufmassblatt(lv: Leistungsverzeichnis, daten: Partial<Omit<Aufmassblatt, 'id' | 'zeilen'>> = {}): Aufmassblatt {
+  lv.abrechnung ??= leereAbrechnung();
+  const liste = (lv.abrechnung.aufmassblaetter ??= []);
+  const max = Math.max(0, ...liste.map((b) => Number(b.nr.replace(/\D/g, '')) || 0));
+  const b: Aufmassblatt = { id: newId('ab'), nr: String(max + 1).padStart(4, '0'), status: 'offen', datum: new Date().toISOString().slice(0, 10), ...daten, zeilen: [] };
+  liste.push(b);
+  return b;
+}
+
+export function neueBlattZeile(position: string, formel = '', text?: string): AufmassblattZeile {
+  return { id: newId('az'), position, formel, ...(text ? { text } : {}) };
+}
+
+export interface BlattAuswahl {
+  /** Nur Blätter bis zu diesem Abrechnungszeitraum (Rechnungsnummer) */
+  bisRechnung?: number;
+  /** Abgrenzungsblätter einbeziehen (Standard: nein) */
+  mitAbgrenzung?: boolean;
+  /** Nur Blätter ohne Abrechnungszeitraum einbeziehen? (Standard: ja, wenn keine Grenze gesetzt) */
+  bauteil?: string;
+  blattIds?: string[];
+}
+
+/** Blätter nach Auswahl; ohne `bisRechnung` alle (auch noch keinem Zeitraum zugeordnete) */
+export function blaetterAuswaehlen(lv: Leistungsverzeichnis, a: BlattAuswahl = {}): Aufmassblatt[] {
+  return aufmassblaetter(lv).filter((b) =>
+    (a.mitAbgrenzung || !b.abgrenzung)
+    && (a.bisRechnung === undefined || (b.rechnungNr !== undefined && b.rechnungNr <= a.bisRechnung))
+    && (a.bauteil === undefined || (b.bauteil ?? '') === a.bauteil)
+    && (!a.blattIds || a.blattIds.includes(b.id)));
+}
+
+export interface SummenblattZeile {
+  key: string;
+  stichwort: string;
+  einheit?: string;
+  ep?: string;
+  auftragsmenge?: string;
+  original: string;
+  geprueft: string;
+  ungeprueft: number;
+  blaetter: { blattId: string; nr: string; bauteil?: string; original: string; geprueft: string }[];
+}
+
+/** Summenblatt: jede Position einmal mit der Summe aus den gewählten Blättern und deren Herkunft */
+export function summenblatt(lv: Leistungsverzeichnis, auswahl: BlattAuswahl = {}): { zeilen: SummenblattZeile[]; blaetter: Aufmassblatt[]; unbekannt: string[] } {
+  const blaetter = blaetterAuswaehlen(lv, auswahl);
+  const auswertungen = blaetter.map((b) => ({ b, a: blattAuswerten(lv, b) }));
+  const zeilen: SummenblattZeile[] = [];
+  const bekannt = new Set<string>();
+  for (const k of allePositionen(lv)) {
+    if (k.pos.einheit === undefined) continue;
+    const key = positionsSchluessel(k.nr, k.pos.mfv);
+    bekannt.add(key);
+    const teile = auswertungen.filter((x) => x.a.positionen[key]).map(({ b, a }) => ({ blattId: b.id, nr: b.nr, bauteil: b.bauteil, original: a.positionen[key]!.original, geprueft: a.positionen[key]!.geprueft, u: a.positionen[key]!.ungeprueft }));
+    if (!teile.length) continue;
+    zeilen.push({
+      key, stichwort: k.pos.stichwort ?? [k.pos.stichwortKurz, k.pos.stichwortLuecke].filter(Boolean).join(' '),
+      einheit: k.pos.einheit, ep: k.pos.einheitspreis, auftragsmenge: normalizeDecimal(k.pos.menge),
+      original: fromScaled(teile.reduce((s, t) => s + toScaled(t.original, 3), 0n), 3),
+      geprueft: fromScaled(teile.reduce((s, t) => s + toScaled(t.geprueft, 3), 0n), 3),
+      ungeprueft: teile.reduce((s, t) => s + t.u, 0),
+      blaetter: teile.map(({ u: _u, ...t }) => t),
+    });
+  }
+  const unbekannt = [...new Set(blaetter.flatMap((b) => b.zeilen.map((z) => z.position)).filter((p) => !bekannt.has(p)))];
+  return { zeilen, blaetter, unbekannt };
+}
+
+/**
+ * Übernimmt die Mengen aus den Aufmaßblättern in eine Rechnung (kumuliert bis zu ihrem
+ * Abrechnungszeitraum): eingereicht = Ansätze des Auftragnehmers, geprüft = nach Prüfung.
+ * Positionen ohne Blattzeilen behalten ihre bisherigen Mengen.
+ */
+export function mengenAusBlaettern(lv: Leistungsverzeichnis, r: Rechnung): number {
+  const s = summenblatt(lv, { bisRechnung: r.nr });
+  for (const z of s.zeilen) {
+    r.mengen[z.key] = { ...r.mengen[z.key], eingereicht: z.original, geprueft: z.geprueft, ausmass: undefined };
+  }
+  r.ausBlaettern = true;
+  return s.zeilen.length;
+}
+
+export interface MengenvergleichZeile {
+  key: string;
+  stichwort: string;
+  einheit?: string;
+  ep?: string;
+  auftrag?: string;
+  prognose?: string;
+  /** Aufmaß aller Blätter inkl. Abgrenzung (geprüft) */
+  aufmass?: string;
+  /** Zuletzt abgerechnete Menge */
+  abgerechnet?: string;
+  /** Aufmaß − Auftrag */
+  differenz?: string;
+  differenzProzent?: string;
+  /** Mehr- oder Minderkosten (Differenz × EP) */
+  differenzBetrag?: string;
+  /** Mengenänderung über dem Schwellenwert */
+  ueberSchwelle: boolean;
+}
+
+/**
+ * Mengenvergleich Auftrag – Prognose – Aufmaß – abgerechnet, mit Schwellenwert
+ * (z.B. 20 % Mengenänderung als Hinweis auf eine mögliche Preisanpassung).
+ */
+export function mengenvergleich(lv: Leistungsverzeichnis, optionen: { schwelleProzent?: string } = {}): { zeilen: MengenvergleichZeile[]; schwelleProzent: string; mehrkosten: string; minderkosten: string } {
+  const schwelle = toScaled(optionen.schwelleProzent ?? '20', 2);
+  const s = summenblatt(lv, { mitAbgrenzung: true });
+  const aufmass = new Map(s.zeilen.map((z) => [z.key, z.geprueft]));
+  const stand = abrechnungsstand(lv);
+  let mehr = 0n, minder = 0n;
+  const zeilen = stand.positionen.map((p): MengenvergleichZeile => {
+    const k = [...allePositionen(lv)].find((x) => positionsSchluessel(x.nr, x.pos.mfv) === p.key);
+    const abgerechnet = [...p.mengen].reverse().find((m) => m !== undefined);
+    const ist = aufmass.get(p.key) ?? abgerechnet;
+    const z: MengenvergleichZeile = { key: p.key, stichwort: p.stichwort, einheit: p.einheit, ep: p.ep, auftrag: normalizeDecimal(p.auftragsmenge), prognose: normalizeDecimal(k?.pos.prognoseMenge), aufmass: aufmass.get(p.key), abgerechnet, ueberSchwelle: false };
+    if (ist !== undefined) {
+      const a = toScaled(p.auftragsmenge ?? '0', 3);
+      const d = toScaled(ist, 3) - a;
+      z.differenz = fromScaled(d, 3);
+      if (a !== 0n) {
+        const proz = divRound(d * 10000n, a);
+        z.differenzProzent = fromScaled(proz, 2);
+        z.ueberSchwelle = (proz < 0n ? -proz : proz) > schwelle;
+      } else z.ueberSchwelle = d !== 0n;
+      const b = divRound(d * toScaled(p.ep ?? '0', 2), 1000n);
+      z.differenzBetrag = fromScaled(b, 2);
+      if (b > 0n) mehr += b; else minder += b;
+    }
+    return z;
+  });
+  return { zeilen, schwelleProzent: fromScaled(schwelle, 2), mehrkosten: fromScaled(mehr, 2), minderkosten: fromScaled(minder, 2) };
+}
+
+export interface KorrekturEintrag {
+  blattId: string;
+  blattNr: string;
+  zeileId: string;
+  position: string;
+  text?: string;
+  ansatz: string;
+  korrektur?: string;
+  gestrichen: boolean;
+  original?: string;
+  geprueft?: string;
+  differenz?: string;
+  vermerk?: string;
+}
+
+/** Alle korrigierten oder gestrichenen Zeilen mit Mengenänderung */
+export function korrekturprotokoll(lv: Leistungsverzeichnis, auswahl: BlattAuswahl = { mitAbgrenzung: true }): KorrekturEintrag[] {
+  const out: KorrekturEintrag[] = [];
+  for (const b of blaetterAuswaehlen(lv, auswahl)) {
+    const a = blattAuswerten(lv, b);
+    for (const z of b.zeilen) {
+      if (!z.gestrichen && !z.korrektur?.trim()) continue;
+      const e = a.zeilen[z.id]!;
+      out.push({
+        blattId: b.id, blattNr: b.nr, zeileId: z.id, position: z.position, text: z.text, ansatz: z.formel, korrektur: z.korrektur?.trim() || undefined,
+        gestrichen: !!z.gestrichen, original: e.original.wert, geprueft: e.geprueft.wert,
+        differenz: e.original.wert !== undefined && e.geprueft.wert !== undefined ? fromScaled(toScaled(e.geprueft.wert, 3) - toScaled(e.original.wert, 3), 3) : undefined,
+        vermerk: z.vermerk,
+      });
+    }
+  }
+  return out;
+}
+
+/** Noch nicht geprüfte Zeilen (Blätter, die nicht als Ganzes geprüft sind) */
+export function ungepruefteZeilen(lv: Leistungsverzeichnis): { blattId: string; blattNr: string; zeile: AufmassblattZeile }[] {
+  return aufmassblaetter(lv).filter((b) => b.status !== 'geprueft').flatMap((b) => b.zeilen.filter((z) => !z.geprueft).map((zeile) => ({ blattId: b.id, blattNr: b.nr, zeile })));
+}
+
+// ---------------------------------------------------------------------------
+// Formelkatalog: häufige Ansätze mit benannten Maßen
+
+export interface KatalogFormel {
+  id: string;
+  name: string;
+  gruppe: 'Fläche' | 'Körper' | 'Länge' | 'Erdbau';
+  parameter: { name: string; text: string }[];
+  /** Ansatz mit Parameternamen in geschweiften Klammern */
+  ansatz: string;
+}
+
+export const FORMELKATALOG: KatalogFormel[] = [
+  { id: 'rechteck', name: 'Rechteck', gruppe: 'Fläche', parameter: [{ name: 'l', text: 'Länge' }, { name: 'b', text: 'Breite' }], ansatz: '{l}*{b}' },
+  { id: 'dreieck', name: 'Dreieck', gruppe: 'Fläche', parameter: [{ name: 'g', text: 'Grundlinie' }, { name: 'h', text: 'Höhe' }], ansatz: '{g}*{h}/2' },
+  { id: 'trapez', name: 'Trapez', gruppe: 'Fläche', parameter: [{ name: 'a', text: 'Seite a' }, { name: 'c', text: 'Seite c' }, { name: 'h', text: 'Höhe' }], ansatz: '({a}+{c})/2*{h}' },
+  { id: 'kreis', name: 'Kreisfläche', gruppe: 'Fläche', parameter: [{ name: 'd', text: 'Durchmesser' }], ansatz: 'pi*({d}/2)^2' },
+  { id: 'kreisring', name: 'Kreisring', gruppe: 'Fläche', parameter: [{ name: 'D', text: 'Außendurchmesser' }, { name: 'd', text: 'Innendurchmesser' }], ansatz: 'pi/4*({D}^2-{d}^2)' },
+  { id: 'kreisausschnitt', name: 'Kreisausschnitt', gruppe: 'Fläche', parameter: [{ name: 'r', text: 'Radius' }, { name: 'w', text: 'Winkel in Grad' }], ansatz: 'pi*{r}^2*{w}/360' },
+  { id: 'wandflaeche', name: 'Wandfläche (Umfang × Höhe)', gruppe: 'Fläche', parameter: [{ name: 'l', text: 'Raumlänge' }, { name: 'b', text: 'Raumbreite' }, { name: 'h', text: 'Höhe' }], ansatz: '2*({l}+{b})*{h}' },
+  { id: 'umfang', name: 'Umfang Rechteck', gruppe: 'Länge', parameter: [{ name: 'l', text: 'Länge' }, { name: 'b', text: 'Breite' }], ansatz: '2*({l}+{b})' },
+  { id: 'kreisumfang', name: 'Kreisumfang', gruppe: 'Länge', parameter: [{ name: 'd', text: 'Durchmesser' }], ansatz: 'pi*{d}' },
+  { id: 'bogen', name: 'Kreisbogen', gruppe: 'Länge', parameter: [{ name: 'r', text: 'Radius' }, { name: 'w', text: 'Winkel in Grad' }], ansatz: 'pi*{r}*{w}/180' },
+  { id: 'diagonale', name: 'Diagonale / Schräge', gruppe: 'Länge', parameter: [{ name: 'a', text: 'Waagrecht' }, { name: 'b', text: 'Lotrecht' }], ansatz: 'wurzel({a}^2+{b}^2)' },
+  { id: 'quader', name: 'Quader', gruppe: 'Körper', parameter: [{ name: 'l', text: 'Länge' }, { name: 'b', text: 'Breite' }, { name: 'h', text: 'Höhe' }], ansatz: '{l}*{b}*{h}' },
+  { id: 'zylinder', name: 'Zylinder', gruppe: 'Körper', parameter: [{ name: 'd', text: 'Durchmesser' }, { name: 'h', text: 'Höhe' }], ansatz: 'pi*({d}/2)^2*{h}' },
+  { id: 'kegelstumpf', name: 'Kegelstumpf', gruppe: 'Körper', parameter: [{ name: 'D', text: 'Durchmesser unten' }, { name: 'd', text: 'Durchmesser oben' }, { name: 'h', text: 'Höhe' }], ansatz: 'pi*{h}/12*({D}^2+{D}*{d}+{d}^2)' },
+  { id: 'prisma', name: 'Prisma (Grundfläche × Länge)', gruppe: 'Körper', parameter: [{ name: 'A', text: 'Querschnittsfläche' }, { name: 'l', text: 'Länge' }], ansatz: '{A}*{l}' },
+  { id: 'pyramidenstumpf', name: 'Pyramidenstumpf', gruppe: 'Körper', parameter: [{ name: 'A1', text: 'Grundfläche unten' }, { name: 'A2', text: 'Grundfläche oben' }, { name: 'h', text: 'Höhe' }], ansatz: '{h}/3*({A1}+{A2}+wurzel({A1}*{A2}))' },
+  { id: 'kuenette', name: 'Künette mit Böschung', gruppe: 'Erdbau', parameter: [{ name: 'b', text: 'Sohlbreite' }, { name: 't', text: 'Tiefe' }, { name: 'n', text: 'Böschungsneigung 1:n' }, { name: 'l', text: 'Länge' }], ansatz: '({b}+{n}*{t})*{t}*{l}' },
+  { id: 'baugrube', name: 'Baugrube mit Böschung (allseitig)', gruppe: 'Erdbau', parameter: [{ name: 'l', text: 'Sohllänge' }, { name: 'b', text: 'Sohlbreite' }, { name: 't', text: 'Tiefe' }, { name: 'n', text: 'Böschungsneigung 1:n' }], ansatz: '{t}/6*({l}*{b}+({l}+2*{n}*{t})*({b}+2*{n}*{t})+4*({l}+{n}*{t})*({b}+{n}*{t}))' },
+  { id: 'mittelflaechen', name: 'Mittel aus zwei Querprofilen', gruppe: 'Erdbau', parameter: [{ name: 'A1', text: 'Querprofil 1' }, { name: 'A2', text: 'Querprofil 2' }, { name: 'l', text: 'Abstand' }], ansatz: '({A1}+{A2})/2*{l}' },
+];
+
+/** Setzt Maße in eine Katalogformel ein, z.B. Rechteck l=4,5 b=3 → „4,5*3“ */
+export function katalogAnsatz(f: KatalogFormel, werte: Record<string, string>): string {
+  return f.ansatz.replace(/\{(\w+)\}/g, (_, n: string) => {
+    const w = (werte[n] ?? '').trim();
+    if (!w) throw new Error(`${f.parameter.find((p) => p.name === n)?.text ?? n} fehlt`);
+    return /^[\d,.]+$/.test(w) ? w : `(${w})`;
+  });
+}

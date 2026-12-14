@@ -5,6 +5,11 @@ import {
   rechnungsUmgebung,
   formatDecimal,
   leereAbrechnung,
+  mengenAusBlaettern,
+  haftbriefWarnungen,
+  HAFTBRIEF_ARTEN,
+  rechnungsFristen,
+  summenblatt,
   nachtragAnlegen,
   nachtragssumme,
   newId,
@@ -17,6 +22,8 @@ import {
 } from '@ausschreibung/core';
 import { api } from './api';
 import { AusmassEditor } from './Ausmass';
+import { Aufmassblaetter, Mengenvergleich } from './Aufmassblaetter';
+import { RechnungsEinstellungen } from './RechnungsEinstellungen';
 
 interface Props {
   lv: Leistungsverzeichnis;
@@ -36,6 +43,11 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
   const [rechnungId, setRechnungId] = useState<string | null>(sortiert.at(-1)?.id ?? null);
   const [ausmassPos, setAusmassPos] = useState<string | null>(null);
   const [nurBelegt, setNurBelegt] = useState(false);
+  const [ansicht, setAnsicht] = useState<'rechnungen' | 'blaetter' | 'vergleich' | 'einstellungen'>('rechnungen');
+  const [blattPosition, setBlattPosition] = useState<string | undefined>();
+  const hatBlaetter = !!a.aufmassblaetter?.length;
+  const warnungen = useMemo(() => haftbriefWarnungen(lv), [lv]);
+  const datum = (d?: string) => (d ? d.split('-').reverse().join('.') : '');
   const r = sortiert.find((x) => x.id === rechnungId) ?? sortiert.at(-1);
   const umgebung = useMemo(() => (r ? rechnungsUmgebung(r, lv) : undefined), [r, lv]);
   const idx = r ? sortiert.indexOf(r) : -1;
@@ -56,6 +68,19 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
     if (mutate((d) => { id = rechnungAnlegen(d, art).id; })) setRechnungId(id);
   };
 
+  // Prüfpfad: aus welchen Blättern stammen die Mengen dieser Rechnung?
+  const herkunft = useMemo(() => {
+    if (!r || !hatBlaetter) return new Map<string, string[]>();
+    return new Map(summenblatt(lv, { bisRechnung: r.nr }).zeilen.map((z) => [z.key, z.blaetter.map((b) => b.nr)]));
+  }, [lv, r, hatBlaetter]);
+  const ausBlaettern = () => {
+    if (!r) return;
+    const belegt = Object.values(r.mengen).some((m) => m.eingereicht !== undefined || m.geprueft !== undefined || m.ausmass?.length);
+    if (belegt && !r.ausBlaettern && !confirm('Die Mengen der Positionen mit Aufmaßblättern werden überschrieben (eingereicht und geprüft). Fortfahren?')) return;
+    let n = 0;
+    if (mutate((d) => { const t = d.abrechnung?.rechnungen.find((y) => y.id === r.id); if (t) n = mengenAusBlaettern(d, t); })) meldung(`Mengen von ${n} Positionen aus den Aufmaßblättern übernommen.`);
+  };
+
   const positionen = stand.positionen.filter((p) => !nurBelegt || p.mengen[idx] !== undefined || (r?.mengen[p.key] !== undefined));
   const ausmassFuer = ausmassPos && r ? stand.positionen.find((p) => p.key === ausmassPos) : undefined;
 
@@ -73,6 +98,23 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
         </div>
       </section>
 
+      <nav className="tabs unteransicht">
+        <button className={ansicht === 'rechnungen' ? 'active' : ''} onClick={() => setAnsicht('rechnungen')}>Rechnungen, Regie, Nachträge</button>
+        <button className={ansicht === 'blaetter' ? 'active' : ''} onClick={() => setAnsicht('blaetter')}>Aufmaßblätter{hatBlaetter ? ` (${a.aufmassblaetter!.length})` : ''}</button>
+        <button className={ansicht === 'vergleich' ? 'active' : ''} onClick={() => setAnsicht('vergleich')}>Mengenvergleich</button>
+        <button className={ansicht === 'einstellungen' ? 'active' : ''} onClick={() => setAnsicht('einstellungen')}>Rechnungsangaben, Preisgleitung, Haftbriefe</button>
+      </nav>
+      {warnungen.length > 0 && (
+        <p className="hinweis-box">
+          {warnungen.map((w) => `${HAFTBRIEF_ARTEN[w.haftbrief.art]} ${w.haftbrief.bank}${w.haftbrief.nummer ? ` Nr. ${w.haftbrief.nummer}` : ''}: ${w.status === 'abgelaufen' ? `seit ${datum(w.haftbrief.gueltigBis)} abgelaufen` : `läuft am ${datum(w.haftbrief.gueltigBis)} ab`}`).join(' · ')}
+        </p>
+      )}
+      {ansicht === 'einstellungen' && <RechnungsEinstellungen lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} />}
+
+      {ansicht === 'blaetter' && <section><Aufmassblaetter lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} position={blattPosition} onPositionZuruecksetzen={() => setBlattPosition(undefined)} /></section>}
+      {ansicht === 'vergleich' && <section><Mengenvergleich lv={lv} /></section>}
+
+      {ansicht === 'rechnungen' && <>
       <section>
         <h3>Rechnungen</h3>
         <div className="row center">
@@ -87,6 +129,8 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
             <button className="btn small" onClick={() => neueRechnung('teil')}>+ Teilrechnung</button>
             <button className="btn small" onClick={() => neueRechnung('schluss')}>+ Schlussrechnung</button>
           </>}
+          <span className="spacer" />
+          {sortiert.length > 0 && <a className="btn small" href={api.exportUrl(lv.id, 'leistungsmeldung-xlsx')} title="Leistung je Leistungsgruppe und Abrechnungsperiode">Leistungsmeldung</a>}
         </div>
         {!r && <p className="muted">Noch keine Rechnungen. Legen Sie eine Teilrechnung an und tragen Sie die kumulierten Mengen ein (die Mengen der vorigen Rechnung werden übernommen).</p>}
         {r && erg && (
@@ -99,9 +143,25 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
               </label>
               <label className="inline">Datum<input type="date" disabled={!schreibrecht} value={r.datum ?? ''} onChange={(e) => rAendern((t) => { t.datum = e.target.value || undefined; })} /></label>
               <label className="inline">Leistung bis<input type="date" disabled={!schreibrecht} value={r.leistungBis ?? ''} onChange={(e) => rAendern((t) => { t.leistungBis = e.target.value || undefined; })} /></label>
+              <label className="inline">Rechnungs-Nr. AN<input className="w8" disabled={!schreibrecht} defaultValue={r.rechnungsNrAn ?? ''} key={`${r.id}nr`} onBlur={(e) => rAendern((t) => { t.rechnungsNrAn = e.target.value.trim() || undefined; })} /></label>
+              <label className="inline">Eingang<input type="date" disabled={!schreibrecht} value={r.eingangAm ?? ''} onChange={(e) => rAendern((t) => { t.eingangAm = e.target.value || undefined; })} /></label>
+              <label className="inline">Leistung von<input type="date" disabled={!schreibrecht} value={r.leistungVon ?? ''} onChange={(e) => rAendern((t) => { t.leistungVon = e.target.value || undefined; })} /></label>
+              {a.preisgleitung?.aktiv && <label className="inline" title="Leistungsmonat für die Preisgleitung (sonst aus „Leistung bis“)">Index-Monat<input type="month" disabled={!schreibrecht} value={r.preisgleitungMonat ?? ''} onChange={(e) => rAendern((t) => { t.preisgleitungMonat = e.target.value || undefined; })} /></label>}
+              {!!a.haftbriefe?.length && (
+                <label className="inline">Rücklass-Ablöse
+                  <select disabled={!schreibrecht} value={r.haftbriefId ?? ''} onChange={(e) => rAendern((t) => { t.haftbriefId = e.target.value || undefined; })}>
+                    <option value="">kein Haftbrief</option>
+                    {a.haftbriefe.filter((h) => !h.zurueckgegeben || h.id === r.haftbriefId).map((h) => <option key={h.id} value={h.id}>{HAFTBRIEF_ARTEN[h.art]} {h.bank} ({dez(h.betrag)} €)</option>)}
+                  </select>
+                </label>
+              )}
               <label className="inline">Betrag netto lt. AN<input className="num w8" disabled={!schreibrecht} defaultValue={r.betragAn?.replace('.', ',') ?? ''} key={r.id} onBlur={(e) => rAendern((t) => { t.betragAn = zahlFeld(e.target.value); })} /></label>
               <span className="spacer" />
+              {schreibrecht && hatBlaetter && <button className="btn small" onClick={ausBlaettern} title="Kumulierte Mengen aller Aufmaßblätter bis zu diesem Abrechnungszeitraum übernehmen">Mengen aus Aufmaßblättern</button>}
+              {hatBlaetter && <a className="btn small" href={api.exportUrl(lv.id, 'summenblatt-pdf', `?nr=${r.nr}`)} target="_blank" rel="noreferrer">Summenblatt</a>}
               <a className="btn small" href={api.exportUrl(lv.id, 'rechnung-pdf', `?nr=${r.nr}`)} target="_blank" rel="noreferrer">PDF</a>
+              <a className="btn small" href={api.exportUrl(lv.id, 'rechnung-pdf', `?nr=${r.nr}&deckblatt=1`)} target="_blank" rel="noreferrer">Deckblatt</a>
+              <a className="btn small" href={api.exportUrl(lv.id, 'ebinterface', `?nr=${r.nr}`)} title="E-Rechnung im Format ebInterface 6.1 (Periode dieser Rechnung)">E-Rechnung</a>
               <a className="btn small" href={api.exportUrl(lv.id, 'ausmass-pdf', `?nr=${r.nr}`)} target="_blank" rel="noreferrer" title="Ausmaßblätter des Auftragnehmers zu dieser Rechnung">Ausmaßblätter</a>
               {schreibrecht && r.id === sortiert.at(-1)?.id && (
                 <button className="btn small danger" onClick={() => { if (confirm('Diese Rechnung löschen?')) { aendern((x) => { x.rechnungen = x.rechnungen.filter((y) => y.id !== r.id); }); setRechnungId(null); } }}>Löschen</button>
@@ -133,6 +193,7 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
                               <span className="mengen-feld">
                                 <input key={`${r.id}e${p.key}${m?.eingereicht ?? ''}`} className="num w8" disabled={!schreibrecht || !!ausmass} defaultValue={ausmass ? formatDecimal(ausmass, 3) : m?.eingereicht?.replace('.', ',') ?? ''} onBlur={(e) => mengeSetzen(p.key, 'eingereicht', e.target.value)} />
                                 <button className={`btn tiny ${ausmass ? 'primary' : ''}`} title="Ausmaß (Rechenansätze)" onClick={() => setAusmassPos(p.key)}>∑</button>
+                                {herkunft.get(p.key) && <button className="btn tiny" title={`Aufmaßblätter: ${herkunft.get(p.key)!.join(', ')}`} onClick={() => { setBlattPosition(p.key); setAnsicht('blaetter'); }}>Bl.</button>}
                               </span>
                             </td>
                             <td className="num">
@@ -150,13 +211,22 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
                 <tbody>
                   <tr><td>Leistung LV-Positionen</td><td className="num">{dez(erg.leistungPositionen)}</td></tr>
                   <tr><td>Regieleistungen</td><td className="num">{dez(erg.leistungRegie)}</td></tr>
+                  {erg.zuschlaege.map((z) => (
+                    <tr key={z.id}><td>{z.bezeichnung} {dez(z.prozent)} %{z.entfallen && <span className="small zero"> entfällt (Mindergrenze)</span>}{z.begrenzt && <span className="small muted"> begrenzt auf {dez(z.basis)}</span>}</td><td className="num">{dez(z.betrag)}</td></tr>
+                  ))}
                   <tr><td>Nachlass {dez(erg.nachlassProzent)} %</td><td className="num">{dez(erg.nachlass)}</td></tr>
+                  {a.preisgleitung?.aktiv && (
+                    <tr title={erg.preisgleitungPerioden.map((p) => `${p.nr}. Periode ${p.monat ?? ''}: ${p.aenderungen.map((x) => `${x.index} ${dez(x.aenderungProzent)} % → wirksam ${dez(x.wirksamProzent)} %`).join(', ')} ${p.fehler.join(', ')}`).join('\n')}>
+                      <td>Preisgleitung kumuliert{erg.preisgleitungPerioden.some((p) => p.fehler.length) && <span className="small zero"> (Indexwerte fehlen)</span>}</td><td className="num">{dez(erg.preisgleitung)}</td>
+                    </tr>
+                  )}
                   <tr className="sum"><td>Gesamtleistung netto</td><td className="num">{dez(erg.gesamtleistung)}</td></tr>
-                  <tr><td>{erg.ruecklassArt} {dez(erg.ruecklassProzent)} %</td><td className="num">{dez(erg.ruecklass)}</td></tr>
+                  <tr><td>{erg.ruecklassArt} {dez(erg.ruecklassProzent)} %{erg.ruecklassAbgeloest && <span className="small muted"> ({dez(erg.ruecklassAbgeloest)} durch Haftbrief abgelöst)</span>}</td><td className="num">{dez(erg.ruecklass)}</td></tr>
                   <tr><td>abzügl. bisherige Rechnungen</td><td className="num">{dez(erg.bisherige)}</td></tr>
                   <tr className="sum"><td>Rechnungsbetrag netto</td><td className="num">{dez(erg.netto)}</td></tr>
                   <tr><td>USt {dez(erg.ustProzent, 0)} %</td><td className="num">{dez(erg.ust)}</td></tr>
                   <tr className="sum"><td>Rechnungsbetrag brutto</td><td className="num">{dez(erg.brutto)}</td></tr>
+                  {(() => { const f = rechnungsFristen(a.rechnungsangaben, r); return f.faelligAm ? <tr><td colSpan={2} className="small">Zahlbar bis {datum(f.faelligAm)}{f.skontoBis ? `, ${dez(a.rechnungsangaben?.skontoProzent)} % Skonto bis ${datum(f.skontoBis)}` : ''}</td></tr> : null; })()}
                   {erg.betragAn !== undefined && <tr><td>Differenz zu AN ({dez(erg.betragAn)})</td><td className={`num ${erg.differenzAn?.startsWith('-') ? 'zero' : ''}`}>{dez(erg.differenzAn)}</td></tr>}
                   {erg.mehrmengen.length > 0 && <tr><td colSpan={2} className="zero small">Mehrmengen: {erg.mehrmengen.map((x) => x.pos).join(', ')}</td></tr>}
                   {erg.korrigiert.length > 0 && <tr><td colSpan={2} className="small">Bei der Prüfung korrigiert: {erg.korrigiert.length} Position(en)</td></tr>}
@@ -226,6 +296,8 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
         </table>
         {schreibrecht && <button className="btn small" onClick={() => { const b = prompt('Bezeichnung des Nachtrags'); if (b) mutate((d) => { nachtragAnlegen(d, b); }); }}>+ Nachtrag</button>}
       </section>
+
+      </>}
 
       {ausmassFuer && r && (
         <div className="modal-bg" onClick={() => setAusmassPos(null)}>

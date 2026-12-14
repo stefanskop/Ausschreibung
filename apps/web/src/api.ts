@@ -220,7 +220,7 @@ export const api = {
   kosten: (projektId: string) => fetch(`/api/projekte/${projektId}/kosten`).then(json<{ projekt: Projekt; plan: Kostenplan; verfolgung: Kostenverfolgung }>),
   kostenplanSpeichern: (projektId: string, plan: Kostenplan) => post(`/api/projekte/${projektId}/kostenplan`, plan, 'PUT').then(json<Projekt>),
   auftrag: (id: string, bieterId: string) => post(`/api/lvs/${id}/auftrag`, { bieterId }).then(json<StoredLv>),
-  exportUrl: (id: string, format: 'onlv' | 'onlb' | 'xlsx' | 'pdf' | 'docx' | 'x81' | 'x83' | 'x84' | 'x86' | 'preisspiegel-xlsx' | 'preisspiegel-pdf' | 'preisspiegel-lg-pdf' | 'rechnung-pdf' | 'vergabevermerk-pdf' | 'vergabevermerk-docx' | 'ausmass-pdf' | 'kalkulation-xlsx' | 'abc-xlsx' | 'oeffnungsprotokoll-pdf' | 'oeffnungsprotokoll-docx', query = '') => `/api/lvs/${id}/export/${format}${query}`,
+  exportUrl: (id: string, format: 'onlv' | 'onlb' | 'xlsx' | 'pdf' | 'docx' | 'x81' | 'x83' | 'x84' | 'x86' | 'preisspiegel-xlsx' | 'preisspiegel-pdf' | 'preisspiegel-lg-pdf' | 'rechnung-pdf' | 'vergabevermerk-pdf' | 'vergabevermerk-docx' | 'ausmass-pdf' | 'kalkulation-xlsx' | 'abc-xlsx' | 'oeffnungsprotokoll-pdf' | 'oeffnungsprotokoll-docx' | 'aufmassblaetter-pdf' | 'summenblatt-pdf' | 'summenblatt-xlsx' | 'mengenvergleich-xlsx' | 'ebinterface' | 'leistungsmeldung-xlsx', query = '') => `/api/lvs/${id}/export/${format}${query}`,
 };
 
 /** „Straße 1, 4020 Linz“ → Teile */
