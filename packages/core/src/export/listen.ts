@@ -1,11 +1,12 @@
 /** Ausschreibungslisten als PDF: wesentliche Positionen, Zusatzpositionen, Lückentexte, Schuttmassenberechnung */
 import { LUECKEN_ARTEN, lueckentexte, schuttmassen, wesentlichePositionen, zusatzpositionen, type ListenPosition } from '../ausschreibungslisten.js';
 import type { Leistungsverzeichnis } from '../model.js';
+import { vergabeAnmerkungen } from '../vergabe.js';
 import { formatDecimal } from '../util/decimal.js';
 import { pdfAusDefinition } from './pdf.js';
 
-export type ListenArt = 'wesentlich' | 'zusatz' | 'luecken' | 'schutt';
-export const LISTEN_TITEL: Record<ListenArt, string> = { wesentlich: 'Wesentliche Positionen', zusatz: 'Zusatzpositionen', luecken: 'Lückentexte', schutt: 'Schuttmassenberechnung' };
+export type ListenArt = 'wesentlich' | 'zusatz' | 'luecken' | 'schutt' | 'anmerkungen';
+export const LISTEN_TITEL: Record<ListenArt, string> = { wesentlich: 'Wesentliche Positionen', zusatz: 'Zusatzpositionen', luecken: 'Lückentexte', schutt: 'Schuttmassenberechnung', anmerkungen: 'Anmerkungen zu den Angeboten' };
 
 const GRAU = '#6b7280';
 const f3 = (v?: string) => (v === undefined ? '' : formatDecimal(v, 3));
@@ -27,7 +28,18 @@ export async function exportAusschreibungslistePdf(lv: Leistungsverzeichnis, art
   ];
   if (art === 'wesentlich') content.push(positionsTabelle(wesentlichePositionen(lv)));
   else if (art === 'zusatz') content.push(positionsTabelle(zusatzpositionen(lv)));
-  else if (art === 'luecken') {
+  else if (art === 'anmerkungen') {
+    const z = vergabeAnmerkungen(lv);
+    content.push(z.length ? {
+      table: {
+        headerRows: 1, widths: [90, 55, 120, 50, '*'],
+        body: [kopf('Bieter', 'Pos.-Nr.', 'Kurztext', 'EP', 'Anmerkung'), ...z.map((a, i) => [
+          i && z[i - 1]!.bieter === a.bieter ? '' : { text: a.bieter, bold: true }, a.schluessel ?? { text: 'Angebot', italics: true, color: GRAU }, a.stichwort ?? '',
+          r(a.ep ? formatDecimal(a.ep, 2) : ''), a.anmerkung])],
+      },
+      layout: 'lightHorizontalLines',
+    } : { text: 'Keine Anmerkungen erfasst.', italics: true });
+  } else if (art === 'luecken') {
     const z = lueckentexte(lv);
     content.push(z.length ? {
       table: {

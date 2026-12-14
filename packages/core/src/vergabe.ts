@@ -615,3 +615,47 @@ export function angebotsWertung(lv: Leistungsverzeichnis, a: Angebot, basis?: Me
   const nl = nlLg + nlLv;
   return { summe: fromScaled(summe, 2), nachlass: fromScaled(nl, 2), netto: fromScaled(summe + nl, 2), nachlassText: texte.join('; ') || '0', lg: lgOut };
 }
+
+/** LG-Nachlässe aus Text, z.B. „01: 3; 03: -1,5“ (negativ = Aufschlag); leer = keine */
+export function lgNachlaesseLesen(text: string): Record<string, NachlassAngabe> | undefined {
+  const out: Record<string, NachlassAngabe> = {};
+  for (const teil of text.split(/[;\n]+/)) {
+    const m = /^\s*(\d+)\s*[:=]\s*(-?[\d.,]+)\s*%?\s*$/.exec(teil);
+    if (!m) continue;
+    const p = normalizeDecimal(m[2]!.replace(',', '.'));
+    if (p && toScaled(p, 4) !== 0n) out[m[1]!.padStart(2, '0')] = { prozent: p };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+export function lgNachlaesseText(n: Record<string, NachlassAngabe> | undefined): string {
+  return Object.entries(n ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([lg, x]) => `${lg}: ${(x.prozent ?? [x.pa1 && `L ${x.pa1}`, x.pa2 && `S ${x.pa2}`].filter(Boolean).join(' ')).replace('.', ',')}`).join('; ');
+}
+
+export interface AnmerkungsZeile {
+  bieter: string;
+  /** leer = Anmerkung zum ganzen Angebot */
+  schluessel?: string;
+  stichwort?: string;
+  ep?: string;
+  anmerkung: string;
+}
+
+/** Alle Anmerkungen zu den Angeboten und zu einzelnen Preisen (für Aufklärungsgespräche) */
+export function vergabeAnmerkungen(lv: Leistungsverzeichnis): AnmerkungsZeile[] {
+  const v = lv.vergabe;
+  if (!v) return [];
+  const pos = new Map([...allePositionen(lv)].map((k) => [positionsSchluessel(k.nr, k.pos.mfv), k.pos]));
+  const out: AnmerkungsZeile[] = [];
+  for (const b of v.bieter) {
+    const a = v.angebote.find((x) => x.bieterId === b.id);
+    if (!a) continue;
+    if (a.anmerkung) out.push({ bieter: b.name, anmerkung: a.anmerkung });
+    for (const [key, p] of Object.entries(a.preise).sort(([x], [y]) => x.localeCompare(y))) {
+      if (!p.anmerkung) continue;
+      const q = pos.get(key);
+      out.push({ bieter: b.name, schluessel: key, stichwort: q?.stichwort ?? q?.stichwortKurz, ep: p.ep, anmerkung: p.anmerkung });
+    }
+  }
+  return out;
+}

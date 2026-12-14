@@ -112,3 +112,26 @@ describe('Ausgaben', () => {
     expect((await exportAbcXlsx(lv)).length).toBeGreaterThan(1000);
   });
 });
+
+describe('LG-Nachlässe und Anmerkungen', () => {
+  it('liest und schreibt LG-Nachlässe als Text', async () => {
+    const { lgNachlaesseLesen, lgNachlaesseText } = await import('../src/index.js');
+    const n = lgNachlaesseLesen('1: 3; 03 = -1,5 %; x: 2; 04: 0');
+    expect(n).toEqual({ '01': { prozent: '3' }, '03': { prozent: '-1.5' } });
+    expect(lgNachlaesseText(n)).toBe('01: 3; 03: -1,5');
+    expect(lgNachlaesseLesen('  ')).toBeUndefined();
+  });
+
+  it('sammelt Anmerkungen je Angebot und Preis und gibt sie als PDF aus', async () => {
+    const { vergabeAnmerkungen } = await import('../src/index.js');
+    const { exportAusschreibungslistePdf } = await import('../src/export/listen.js');
+    const lv = lvMitAngeboten();
+    lv.vergabe!.angebote[0]!.anmerkung = 'Aufklärung angefordert';
+    lv.vergabe!.angebote[0]!.preise['033301A1']!.anmerkung = 'EP sehr niedrig';
+    expect(vergabeAnmerkungen(lv)).toEqual([
+      { bieter: 'Alpha', anmerkung: 'Aufklärung angefordert' },
+      { bieter: 'Alpha', schluessel: '033301A1', stichwort: expect.any(String), ep: '80', anmerkung: 'EP sehr niedrig' },
+    ]);
+    expect((await exportAusschreibungslistePdf(lv, 'anmerkungen')).subarray(0, 5).toString()).toBe('%PDF-');
+  });
+});
