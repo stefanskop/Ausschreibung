@@ -8,7 +8,7 @@
 import { rechnungsMenge } from './abrechnung.js';
 import { blaetterAuswaehlen, blattAuswerten, type BlattAuswahl } from './aufmassblatt.js';
 import { zaehltZurSumme } from './calc.js';
-import { leereKalkulation, mittellohn, positionsPreis, type KomponentenArt } from './kalkulation.js';
+import { leereKalkulation, mittellohn, positionsPreis, umlagenRechnen, type KomponentenArt } from './kalkulation.js';
 import { allePositionen } from './lv-ops.js';
 import { newId, type Leistungsverzeichnis, type Position } from './model.js';
 import { divRound, fromScaled, toScaled } from './util/decimal.js';
@@ -396,5 +396,91 @@ export function angebotsStatistik(eintraege: AngebotsbuchEintrag[]): { jeStatus:
   return {
     jeStatus: Object.fromEntries(Object.entries(jeStatus).map(([k, v]) => [k, { anzahl: v.anzahl, summe: fromScaled(v.s, 2) }])) as Record<AngebotsStatus, { anzahl: number; summe: string }>,
     ...(entschieden ? { trefferquote: (jeStatus.beauftragt.anzahl * 100 / entschieden).toFixed(1) } : {}),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Deckungsbeiträge, Umlageverfolgung und Bauerlösabgrenzung
+
+export interface DeckungsbeitragZeile {
+  key: string;
+  lg: string;
+  stichwort?: string;
+  einheit?: string;
+  /** Auftragsmenge (LV) */
+  menge: string;
+  /** Leistungsmenge zum Stichtag */
+  leistung: string;
+  /** Einheitspreis des LV (Angebots-/Auftragspreis) */
+  ep: string;
+  /** Einzelkosten je Einheit (Lohn + Sonstiges ohne Zuschläge) */
+  kosten: string;
+  /** Deckungsbeitrag je Einheit = EP − Einzelkosten */
+  db: string;
+  dbProzent?: string;
+  /** Deckungsbeitrag × Auftragsmenge */
+  dbAuftrag: string;
+  /** Kalkulierter EP vor Umlagen */
+  epKalkuliert: string;
+  /** Änderung des EP durch Umlagen (je Einheit) */
+  umlage: string;
+  /** Umlage × Leistungsmenge = durch Umlagen vorgezogener (+) bzw. zurückgehaltener (−) Erlös */
+  umlageLeistung: string;
+}
+
+export interface Deckungsbeitraege {
+  zeilen: DeckungsbeitragZeile[];
+  auftrag: string;
+  kosten: string;
+  db: string;
+  dbProzent?: string;
+  /** Leistung zu Einheitspreisen */
+  leistung: string;
+  /** Rückstellungsbetrag = Σ Umlage × Leistungsmenge (positiv: Erlös zum Stichtag durch Umlagen zu hoch) */
+  rueckstellung: string;
+  /** Bereinigte Leistung = Leistung − Rückstellungsbetrag (Bauerlösabgrenzung) */
+  leistungBereinigt: string;
+}
+
+/**
+ * Deckungsbeitragsliste je Position (EP − Einzelkosten der Kalkulation) mit Umlageverfolgung:
+ * Umlagen verschieben Erlös zwischen Positionen; werden die begünstigten Positionen früher
+ * gebaut, ist die Leistung zum Stichtag zu hoch. Der Rückstellungsbetrag gleicht das aus.
+ */
+export function deckungsbeitraege(lv: Leistungsverzeichnis): Deckungsbeitraege {
+  const kalk = lv.kalkulation;
+  const zeilen: DeckungsbeitragZeile[] = [];
+  let auftrag = 0n, kosten = 0n, leistung = 0n, rueck = 0n;
+  if (!kalk) return { zeilen, auftrag: '0.00', kosten: '0.00', db: '0.00', leistung: '0.00', rueckstellung: '0.00', leistungBereinigt: '0.00' };
+  const ml = mittellohn(kalk.grundlagen);
+  const umlagen = umlagenRechnen(lv).preise;
+  const lmenge = mengenquelle(lv, 'leistung');
+  for (const k of allePositionen(lv)) {
+    const pk = kalk.positionen[k.pos.id];
+    if (!pk || k.pos.einheit === undefined || !zaehltZurSumme(k.pos)) continue;
+    const key = positionsSchluessel(k.nr, k.pos.mfv);
+    const pp = positionsPreis(kalk.grundlagen, pk, ml);
+    const u = umlagen.get(k.pos.id);
+    const ep = toScaled(k.pos.einheitspreis ?? u?.ep ?? pp.ep, 2);
+    const ek4 = toScaled(pp.kostenLohn, 4) + toScaled(pp.kostenSonstiges, 4);
+    const db4 = ep * 100n - ek4;
+    const m = toScaled(k.pos.menge ?? '0', 3);
+    const l = toScaled(lmenge(key, k.pos) ?? '0', 3);
+    const delta = toScaled(u?.delta ?? '0', 2);
+    const ul = divRound(delta * l, 1000n);
+    const a = divRound(ep * m, 1000n), e = divRound(ek4 * m, 10n ** 5n);
+    auftrag += a; kosten += e; rueck += ul;
+    leistung += divRound(ep * l, 1000n);
+    zeilen.push({
+      key, lg: k.lg.nr, stichwort: k.pos.stichwort ?? k.pos.stichwortKurz, einheit: k.pos.einheit, menge: fromScaled(m, 3), leistung: fromScaled(l, 3),
+      ep: fromScaled(ep, 2), kosten: fromScaled(divRound(ek4, 100n), 2), db: fromScaled(divRound(db4, 100n), 2),
+      ...(ep > 0n ? { dbProzent: fromScaled(divRound(db4 * 100n, ep), 2) } : {}),
+      dbAuftrag: fromScaled(a - e, 2), epKalkuliert: pp.ep, umlage: fromScaled(delta, 2), umlageLeistung: fromScaled(ul, 2),
+    });
+  }
+  return {
+    zeilen, auftrag: fromScaled(auftrag, 2), kosten: fromScaled(kosten, 2), db: fromScaled(auftrag - kosten, 2),
+    ...(auftrag > 0n ? { dbProzent: fromScaled(divRound((auftrag - kosten) * 10000n, auftrag), 2) } : {}),
+    leistung: fromScaled(leistung, 2), rueckstellung: fromScaled(rueck, 2), leistungBereinigt: fromScaled(leistung - rueck, 2),
   };
 }

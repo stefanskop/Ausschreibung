@@ -407,3 +407,4 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .haftbriefe tr.hb-laeuftAb td { background: #fff4d6; }
 .haftbriefe tr.hb-abgelaufen td { background: #fde8e8; }
 .haftbriefe tr.hb-zurueckgegeben td { color: #888; }
+.deckungsbeitraege tr.negativ td { color: #b91c1c; }

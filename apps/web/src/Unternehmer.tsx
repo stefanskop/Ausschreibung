@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   allePositionen, ANGEBOTS_STATUS, controllingAuswerten, formatDecimal, KOSTEN_ARTEN, neueBuchung, normalizeDecimal, NU_STATUS, nuAnfrageAnlegen,
-  nuPreisspiegel, nuPreiseAusLv, nuPreiseUebernehmen, positionsSchluessel, stundenvorgabe, stundenvorgabeBlaetter, zusammenstellung,
+  nuPreisspiegel, nuPreiseAusLv, nuPreiseUebernehmen, positionsSchluessel, stundenvorgabe, stundenvorgabeBlaetter, deckungsbeitraege, zusammenstellung,
   type Angebotsdaten, type AngebotsStatus, type Controlling, type IstBuchung, type KostenArt, type Leistungsverzeichnis, type Lieferant, type NuAnfrage, type NuAnfrageStatus,
 } from '@ausschreibung/core';
 import { api, stammdaten } from './api';
@@ -306,7 +306,46 @@ function SollIst({ lv, schreibrecht, mutate }: Props) {
           </table>
         )}
       </section>
+      <Deckungsbeitraege lv={lv} />
     </>
+  );
+}
+
+/** Deckungsbeitragsliste mit Umlageverfolgung und Rückstellungsbetrag */
+function Deckungsbeitraege({ lv }: { lv: Leistungsverzeichnis }) {
+  const d = useMemo(() => deckungsbeitraege(lv), [lv]);
+  const [nurUmlage, setNurUmlage] = useState(false);
+  if (!d.zeilen.length) return null;
+  const zeilen = nurUmlage ? d.zeilen.filter((z) => Number(z.umlage) !== 0) : d.zeilen;
+  const hatUmlagen = d.zeilen.some((z) => Number(z.umlage) !== 0);
+  return (
+    <section>
+      <div className="row center wrap">
+        <h3>Deckungsbeiträge und Umlageverfolgung</h3>
+        {hatUmlagen && <label className="inline"><input type="checkbox" checked={nurUmlage} onChange={(e) => setNurUmlage(e.target.checked)} /> nur Positionen mit Umlage</label>}
+        <span className="spacer" />
+        <a className="btn small" href={api.exportUrl(lv.id, 'deckungsbeitrag-xlsx')}>Excel</a>
+      </div>
+      <div className="kennzahlen">
+        <div><span className="muted small">Deckungsbeitrag Auftrag</span><strong>{dez(d.db)} €</strong>{d.dbProzent && <span className="small">{dez(d.dbProzent)} % vom Auftrag</span>}</div>
+        <div><span className="muted small">Leistung zum Stichtag</span><strong>{dez(d.leistung)} €</strong></div>
+        {hatUmlagen && <div title="Umlage je Einheit × Leistungsmenge: so viel Erlös ist durch die Umlagen vorgezogen (+) bzw. zurückgehalten (−)"><span className="muted small">Rückstellungsbetrag</span><strong>{dez(d.rueckstellung)} €</strong></div>}
+        {hatUmlagen && <div><span className="muted small">bereinigte Leistung</span><strong>{dez(d.leistungBereinigt)} €</strong></div>}
+      </div>
+      <table className="grid deckungsbeitraege">
+        <thead><tr><th>Pos.-Nr.</th><th>Kurztext</th><th>EH</th><th className="num">Menge</th><th className="num">Leistung</th><th className="num">EP</th><th className="num">Einzelkosten</th><th className="num">DB je EH</th><th className="num">DB %</th><th className="num">DB Auftrag</th>{hatUmlagen && <><th className="num">Umlage je EH</th><th className="num">Umlage × Leistung</th></>}</tr></thead>
+        <tbody>
+          {zeilen.map((z) => (
+            <tr key={z.key} className={Number(z.db) < 0 ? 'negativ' : ''}>
+              <td>{z.key}</td><td>{z.stichwort}</td><td>{z.einheit}</td><td className="num">{dez(z.menge, 3)}</td><td className="num">{dez(z.leistung, 3)}</td>
+              <td className="num">{dez(z.ep)}</td><td className="num">{dez(z.kosten)}</td><td className="num">{dez(z.db)}</td><td className="num">{z.dbProzent ? dez(z.dbProzent) : ''}</td><td className="num">{dez(z.dbAuftrag)}</td>
+              {hatUmlagen && <><td className="num">{Number(z.umlage) ? dez(z.umlage) : ''}</td><td className="num">{Number(z.umlageLeistung) ? dez(z.umlageLeistung) : ''}</td></>}
+            </tr>
+          ))}
+          <tr className="summe"><td colSpan={5}>Summe</td><td className="num">{dez(d.auftrag)}</td><td className="num">{dez(d.kosten)}</td><td /><td className="num">{d.dbProzent ? dez(d.dbProzent) : ''}</td><td className="num">{dez(d.db)}</td>{hatUmlagen && <><td /><td className="num">{dez(d.rueckstellung)}</td></>}</tr>
+        </tbody>
+      </table>
+    </section>
   );
 }
 
