@@ -4,7 +4,8 @@
 import ExcelJS from 'exceljs';
 import type { Leistungsverzeichnis } from '../model.js';
 import { formatDecimal } from '../util/decimal.js';
-import { preisspiegel, type Preisspiegel } from '../vergabe.js';
+import { positionsSchluessel, preisspiegel, type Mengenbasis, type Preisspiegel } from '../vergabe.js';
+import { allePositionen } from '../lv-ops.js';
 import { pdfAusDefinition } from './pdf.js';
 import { abcAnalyse } from '../wertung.js';
 
@@ -118,47 +119,106 @@ export async function exportPreisspiegelLgPdf(lv: Leistungsverzeichnis, ps: Prei
   });
 }
 
-export async function exportPreisspiegelPdf(lv: Leistungsverzeichnis, ps: Preisspiegel = preisspiegel(lv)): Promise<Buffer> {
+export interface PreisspiegelDruckOptionen {
+  /** Vergleichsmenge: LV- oder Prognosemenge */
+  mengenbasis?: Mengenbasis;
+  /** nur diese Leistungsgruppen */
+  lgs?: string[];
+  /** nur diese Bieter (IDs); Rang bleibt wie im ganzen Preisspiegel */
+  bieter?: string[];
+  /** Druckvariante: 4 Bieter je Seite im Hochformat oder 6 im Querformat */
+  variante?: 'hoch4' | 'quer6';
+  /** Positionsauswahl von/bis (Positionsschlüssel, z.B. 011202A) */
+  von?: string;
+  bis?: string;
+  /** nur Positionen mit dieser Markierung */
+  markierung?: string;
+  mitMittelwert?: boolean;
+  mitBilligst?: boolean;
+  /** eigener Preis: Einheitspreis im LV (Kostenschätzung) */
+  mitEigenemPreis?: boolean;
+  mitAnmerkungen?: boolean;
+  mitBieterdaten?: boolean;
+}
+
+export async function exportPreisspiegelPdf(lv: Leistungsverzeichnis, psOderOpt: Preisspiegel | PreisspiegelDruckOptionen = {}): Promise<Buffer> {
+  const o: PreisspiegelDruckOptionen = 'zeilen' in psOderOpt ? {} : psOderOpt;
+  const ps = 'zeilen' in psOderOpt ? psOderOpt : preisspiegel(lv, { mengenbasis: o.mengenbasis });
   const f = (v?: string) => (v === undefined ? '' : formatDecimal(v));
-  const bieterKopf = ps.bieter.map((b) => ({ text: `${b.rang ? `${b.rang}. ` : ''}${b.name}`, bold: true, alignment: 'center', colSpan: 2 }));
-  const body: unknown[][] = [
-    [{ text: 'Pos.-Nr.', bold: true }, { text: 'Kurztext', bold: true }, { text: 'Menge', bold: true }, ...bieterKopf.flatMap((k) => [k, {}])],
-    ['', '', '', ...ps.bieter.flatMap(() => [{ text: 'EP', bold: true, alignment: 'right' }, { text: 'GB', bold: true, alignment: 'right' }])],
-  ];
-  for (const z of ps.zeilen) {
-    body.push([
-      { text: `${z.schluessel}${PZ[z.positionsart ?? ''] ? ` ${PZ[z.positionsart ?? '']}` : ''}`, fontSize: 7 },
-      { text: z.stichwort, fontSize: 7 },
-      { text: `${f(z.menge)} ${z.einheit ?? ''}`, fontSize: 7, alignment: 'right' },
-      ...z.zellen.flatMap((c): Record<string, unknown>[] => c.nichtAngeboten
-        ? [{ text: 'n. a.', fontSize: 7, colSpan: 2, alignment: 'center' }, {}]
-        : [
-          { text: f(c.ep), fontSize: 7, alignment: 'right', bold: c.billigst, fillColor: c.auffaellig ? (c.auffaellig === 'hoch' ? '#fecaca' : '#fde68a') : undefined },
-          { text: f(c.gb), fontSize: 7, alignment: 'right', color: z.zaehlt ? undefined : '#6b7280' },
-        ]),
-    ]);
+  // Positionsauswahl
+  const eigene = new Map<string, { ep?: string; m?: string }>();
+  for (const k of allePositionen(lv)) eigene.set(positionsSchluessel(k.nr, k.pos.mfv), { ep: k.pos.einheitspreis, m: k.pos.markierung });
+  const lgSet = o.lgs?.length ? new Set(o.lgs) : undefined;
+  const von = o.von?.trim(), bis = o.bis?.trim();
+  const mark = o.markierung?.trim().toUpperCase();
+  const zeilen = ps.zeilen.filter((z) => (!lgSet || lgSet.has(z.lg)) && (!von || z.schluessel >= von) && (!bis || z.schluessel.slice(0, bis.length) <= bis)
+    && (!mark || eigene.get(z.schluessel)?.m === mark));
+  const teilauswahl = zeilen.length !== ps.zeilen.length;
+  // Bieter in Seitengruppen
+  const alle = ps.bieter.map((b, i) => ({ b, i })).filter(({ b }) => !o.bieter?.length || o.bieter.includes(b.bieterId));
+  const jeSeite = o.variante === 'hoch4' ? 4 : o.variante === 'quer6' ? 6 : Math.max(1, alle.length);
+  const gruppen: (typeof alle)[] = [];
+  for (let i = 0; i < alle.length; i += jeSeite) gruppen.push(alle.slice(i, i + jeSeite));
+  if (!gruppen.length) gruppen.push([]);
+  const anmerkung = (bieterId: string, key: string) => lv.vergabe?.angebote.find((a) => a.bieterId === bieterId)?.preise[key]?.anmerkung;
+  const extra = [o.mitEigenemPreis && 'eigen', o.mitBilligst && 'billigst', o.mitMittelwert && 'mittel'].filter(Boolean) as ('eigen' | 'billigst' | 'mittel')[];
+  const EXTRA_TITEL = { eigen: 'Eigener EP', billigst: 'Billigst EP', mittel: 'Mittel EP' };
+
+  const content: unknown[] = [];
+  if (o.mitBieterdaten) {
+    const daten = alle.map(({ b }) => { const x = lv.vergabe?.bieter.find((y) => y.id === b.bieterId); return [b.rang ? `${b.rang}.` : '', b.name, [x?.strasse, [x?.plz, x?.ort].filter(Boolean).join(' ')].filter(Boolean).join(', '), [x?.telefon, x?.email].filter(Boolean).join(' · '), x?.kontaktperson ?? '']; });
+    content.push({ text: 'Bieter', bold: true, margin: [0, 0, 0, 4] }, { table: { headerRows: 1, widths: [20, '*', '*', '*', 90], body: [['Rang', 'Name', 'Anschrift', 'Telefon / E-Mail', 'Ansprechperson'].map((t) => ({ text: t, bold: true })), ...daten] }, layout: 'lightHorizontalLines', fontSize: 7, margin: [0, 0, 0, 10] });
   }
-  const summe = (titel: string, werte: string[]) =>
-    body.push([{ text: titel, bold: true, colSpan: 3 }, {}, {}, ...werte.flatMap((w) => [{ text: w, bold: true, alignment: 'right', colSpan: 2 }, {}])]);
-  for (const l of ps.lgSummen) summe(`Summe LG ${l.nr} ${l.ueberschrift}`, l.summen.map(f));
-  summe('Summe netto', ps.bieter.map((b) => f(b.summe)));
-  summe('Nachlass', ps.bieter.map((b) => `${b.nachlassProzent === '0' ? '' : `${b.nachlassProzent} = `}${f(b.nachlass)}`));
-  summe('Gesamtpreis netto', ps.bieter.map((b) => f(b.netto)));
-  summe('Differenz zum Billigstbieter', ps.bieter.map((b) => (b.differenzZumBesten !== undefined ? `${f(b.differenzZumBesten)} (${formatDecimal(b.differenzProzent, 1)} %)` : b.ausgeschieden ? 'ausgeschieden' : 'unvollständig')));
+  gruppen.forEach((gr, gi) => {
+    const bieterKopf = gr.map(({ b }) => ({ text: `${b.rang ? `${b.rang}. ` : ''}${b.name}`, bold: true, alignment: 'center', colSpan: 2 }));
+    const body: unknown[][] = [
+      [{ text: 'Pos.-Nr.', bold: true }, { text: 'Kurztext', bold: true }, { text: 'Menge', bold: true }, ...extra.map((e) => ({ text: EXTRA_TITEL[e], bold: true, alignment: 'right' })), ...bieterKopf.flatMap((k) => [k, {}])],
+      ['', '', '', ...extra.map(() => ''), ...gr.flatMap(() => [{ text: 'EP', bold: true, alignment: 'right' }, { text: 'GB', bold: true, alignment: 'right' }])],
+    ];
+    const breite = 3 + extra.length + gr.length * 2;
+    for (const z of zeilen) {
+      body.push([
+        { text: `${z.schluessel}${PZ[z.positionsart ?? ''] ? ` ${PZ[z.positionsart ?? '']}` : ''}`, fontSize: 7 },
+        { text: z.stichwort, fontSize: 7 },
+        { text: `${f(z.menge)} ${z.einheit ?? ''}`, fontSize: 7, alignment: 'right' },
+        ...extra.map((e) => ({ text: f(e === 'eigen' ? eigene.get(z.schluessel)?.ep : e === 'billigst' ? z.min : z.mittel), fontSize: 7, alignment: 'right', italics: true })),
+        ...gr.map(({ i }) => z.zellen[i]!).flatMap((c): Record<string, unknown>[] => c.nichtAngeboten
+          ? [{ text: 'n. a.', fontSize: 7, colSpan: 2, alignment: 'center' }, {}]
+          : [
+            { text: f(c.ep), fontSize: 7, alignment: 'right', bold: c.billigst, fillColor: c.auffaellig ? (c.auffaellig === 'hoch' ? '#fecaca' : '#fde68a') : undefined },
+            { text: f(c.gb), fontSize: 7, alignment: 'right', color: z.zaehlt ? undefined : '#6b7280' },
+          ]),
+      ]);
+      if (o.mitAnmerkungen) {
+        const notizen = gr.map(({ b }) => anmerkung(b.bieterId, z.schluessel) ? `${b.name}: ${anmerkung(b.bieterId, z.schluessel)}` : '').filter(Boolean);
+        if (notizen.length) body.push([{ text: '', fontSize: 6 }, { text: notizen.join(' · '), colSpan: breite - 1, fontSize: 6.5, italics: true, color: '#1d4ed8' }, ...Array(breite - 2).fill({})]);
+      }
+    }
+    const summe = (titel: string, werte: string[]) =>
+      body.push([{ text: titel, bold: true, colSpan: 3 + extra.length }, ...Array(2 + extra.length).fill({}), ...werte.flatMap((w) => [{ text: w, bold: true, alignment: 'right', colSpan: 2 }, {}])]);
+    const sel = <T,>(xs: T[]) => gr.map(({ i }) => xs[i]!);
+    for (const l of ps.lgSummen) if (!lgSet || lgSet.has(l.nr)) summe(`Summe LG ${l.nr} ${l.ueberschrift}`, sel(l.summen).map(f));
+    if (!teilauswahl) {
+      summe('Summe netto', gr.map(({ b }) => f(b.summe)));
+      summe('Nachlass', gr.map(({ b }) => `${b.nachlassProzent === '0' ? '' : `${b.nachlassProzent} = `}${f(b.nachlass)}`));
+      summe('Gesamtpreis netto', gr.map(({ b }) => f(b.netto)));
+      summe('Differenz zum Billigstbieter', gr.map(({ b }) => (b.differenzZumBesten !== undefined ? `${f(b.differenzZumBesten)} (${formatDecimal(b.differenzProzent, 1)} %)` : b.ausgeschieden ? 'ausgeschieden' : 'unvollständig')));
+    }
+    content.push({
+      table: { headerRows: 2, widths: o.variante === 'hoch4' ? [42, '*', 40, ...extra.map(() => 34), ...gr.flatMap(() => [34, 42])] : [48, '*', 50, ...extra.map(() => 42), ...gr.flatMap(() => [42, 52])], body },
+      layout: { hLineWidth: () => 0.3, vLineWidth: () => 0.3, hLineColor: () => '#d1d5db', vLineColor: () => '#d1d5db' },
+      ...(gi > 0 ? { pageBreak: 'before' } : {}),
+    });
+  });
+  content.push({ text: `Fett = billigster Einheitspreis. Markiert = Abweichung vom Median über ${formatDecimal(ps.grenzeProzent, 0)} % (rot höher, gelb niedriger) oder Preis 0.${ps.mengenbasis === 'prognose' ? ' Vergleichsmenge: Prognosemenge.' : ''}${teilauswahl ? ' Positionsauswahl: Gesamtsummen nicht gedruckt.' : ''}`, fontSize: 7, margin: [0, 8, 0, 0] });
 
   return pdfAusDefinition({
     pageSize: 'A4',
-    pageOrientation: 'landscape',
+    pageOrientation: o.variante === 'hoch4' ? 'portrait' : 'landscape',
     pageMargins: [30, 40, 30, 35],
     header: { text: `Preisspiegel – ${lv.kenndaten.vorhaben ?? ''} – ${[lv.kenndaten.lvCode, lv.kenndaten.lvBezeichnung].filter(Boolean).join(' ')}`, margin: [30, 15, 30, 0], fontSize: 9 },
     footer: (current: number, total: number) => ({ text: `Seite ${current} von ${total}`, alignment: 'right', fontSize: 8, margin: [30, 10, 30, 0] }),
-    content: [
-      {
-        table: { headerRows: 2, widths: [48, '*', 50, ...ps.bieter.flatMap(() => [42, 52])], body },
-        layout: { hLineWidth: () => 0.3, vLineWidth: () => 0.3, hLineColor: () => '#d1d5db', vLineColor: () => '#d1d5db' },
-      },
-      { text: `Fett = billigster Einheitspreis. Markiert = Abweichung vom Median über ${formatDecimal(ps.grenzeProzent, 0)} % (rot höher, gelb niedriger) oder Preis 0.`, fontSize: 7, margin: [0, 8, 0, 0] },
-    ],
+    content,
     defaultStyle: { font: 'Roboto', fontSize: 8 },
   });
 }

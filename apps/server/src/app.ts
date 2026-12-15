@@ -1298,7 +1298,18 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
         case 'preisspiegel-xlsx':
           return send(await exportPreisspiegelXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
         case 'preisspiegel-pdf':
-          return send(await exportPreisspiegelPdf(lv), 'application/pdf', 'pdf');
+        {
+          const q = req.query as Record<string, string | undefined>;
+          const liste = (v?: string) => (v ? v.split(',').map((x) => x.trim()).filter(Boolean) : undefined);
+          return send(await exportPreisspiegelPdf(lv, {
+            mengenbasis: q.mengen === 'prognose' ? 'prognose' : q.mengen === 'lv' ? 'lv' : undefined,
+            lgs: liste(q.lgs), bieter: liste(q.bieter),
+            variante: q.variante === 'hoch4' || q.variante === 'quer6' ? q.variante : undefined,
+            von: q.von?.slice(0, 20), bis: q.bis?.slice(0, 20), markierung: q.markierung?.slice(0, 1),
+            mitMittelwert: q.mittel === '1', mitBilligst: q.billigst === '1', mitEigenemPreis: q.eigen === '1',
+            mitAnmerkungen: q.anmerkungen === '1', mitBieterdaten: q.bieterdaten === '1',
+          }), 'application/pdf', 'pdf');
+        }
         case 'preisspiegel-lg-pdf':
           return send(await exportPreisspiegelLgPdf(lv), 'application/pdf', 'pdf');
         case 'rechnung-pdf':
