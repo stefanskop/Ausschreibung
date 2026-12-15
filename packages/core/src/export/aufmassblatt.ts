@@ -5,7 +5,7 @@
 import ExcelJS from 'exceljs';
 import { allePositionen } from '../lv-ops.js';
 import type { Leistungsverzeichnis } from '../model.js';
-import { formatDecimal } from '../util/decimal.js';
+import { betrag, formatDecimal, fromScaled, toScaled } from '../util/decimal.js';
 import { positionsSchluessel } from '../vergabe.js';
 import {
   blattAuswerten, blaetterAuswaehlen, korrekturprotokoll, mengenvergleich, summenblatt, type BlattAuswahl, type Aufmassblatt,
@@ -137,36 +137,59 @@ export async function exportAufmassblaetterPdf(lv: Leistungsverzeichnis, auswahl
 }
 
 function summenblattTitel(auswahl: BlattAuswahl): string {
+  if (auswahl.umfang === 'nur-abgrenzung') return 'Summenblatt (nur Abgrenzungsblätter)';
+  const namen: Record<string, string> = { lz: 'LZ', az: 'AZ', bauteil: 'Bauteil', blatt: 'Blatt', firma: 'Firma', partie: 'Partie', vorgang: 'Vorgang', takt: 'Takt' };
+  const grenzen = [...Object.entries(auswahl.bereiche ?? {}).filter(([, g]) => g.von?.trim() || g.bis?.trim()).map(([k, g]) => `${namen[k]} ${g.von?.trim() ?? ''}–${g.bis?.trim() ?? ''}`),
+    ...(auswahl.posVon || auswahl.posBis ? [`Pos. ${auswahl.posVon ?? ''}–${auswahl.posBis ?? ''}`] : [])];
+  if (grenzen.length) return `Summenblatt (${grenzen.join(', ')})`;
   if (auswahl.bisRechnung !== undefined) return `Summenblatt bis zur ${auswahl.bisRechnung}. Rechnung`;
   return auswahl.mitAbgrenzung ? 'Summenblatt (alle Blätter einschließlich Abgrenzung)' : 'Summenblatt (alle Blätter)';
 }
 
 /** Summenblatt: je Position die Summen aus den gewählten Blättern mit Blattnachweis */
-export async function exportSummenblattPdf(lv: Leistungsverzeichnis, auswahl: BlattAuswahl = {}): Promise<Buffer> {
+export interface SummenblattDruckOptionen {
+  /** Blattnachweis (Blätter je Position) weglassen */
+  ohneBlattnachweis?: boolean;
+  /** Einheitspreis und Betrag (geprüft) drucken */
+  mitPreisen?: boolean;
+  /** Nur Positionen mit Korrekturen (eingereicht ≠ geprüft) */
+  nurKorrekturen?: boolean;
+}
+
+export async function exportSummenblattPdf(lv: Leistungsverzeichnis, auswahl: BlattAuswahl = {}, o: SummenblattDruckOptionen = {}): Promise<Buffer> {
   const s = summenblatt(lv, auswahl);
   const titel = summenblattTitel(auswahl);
+  const p = !!o.mitPreisen;
   const body: unknown[][] = [[
-    { text: 'Pos.', bold: true }, { text: 'Kurztext / Blätter', bold: true }, { text: 'EH', bold: true },
+    { text: 'Pos.', bold: true }, { text: o.ohneBlattnachweis ? 'Kurztext' : 'Kurztext / Blätter', bold: true }, { text: 'EH', bold: true },
     { text: 'Auftrag', bold: true, alignment: 'right' }, { text: 'eingereicht', bold: true, alignment: 'right' }, { text: 'geprüft', bold: true, alignment: 'right' },
+    ...(p ? [{ text: 'EP', bold: true, alignment: 'right' }, { text: 'Betrag', bold: true, alignment: 'right' }] : []),
   ]];
+  let summe = 0n;
   for (const z of s.zeilen) {
+    if (o.nurKorrekturen && z.original === z.geprueft) continue;
+    const betragZ = z.ep !== undefined ? betrag(z.geprueft, z.ep) : undefined;
+    if (betragZ) summe += toScaled(betragZ, 2);
     body.push([
       { text: z.key, bold: true }, { text: z.stichwort, bold: true }, z.einheit ?? '',
       { text: f3(z.auftragsmenge), alignment: 'right', color: GRAU }, { text: f3(z.original), alignment: 'right' },
       { text: f3(z.geprueft), alignment: 'right', bold: true, color: z.original !== z.geprueft ? ROT : undefined },
+      ...(p ? [{ text: z.ep !== undefined ? formatDecimal(z.ep, 2) : '', alignment: 'right' }, { text: betragZ ? formatDecimal(betragZ, 2) : '', alignment: 'right' }] : []),
     ]);
-    for (const t of z.blaetter) {
+    if (!o.ohneBlattnachweis) for (const t of z.blaetter) {
       body.push([
         '', { text: `Blatt ${t.nr}${t.bauteil ? ` (${t.bauteil})` : ''}`, color: GRAU, fontSize: 8 }, '', '',
         { text: f3(t.original), alignment: 'right', color: GRAU, fontSize: 8 }, { text: f3(t.geprueft), alignment: 'right', color: GRAU, fontSize: 8 },
+        ...(p ? ['', ''] : []),
       ]);
     }
   }
+  if (p) body.push([{ text: 'Summe netto', bold: true, colSpan: 7 }, '', '', '', '', '', '', { text: formatDecimal(fromScaled(summe, 2), 2), bold: true, alignment: 'right' }]);
   const content: unknown[] = [
     { text: titel, fontSize: 15, bold: true, margin: [0, 0, 0, 2] },
     { text: lvTitel(lv), color: GRAU, margin: [0, 0, 0, 4] },
     { text: `${s.blaetter.length} Blätter: ${s.blaetter.map((b) => b.nr).join(', ') || '–'}`, color: GRAU, margin: [0, 0, 0, 10] },
-    s.zeilen.length ? { table: { headerRows: 1, widths: [55, '*', 28, 62, 62, 62], body }, layout: 'lightHorizontalLines' } : { text: 'Keine Aufmaßzeilen.', italics: true },
+    s.zeilen.length ? { table: { headerRows: 1, widths: p ? [50, '*', 24, 52, 52, 52, 48, 60] : [55, '*', 28, 62, 62, 62], body }, layout: 'lightHorizontalLines' } : { text: 'Keine Aufmaßzeilen.', italics: true },
   ];
   if (s.unbekannt.length) content.push({ text: `Zeilen zu Positionen, die nicht im LV sind: ${s.unbekannt.join(', ')}`, color: ROT, margin: [0, 8, 0, 0] });
   return pdfAusDefinition({

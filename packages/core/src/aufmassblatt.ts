@@ -187,12 +187,39 @@ export interface BlattAuswahl {
   /** Nur Blätter ohne Abrechnungszeitraum einbeziehen? (Standard: ja, wenn keine Grenze gesetzt) */
   bauteil?: string;
   blattIds?: string[];
+  /** Grenzen („von … bis …“) für Leistungszeitraum, Abrechnungszeitraum, Bauteilcode, Blattnummer, Firma, Partie, Vorgang, Takt */
+  bereiche?: Partial<Record<BlattKriterium, { von?: string; bis?: string }>>;
+  /** Nur Positionen in diesem Bereich (Positionsschlüssel bzw. Anfang davon) */
+  posVon?: string;
+  posBis?: string;
+  /** Umfang: alle Blätter, ohne bzw. nur Abgrenzungsblätter (überschreibt mitAbgrenzung) */
+  umfang?: 'alle' | 'ohne-abgrenzung' | 'nur-abgrenzung';
+}
+
+export type BlattKriterium = 'lz' | 'az' | 'bauteil' | 'blatt' | 'firma' | 'partie' | 'vorgang' | 'takt';
+const vergleich = (a: string, b: string) => a.localeCompare(b, 'de', { numeric: true, sensitivity: 'base' });
+function kriteriumWert(b: Aufmassblatt, k: BlattKriterium): string {
+  if (k === 'az') return b.rechnungNr !== undefined ? String(b.rechnungNr) : '';
+  if (k === 'blatt') return b.nr;
+  return b[k] ?? '';
+}
+function imBereich(b: Aufmassblatt, bereiche: BlattAuswahl['bereiche']): boolean {
+  for (const [k, g] of Object.entries(bereiche ?? {}) as [BlattKriterium, { von?: string; bis?: string }][]) {
+    const von = g.von?.trim(), bis = g.bis?.trim();
+    if (!von && !bis) continue;
+    const w = kriteriumWert(b, k);
+    if (!w) return false;
+    if (von && vergleich(w, von) < 0) return false;
+    if (bis && vergleich(w, bis) > 0) return false;
+  }
+  return true;
 }
 
 /** Blätter nach Auswahl; ohne `bisRechnung` alle (auch noch keinem Zeitraum zugeordnete) */
 export function blaetterAuswaehlen(lv: Leistungsverzeichnis, a: BlattAuswahl = {}): Aufmassblatt[] {
   return aufmassblaetter(lv).filter((b) =>
-    (a.mitAbgrenzung || !b.abgrenzung)
+    (a.umfang === 'nur-abgrenzung' ? !!b.abgrenzung : a.umfang === 'alle' || a.mitAbgrenzung || !b.abgrenzung)
+    && imBereich(b, a.bereiche)
     && (a.bisRechnung === undefined || (b.rechnungNr !== undefined && b.rechnungNr <= a.bisRechnung))
     && (a.bauteil === undefined || (b.bauteil ?? '') === a.bauteil)
     && (!a.blattIds || a.blattIds.includes(b.id)));
@@ -220,6 +247,7 @@ export function summenblatt(lv: Leistungsverzeichnis, auswahl: BlattAuswahl = {}
     if (k.pos.einheit === undefined) continue;
     const key = positionsSchluessel(k.nr, k.pos.mfv);
     bekannt.add(key);
+    if ((auswahl.posVon && key < auswahl.posVon.trim()) || (auswahl.posBis && key.slice(0, auswahl.posBis.trim().length) > auswahl.posBis.trim())) continue;
     const teile = auswertungen.filter((x) => x.a.positionen[key]).map(({ b, a }) => ({ blattId: b.id, nr: b.nr, bauteil: b.bauteil, original: a.positionen[key]!.original, geprueft: a.positionen[key]!.geprueft, u: a.positionen[key]!.ungeprueft }));
     if (!teile.length) continue;
     zeilen.push({

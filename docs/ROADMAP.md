@@ -182,6 +182,8 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
 - **Allgemeine Projektdaten A2063** als Dialog mit Baum (Allgemein, Kenndaten, Auftraggeber, Vergebende Stelle,
   LV-Ersteller, Bieter, Nachlässe, LB-Kenndaten): Nummer, Gewerk, Status, Preisanteil-Bezeichnungen, Währung und
   **Änderungsschutz** (Einheitspreise, Nummern/Texte/Einheiten, LV-Mengen, K7-Blätter), der jede Bearbeitung prüft
+- **Summenblatt drucken** als Dialog: Auswahlkriterien von/bis (LZ, AZ, Bauteilcode, Position, Aufmaßblatt, Firma,
+  Partie, Vorgang, Takt), Umfang (mit/ohne/nur Abgrenzung); Druckoptionen Blattnachweis, mit Preisen, nur Korrekturen
 - **Prognosemenge erfassen** als eigene Tabellenansicht; bisherige Baumansicht bleibt als **LV-Explorer**
 - Aufgabenleiste mit **Quick Info** je Bereich (Ausschreiben, Abrechnen, Verwalten) und Bereich **Verknüpfen**
   (externe Tabellenkalkulation/Textverarbeitung, GAEB)

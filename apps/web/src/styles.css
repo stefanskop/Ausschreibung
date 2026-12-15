@@ -680,3 +680,17 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .pd-zeile { display: grid; grid-template-columns: 1fr 180px; align-items: center; gap: 8px; }
 .pd-pflicht { margin-right: auto; }
 .pd-panel .fehler { color: #b00020; }
+
+/* Summenblatt drucken */
+.summenblatt-dialog { width: min(820px, 96vw); }
+.sb-hinweis { background: #fffbe6; border: 1px solid #f1d27a; padding: 6px 10px; margin: 0 0 8px; }
+.sb-raster { display: flex; flex-direction: column; gap: 5px; padding: 10px; border: 1px solid var(--line); border-top: none; }
+.sb-paar { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.sb-feld { display: grid; grid-template-columns: 140px 1fr; align-items: center; gap: 8px; }
+.sb-feld > span { text-align: right; }
+.sb-feld input.kurz { width: 70px; }
+.sb-feld input.breit { width: 160px; }
+.sb-feld input.gelb { background: #fff59d; }
+.sb-voll { grid-template-columns: 140px minmax(0, 540px); }
+.sb-optionen { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-top: none; }
+.summenblatt-dialog .warn { color: #b45309; }
