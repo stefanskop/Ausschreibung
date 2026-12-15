@@ -17,7 +17,19 @@ import { child, childElements, childText, type XmlElement } from './xml/tree.js'
 export interface Bieter {
   id: string;
   name: string;
+  /** zweite Namenszeile (Kurzname, Abteilung) */
+  name2?: string;
   strasse?: string;
+  postfach?: string;
+  telefax?: string;
+  kontaktperson2?: string;
+  /** Angebotsdatum, -ort und Form der Abgabe (Post, persönlich, elektronisch) */
+  angebotsdatum?: string;
+  angebotsort?: string;
+  abgabeform?: string;
+  /** Skonto in Prozent und Zahlungsziel in Tagen laut Angebot */
+  skontoProzent?: string;
+  zahlungszielTage?: string;
   plz?: string;
   ort?: string;
   telefon?: string;

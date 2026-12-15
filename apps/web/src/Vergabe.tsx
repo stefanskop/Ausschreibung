@@ -16,6 +16,7 @@ import {
 } from '@ausschreibung/core';
 import { api } from './api';
 import { AbcAnalyse, Bestbieter, Preispruefung, Preisuebernahme } from './VergabeWertung';
+import { Bieterstamm } from './Bieterstamm';
 
 const PZ: Record<string, string> = { eventualposition: 'E', wahlposition: 'W' };
 
@@ -34,6 +35,7 @@ interface Props {
 export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldung, onOpen }: Props) {
   const v = lv.vergabe ?? leereVergabe();
   const [neu, setNeu] = useState<Partial<Bieter>>({});
+  const [stamm, setStamm] = useState<string | null>(null);
   const [bericht, setBericht] = useState<{ bieter: string; datei: string; b: Pruefbericht } | null>(null);
   const [nurAuffaellig, setNurAuffaellig] = useState(false);
   const [mitGb, setMitGb] = useState(false);
@@ -89,7 +91,8 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
   return (
     <main className="pad vergabe">
       <section>
-        <h3>Bieter</h3>
+        <h3>Bieter <button className="btn small" onClick={() => setStamm('')}>Bieterdaten …</button></h3>
+        {stamm !== null && <Bieterstamm lv={lv} schreibrecht={schreibrecht} mutate={mutate} startId={stamm || undefined} onClose={() => setStamm(null)} />}
         <p className="muted small">
           Unterlagen für die Bieter:{' '}
           <a href={api.exportUrl(lv.id, 'onlv')} target="_blank" rel="noreferrer">ONLV-Datenträger</a> ·{' '}
@@ -107,7 +110,7 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
               const p = psBieter(b.id);
               return (
                 <tr key={b.id} className={a?.ausgeschieden ? 'muted' : ''}>
-                  <td><strong>{b.name}</strong></td>
+                  <td><button className="link" title="Bieterdaten bearbeiten" onClick={() => setStamm(b.id)}><strong>{b.name}</strong></button></td>
                   <td>{b.ort}</td>
                   <td className="small">{[b.email, b.telefon].filter(Boolean).join(' · ')}</td>
                   <td>
