@@ -901,13 +901,25 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     if (!erlaubt(req, reply, 'bearbeiter')) return;
     if (!(await laden(req.params.id, reply, req, true))) return;
     if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ fehler: 'IFC-Datei erwartet.' });
-    const dateiname = req.query.dateiname || 'modell.ifc';
-    if (/\.ifczip$|\.ifcxml$/i.test(dateiname) || req.body.subarray(0, 2).toString() === 'PK') {
-      return reply.code(400).send({ fehler: 'Bitte das Modell als IFC-Datei (.ifc, STEP) exportieren. IFC-ZIP und IFC-XML werden noch nicht gelesen.' });
+    let dateiname = req.query.dateiname || 'modell.ifc';
+    let inhalt: Buffer = req.body;
+    if (/\.ifcxml$/i.test(dateiname)) {
+      return reply.code(400).send({ fehler: 'IFC-XML wird noch nicht gelesen. Bitte das Modell als IFC-Datei (.ifc) oder IFC-ZIP (.ifczip) exportieren.' });
+    }
+    if (inhalt.subarray(0, 2).toString() === 'PK') {
+      // IFC-ZIP: ZIP-Archiv mit genau einer IFC-Datei (STEP)
+      let eintraege: Record<string, Uint8Array>;
+      try { eintraege = unzipSync(new Uint8Array(inhalt), { filter: (f) => /\.ifc$/i.test(f.name) }); } catch {
+        return reply.code(400).send({ fehler: 'Das ZIP-Archiv kann nicht gelesen werden.' });
+      }
+      const [name, daten] = Object.entries(eintraege)[0] ?? [];
+      if (!name || !daten) return reply.code(400).send({ fehler: 'Im ZIP-Archiv ist keine IFC-Datei (.ifc). IFC-XML wird noch nicht gelesen.' });
+      inhalt = Buffer.from(daten);
+      dateiname = /\.(ifczip|zip)$/i.test(dateiname) ? dateiname.replace(/\.(ifczip|zip)$/i, '.ifc') : name;
     }
     let m: BimModell;
     let netz: BimNetz | undefined;
-    try { ({ modell: m, netz } = ifcLesenMitNetz(req.body.toString('utf8'), dateiname)); } catch (e) {
+    try { ({ modell: m, netz } = ifcLesenMitNetz(inhalt.toString('utf8'), dateiname)); } catch (e) {
       return reply.code(400).send({ fehler: `IFC-Datei konnte nicht gelesen werden: ${(e as Error).message}` });
     }
     if (!m.elemente.length) return reply.code(400).send({ fehler: 'Das Modell enthält keine Bauteile.' });

@@ -172,7 +172,7 @@ export function Bim({ lv, schreibrecht, mutate, meldung }: Props) {
         {modellId && <a className="btn small" href={api.bimXlsxUrl(lv.id, modellId)}>Bauteilliste Excel</a>}
         {modellId && schreibrecht && <button className="btn small danger" onClick={() => modellEntfernen(modellId)}>Modell entfernen</button>}
         {schreibrecht && <button className="btn small primary" disabled={laedt} onClick={() => dateiRef.current?.click()}>IFC-Modell einlesen …</button>}
-        <input ref={dateiRef} type="file" accept=".ifc" hidden aria-label="IFC-Datei" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void hochladen(f); }} />
+        <input ref={dateiRef} type="file" accept=".ifc,.ifczip" hidden aria-label="IFC-Datei" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void hochladen(f); }} />
       </div>
       {laedt && <p className="muted">Modell wird verarbeitet …</p>}
       {!modelle.length && !laedt && (

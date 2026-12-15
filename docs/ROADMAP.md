@@ -294,7 +294,7 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - **ONRE**: der Elementname für die Schlussrechnung ist angenommen; eine echte Schlussrechnungs-ONRE wäre hilfreich.
 - **Beispieldateien gesucht**: B 2114 / REB-Abrechnungsdateien, Altformate B 2063/B 2062, echte GAEB-90-Dateien
   (D83/D84), GAEB DA XML anderer Programme.
-- **IFC**: nur IFC-SPF (.ifc); IFC-ZIP (.ifczip) und IFC-XML werden noch nicht gelesen.
+- **IFC**: IFC-SPF (.ifc) und IFC-ZIP (.ifczip) werden gelesen; IFC-XML noch nicht.
 - **ebInterface**: nur Version 6.1; 5.0/6.0 bei Bedarf.
 - **K3-Vorgaben** (Bruttomittellohn): Standardwerte sind Beispiele und müssen gegen den aktuellen KV geprüft werden.
 - **Noch nicht umgesetzt**: Gerätefaktoren nach ÖBGL, Zeichenwerkzeug für Skizzen (derzeit Bilder/Fotos),
