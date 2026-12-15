@@ -121,6 +121,8 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
 - **Stundennachkalkulation** je Position: Ist-Stunden je BAS im Verhältnis der Soll-Stunden verteilt, Stunden ohne Soll auf alle Positionen umgelegt,
   nachkalkulierter Aufwandswert, Hochrechnung auf LV- oder Prognosemenge
 - Ausgaben: Kontierungsliste und BAS-Vergleich (PDF), drei zusätzliche Blätter im Controlling-Excel
+- **Bautagebuch**: Arbeitsstunden je BAS und Bauteil am Tag erfassen; Übernahme in die Stundenkontrolle des LV (genau einmal,
+  Leistungszeitraum aus dem Rechnungszeitraum)
 
 ### Bedienaufbau nach Arbeitsbereichen ✅
 - **Aufgabenleiste** links mit Gruppen Ausschreiben, Vergeben, Kalkulieren, Abrechnen, Verwalten (im LV) bzw. Projekte,
@@ -313,4 +315,4 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - **K3-Vorgaben** (Bruttomittellohn): Standardwerte sind Beispiele und müssen gegen den aktuellen KV geprüft werden.
 - **Noch nicht umgesetzt**: Gerätefaktoren nach ÖBGL,
   mobile Aufmaßerfassung, Schnittstelle 123erfasst, EFB-Blätter (deutsches Vergaberecht), eigene Textverarbeitung
-  (Dokumente kommen aus dem PM-Programm), BAS-Stunden direkt im Bautagebuch erfassen.
+  (Dokumente kommen aus dem PM-Programm).

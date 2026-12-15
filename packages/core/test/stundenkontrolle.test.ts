@@ -64,3 +64,23 @@ describe('Stundenkontrolle (BAS)', () => {
     expect(m.zeilen[0]).toEqual({ bas: '10', jeMonat: { '2026-11': '9.00' }, summe: '9.00' });
   });
 });
+
+describe('Bautagebuch-Stunden', () => {
+  it('übernimmt Stundenberichte aus dem Bautagebuch genau einmal mit Leistungszeitraum', async () => {
+    const { bautagebuchStundenOffen, bautagebuchStundenUebernehmen } = await import('../src/index.js');
+    const l = lv();
+    l.abrechnung!.rechnungen[0]!.leistungVon = '2026-12-01';
+    l.abrechnung!.rechnungen[0]!.leistungBis = '2026-12-31';
+    const tb = { eintraege: [
+      { id: 'e1', datum: '2026-12-04', personal: [], stunden: [{ id: 's1', lvId: l.id, bas: '10', stunden: '6,5', bauteil: 'EG' }, { id: 's2', lvId: 'anderes', bas: '10', stunden: '3' }, { id: 's3', lvId: l.id, bas: '', stunden: '2' }] },
+      { id: 'e2', datum: '2027-01-10', personal: [], stunden: [{ id: 's4', lvId: l.id, bas: '20', stunden: '4' }] },
+    ] };
+    const offen = bautagebuchStundenOffen(tb, l);
+    expect(offen.map((s) => s.id)).toEqual(['s1', 's4']);
+    expect(bautagebuchStundenUebernehmen(l, offen)).toBe(2);
+    expect(l.controlling!.basStunden!.slice(-2).map((s) => [s.bas, s.stunden, s.datum, s.lz, s.bauteil, s.herkunft])).toEqual([
+      ['10', '6.5', '2026-12-04', 1, 'EG', 'btb:s1'], ['20', '4', '2027-01-10', undefined, undefined, 'btb:s4'],
+    ]);
+    expect(bautagebuchStundenOffen(tb, l)).toEqual([]);
+  });
+});

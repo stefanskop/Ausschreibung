@@ -157,6 +157,7 @@ export function BautagebuchSeite({ projektId, onClose }: { projektId: string; on
             <div className="formgrid">
               {text('leistungen', 'Ausgeführte Leistungen', 4, 'z.B. Fundamente Achse A–C betoniert, Schalung Wände EG')}
               <MengenErfassung eintrag={e} projektId={projektId} gesperrt={gesperrt} aendern={eAendern} />
+              <StundenErfassung eintrag={e} projektId={projektId} gesperrt={gesperrt} aendern={eAendern} />
               {text('vorkommnisse', 'Vorkommnisse, Behinderungen, Anordnungen, Mängel', 3)}
               <label className="inline breit"><input type="checkbox" disabled={gesperrt} checked={!!e.behinderung} onChange={(ev) => eAendern((x) => { x.behinderung = ev.target.checked || undefined; })} /> Behinderung (für Auswertung und Behinderungsanzeige)</label>
               {text('geraete', 'Geräte', 2, 'z.B. Bagger 20 t, Turmdrehkran')}
@@ -207,6 +208,48 @@ function MengenErfassung({ eintrag, projektId, gesperrt, aendern }: { eintrag: B
       )}
       {Object.entries(positionen).map(([id, ps]) => <datalist key={id} id={`btp-${id}`}>{ps.map((p) => <option key={p.key} value={p.key}>{p.text}</option>)}</datalist>)}
       {!gesperrt && lvs.length > 0 && <button className="btn small" onClick={() => { const lvId = mengen.at(-1)?.lvId ?? lvs[0]!.id; ladePositionen(lvId); aendern((x) => { (x.mengen ??= []).push({ id: newId('bm'), lvId, position: '', menge: '' }); }); }}>+ Menge</button>}
+    </div>
+  );
+}
+
+/** Arbeitsstunden je Bauarbeitsschlüssel: werden in der Stundenkontrolle des LV übernommen */
+function StundenErfassung({ eintrag, projektId, gesperrt, aendern }: { eintrag: BautagebuchEintrag; projektId: string; gesperrt: boolean; aendern: (fn: (x: BautagebuchEintrag) => void) => void }) {
+  const [lvs, setLvs] = useState<LvSummary[]>([]);
+  const [basListe, setBasListe] = useState<Record<string, { nr: string; bezeichnung: string }[]>>({});
+  useEffect(() => { api.list(undefined, projektId).then((l) => setLvs(l.filter((x) => x.art !== 'leistungsbuch'))).catch(() => setLvs([])); }, [projektId]);
+  const ladeBas = (lvId: string) => {
+    if (basListe[lvId]) return;
+    api.get(lvId).then((s) => setBasListe((alt) => ({ ...alt, [lvId]: s.lv.controlling?.basTabelle ?? [] }))).catch(() => undefined);
+  };
+  const stunden = eintrag.stunden ?? [];
+  useEffect(() => { for (const m of stunden) ladeBas(m.lvId); }, [eintrag.id]);
+  const sAendern = (id: string, fn: (m: NonNullable<BautagebuchEintrag['stunden']>[number]) => void) => aendern((x) => { const m = x.stunden?.find((y) => y.id === id); if (m) fn(m); });
+  const lvName = (l: LvSummary) => [l.lvCode, l.lvBezeichnung].filter(Boolean).join(' ') || l.id;
+  const summe = stunden.reduce((a, m) => a + (Number(m.stunden.replace(',', '.')) || 0), 0);
+  if (!lvs.length && !stunden.length) return null;
+  return (
+    <div className="breit bt-mengen">
+      <strong className="small">Arbeitsstunden nach Bauarbeitsschlüssel (für die Stundenkontrolle)</strong>
+      {stunden.length > 0 && (
+        <table className="grid kompakt">
+          <thead><tr><th>LV</th><th>BAS</th><th>Stunden</th><th>Bauteil</th><th>Text</th><th /></tr></thead>
+          <tbody>
+            {stunden.map((m) => (
+              <tr key={m.id}>
+                <td><select disabled={gesperrt} value={m.lvId} onChange={(ev) => { ladeBas(ev.target.value); sAendern(m.id, (t) => { t.lvId = ev.target.value; }); }}>{lvs.map((l) => <option key={l.id} value={l.id}>{lvName(l)}</option>)}</select></td>
+                <td><input key={`${m.id}b${m.bas}`} className="w4 mono" list={`btbas-${m.lvId}`} disabled={gesperrt} defaultValue={m.bas} aria-label="BAS" onBlur={(ev) => sAendern(m.id, (t) => { t.bas = ev.target.value.trim(); })} /></td>
+                <td><input key={`${m.id}h${m.stunden}`} className="w4 mono" disabled={gesperrt} defaultValue={m.stunden} aria-label="Stunden" onBlur={(ev) => sAendern(m.id, (t) => { t.stunden = ev.target.value.trim(); })} /></td>
+                <td><input key={`${m.id}bt`} className="w6" disabled={gesperrt} defaultValue={m.bauteil ?? ''} aria-label="Bauteil" onBlur={(ev) => sAendern(m.id, (t) => { t.bauteil = ev.target.value.trim() || undefined; })} /></td>
+                <td><input key={`${m.id}t`} disabled={gesperrt} defaultValue={m.text ?? ''} placeholder="z.B. Kolonne Huber" aria-label="Stundentext" onBlur={(ev) => sAendern(m.id, (t) => { t.text = ev.target.value.trim() || undefined; })} /></td>
+                <td>{!gesperrt && <button className="btn tiny" onClick={() => aendern((x) => { x.stunden = x.stunden?.filter((y) => y.id !== m.id); if (!x.stunden?.length) x.stunden = undefined; })}>×</button>}</td>
+              </tr>
+            ))}
+            <tr className="sum"><td>Summe</td><td /><td className="mono">{summe.toLocaleString('de-AT', { maximumFractionDigits: 2 })}</td><td colSpan={3} /></tr>
+          </tbody>
+        </table>
+      )}
+      {Object.entries(basListe).map(([id, bs]) => <datalist key={id} id={`btbas-${id}`}>{bs.map((b) => <option key={b.nr} value={b.nr}>{b.bezeichnung}</option>)}</datalist>)}
+      {!gesperrt && lvs.length > 0 && <button className="btn small" onClick={() => { const lvId = stunden.at(-1)?.lvId ?? lvs[0]!.id; ladeBas(lvId); aendern((x) => { (x.stunden ??= []).push({ id: newId('bs'), lvId, bas: '', stunden: '' }); }); }}>+ Stunden</button>}
     </div>
   );
 }

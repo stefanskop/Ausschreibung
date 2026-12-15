@@ -8,6 +8,7 @@ import { zaehltZurSumme } from './calc.js';
 import { allePositionen } from './lv-ops.js';
 import { newId, type Leistungsverzeichnis } from './model.js';
 import type { BasStunden } from './unternehmer.js';
+import type { Bautagebuch, BautagebuchStunden } from './bautagebuch.js';
 import { divRound, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
 import { positionsSchluessel } from './vergabe.js';
 
@@ -225,4 +226,29 @@ export function basStundenJeMonat(lv: Leistungsverzeichnis): { monate: string[];
       bas, jeMonat: Object.fromEntries([...x].map(([k, v]) => [k, fromScaled(v, 2)])), summe: fromScaled([...x.values()].reduce((s, v) => s + v, 0n), 2),
     })),
   };
+}
+
+export interface OffeneBautagebuchStunden extends BautagebuchStunden { datum: string }
+
+/** Stundenberichte des Bautagebuchs zu diesem LV, die noch nicht in die Stundenkontrolle übernommen sind */
+export function bautagebuchStundenOffen(tb: Bautagebuch | undefined, lv: Leistungsverzeichnis): OffeneBautagebuchStunden[] {
+  const uebernommen = new Set((lv.controlling?.basStunden ?? []).map((s) => s.herkunft).filter(Boolean));
+  return (tb?.eintraege ?? []).flatMap((e) => (e.stunden ?? [])
+    .filter((s) => s.lvId === lv.id && s.bas.trim() && toScaled(s.stunden || '0', 2) !== 0n && !uebernommen.has(`btb:${s.id}`))
+    .map((s) => ({ ...s, datum: e.datum })))
+    .sort((a, b) => a.datum.localeCompare(b.datum) || nrSort(a.bas, b.bas));
+}
+
+/** Übernimmt Bautagebuch-Stunden als Ist-Stunden; der Leistungszeitraum ergibt sich aus der Rechnung, deren Zeitraum das Datum enthält */
+export function bautagebuchStundenUebernehmen(lv: Leistungsverzeichnis, offen: OffeneBautagebuchStunden[]): number {
+  const c = (lv.controlling ??= { buchungen: [] });
+  const rechnungen = [...(lv.abrechnung?.rechnungen ?? [])];
+  for (const s of offen) {
+    const r = rechnungen.find((x) => x.leistungVon && x.leistungBis && x.leistungVon <= s.datum && s.datum <= x.leistungBis);
+    (c.basStunden ??= []).push({
+      id: newId('bh'), bas: s.bas.trim(), stunden: normalizeDecimal(s.stunden.replace(',', '.')) ?? '0', datum: s.datum, herkunft: `btb:${s.id}`,
+      ...(r ? { lz: r.nr } : {}), ...(s.bauteil ? { bauteil: s.bauteil } : {}), ...(s.text ? { text: s.text } : {}),
+    });
+  }
+  return offen.length;
 }
