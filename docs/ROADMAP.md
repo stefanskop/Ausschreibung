@@ -136,10 +136,21 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
   werden die Änderungen auf den aktuellen Serverstand angewendet, gleichzeitige Änderungen am Arbeitsplatz bleiben erhalten
 
 ### Bedienaufbau nach Arbeitsbereichen ✅
-- **Aufgabenleiste** links mit Gruppen Ausschreiben, Vergeben, Kalkulieren, Abrechnen, Verwalten (im LV) bzw. Projekte,
+- **Aufgabenleiste** links mit Gruppen Ausschreiben, Abrechnen, Kalkulieren, Controlling, Verwalten, Verknüpfen (im LV) bzw. Projekte,
   Auswerten, Verwalten (Startseite); Gruppen einklappbar, Einträge über „Anpassen“ ausblendbar, Leiste auf Symbolspalte reduzierbar
 - **Menüzeile** Projekt, Bearbeiten, Ansicht, Drucken und Datenaustausch statt Reitern; Abrechnungs-Unteransichten direkt anwählbar
 - Aufbau und Abläufe orientieren sich an gängigen AVA-Programmen; Gestaltung, Symbole und Texte sind eigenständig
+
+### LV-Tabelle und Quick Info ✅
+- **LV bearbeiten** als durchgehende Tabelle: Zeilennr., Pos.Nr., Kurztext, GR (LG/UG/GP/--), P (W/E), ZZ, V, w, H, LV-Menge, EH,
+  Lohn, Sonstiges, Einheitspreis, Pos. Betrag, Ü (Übertrag), LT (Leistungsteil), M (Markierung A–Z/0–9), ZA (Nachtrag)
+- Aktuelle Zeile direkt bearbeitbar; Pfeiltasten, Enter, Bild auf/ab, Strg+Pos1/Ende; F2/F3 Suchen, F6/F7 Zwischenablage,
+  Alt+Einfg/Alt+Entf Position einfügen/löschen, F9 Positionsdetail; Spaltengruppen ein-/ausblendbar; „Nur Preise“/„Nur Mengen“
+- Werkzeugleiste mit Datensatz-Navigation (erster/vorheriger/n von N/nächster/letzter), Rückgängig/Wiederherstellen;
+  Fußzeile mit „automatisch rechnen“, Knopf **Rechnen** und LV-Summe
+- **Prognosemenge erfassen** als eigene Tabellenansicht; bisherige Baumansicht bleibt als **LV-Explorer**
+- Aufgabenleiste mit **Quick Info** je Bereich (Ausschreiben, Abrechnen, Verwalten) und Bereich **Verknüpfen**
+  (externe Tabellenkalkulation/Textverarbeitung, GAEB)
 
 ### Phase 9 – Vergabe vertiefen ✅
 - **Bestbieterermittlung**: Zuschlagskriterien mit Gewicht (Summe 100 %), Preispunkte linear oder nach Abstand zum Billigstpreis,

@@ -77,6 +77,10 @@ export interface Position {
   stoffgruppe?: string;
   /** Aufteilung der Menge auf Tops (Wohnungen, Bauteile) */
   topMengen?: Record<string, string>;
+  /** Übertrag nach dieser Position beim LV-Druck (intern) */
+  uebertrag?: boolean;
+  /** Markierung A–Z/0–9 zum Filtern bei Druck und Auswertung (intern) */
+  markierung?: string;
   /** Prognosemenge: erwartete tatsächliche Menge für Preisspiegel und Kostenprognose (intern, nicht im Datenträger) */
   prognoseMenge?: string;
   /** Bieter: Einheitspreis gesamt */

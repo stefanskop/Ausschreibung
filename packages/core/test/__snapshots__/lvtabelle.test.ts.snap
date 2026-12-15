@@ -1,0 +1,66 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`LV-Tabelle > stellt das LV als fortlaufende Zeilen mit Gliederungsart und Kennzeichen dar 1`] = `
+[
+  [
+    "01",
+    "LG",
+    "",
+    "",
+  ],
+  [
+    "0112",
+    "UG",
+    "",
+    "",
+  ],
+  [
+    "011202",
+    "GP",
+    "",
+    "",
+  ],
+  [
+    "011202A",
+    "",
+    "E",
+    "",
+  ],
+  [
+    "011202B",
+    "",
+    "",
+    "Z",
+  ],
+  [
+    "011240",
+    "--",
+    "",
+    "Z",
+  ],
+  [
+    "03",
+    "LG",
+    "",
+    "",
+  ],
+  [
+    "0333",
+    "UG",
+    "",
+    "Z",
+  ],
+  [
+    "033301",
+    "GP",
+    "",
+    "Z",
+  ],
+  [
+    "033301A1",
+    "",
+    "",
+    "",
+  ],
+]
+`;
