@@ -89,9 +89,33 @@ export function Aufgabenleiste({ gruppen, schluessel }: { gruppen: LeistenGruppe
   );
 }
 
-/** Klassische Menüzeile mit Aufklappmenüs (Projekt, Bearbeiten, Datenaustausch …) */
-export interface MenuePunkt { text: string; kurz?: string; gesperrt?: boolean; onClick: () => void; trenner?: boolean }
-export function Menuezeile({ menues }: { menues: { titel: string; punkte: (MenuePunkt | null | false | undefined)[] }[] }) {
+/** Klassische Menüzeile mit Aufklappmenüs und Untermenüs (Projekt, Bearbeiten › Leistungsverzeichnis …) */
+export interface MenuePunkt { text: string; kurz?: string; gesperrt?: boolean; onClick?: () => void; trenner?: boolean; unter?: (MenuePunkt | null | false | undefined)[] }
+type Punkte = (MenuePunkt | null | false | undefined)[];
+const echte = (p: Punkte) => p.filter((x): x is MenuePunkt => !!x);
+
+function MenueListe({ punkte, schliessen, unter }: { punkte: Punkte; schliessen: () => void; unter?: boolean }) {
+  const [offen, setOffen] = useState<number | null>(null);
+  return (
+    <div className={`menue-liste${unter ? ' unter' : ''}`} role="menu">
+      {echte(punkte).map((p, i) => {
+        const hatUnter = !!p.unter && echte(p.unter).length > 0;
+        return (
+          <div key={`${p.text}-${i}`} className="menue-punkt" onMouseEnter={() => setOffen(hatUnter ? i : null)}>
+            <button role="menuitem" className={p.trenner ? 'mit-trenner' : ''} disabled={p.gesperrt || (!!p.unter && !hatUnter)}
+              aria-haspopup={hatUnter || undefined} aria-expanded={hatUnter ? offen === i : undefined}
+              onClick={() => { if (hatUnter) { setOffen(offen === i ? null : i); return; } schliessen(); p.onClick?.(); }}>
+              <span>{p.text}</span>{p.kurz && <span className="muted">{p.kurz}</span>}{p.unter && <span className="muted" aria-hidden>›</span>}
+            </button>
+            {hatUnter && offen === i && <MenueListe punkte={p.unter!} schliessen={schliessen} unter />}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Menuezeile({ menues }: { menues: { titel: string; punkte: Punkte }[] }) {
   const [offen, setOffen] = useState<string | null>(null);
   return (
     <nav className="menuezeile" role="menubar" onMouseLeave={() => setOffen(null)}>
@@ -100,16 +124,7 @@ export function Menuezeile({ menues }: { menues: { titel: string; punkte: (Menue
           <button role="menuitem" aria-haspopup="true" aria-expanded={offen === m.titel}
             onClick={() => setOffen(offen === m.titel ? null : m.titel)}
             onMouseEnter={() => offen && setOffen(m.titel)}>{m.titel}</button>
-          {offen === m.titel && (
-            <div className="menue-liste" role="menu">
-              {m.punkte.filter((p): p is MenuePunkt => !!p).map((p, i) => (
-                <button key={`${p.text}-${i}`} role="menuitem" className={p.trenner ? 'mit-trenner' : ''} disabled={p.gesperrt}
-                  onClick={() => { setOffen(null); p.onClick(); }}>
-                  <span>{p.text}</span>{p.kurz && <span className="muted">{p.kurz}</span>}
-                </button>
-              ))}
-            </div>
-          )}
+          {offen === m.titel && <MenueListe punkte={m.punkte} schliessen={() => setOffen(null)} />}
         </div>
       ))}
     </nav>

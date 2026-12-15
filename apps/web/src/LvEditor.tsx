@@ -502,32 +502,71 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       ...(!istLb ? [ein('gaeb', 'GAEB-Datenträger (DA 83)', () => exp('x83'))] : []),
     ] },
   ];
+  const geh = (id: string) => leiste.flatMap((g) => g.eintraege).find((x) => x.id === id);
+  const punkt = (id: string, text?: string) => { const x = geh(id); return x ? { text: text ?? x.text, onClick: x.onClick } : null; };
+  const lvAktion = ansicht === 'lv' || ansicht === 'tabelle';
   const menues = [
     { titel: 'Projekt', punkte: [
       { text: 'Speichern', kurz: 'Strg+S', gesperrt: !schreibrecht || !dirty, onClick: () => void speichern() },
-      { text: 'Projektdaten', onClick: zeige('kenndaten') },
-      { text: 'Datenträger prüfen', onClick: () => setPruefung(datentraegerPruefen(lv)) },
-      { text: 'Schließen', trenner: true, onClick: () => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); } },
+      { text: 'Schließen', onClick: () => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); } },
+      { text: 'Projektverwaltung', trenner: true, onClick: () => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); } },
     ] },
     { titel: 'Bearbeiten', punkte: [
-      { text: 'Rückgängig', kurz: 'Strg+Z', gesperrt: !schreibrecht || !vergangen.current.length, onClick: rueckgaengig },
-      { text: 'Wiederherstellen', kurz: 'Strg+Y', gesperrt: !schreibrecht || !zukunft.current.length, onClick: wiederherstellen },
-      { text: 'Kopieren', kurz: 'Strg+C', trenner: true, gesperrt: (ansicht !== 'lv' && ansicht !== 'tabelle') || !anzahlMarkiert, onClick: aktionKopieren },
-      { text: 'Einfügen', kurz: 'Strg+V', gesperrt: (ansicht !== 'lv' && ansicht !== 'tabelle') || !schreibrecht || !ablageVorhanden, onClick: aktionEinfuegen },
-      { text: 'Löschen', kurz: 'Entf', gesperrt: (ansicht !== 'lv' && ansicht !== 'tabelle') || !schreibrecht || !anzahlMarkiert, onClick: aktionLoeschen },
+      { text: 'Allgemeine Projektdaten', onClick: zeige('kenndaten') },
+      istAusschreibung && { text: 'Ausschreibung', trenner: true, unter: [punkt('ausschreibung', 'Bieter und Angebotsöffnung'), { text: 'Fehlerprotokoll', onClick: () => setPruefung(datentraegerPruefen(lv)) }] },
+      { text: istLb ? 'Leistungsbuch' : 'Leistungsverzeichnis', trenner: !istAusschreibung, unter: [
+        punkt('tabelle'), punkt('lv'), punkt('prognose'), punkt('vorlage'), punkt('zusammenstellung'),
+        { text: 'Rückgängig', kurz: 'Strg+Z', trenner: true, gesperrt: !schreibrecht || !vergangen.current.length, onClick: rueckgaengig },
+        { text: 'Wiederherstellen', kurz: 'Strg+Y', gesperrt: !schreibrecht || !zukunft.current.length, onClick: wiederherstellen },
+        { text: 'Kopieren', kurz: 'Strg+C', trenner: true, gesperrt: !lvAktion || !anzahlMarkiert, onClick: aktionKopieren },
+        { text: 'Einfügen', kurz: 'Strg+V', gesperrt: !lvAktion || !schreibrecht || !ablageVorhanden, onClick: aktionEinfuegen },
+        { text: 'Löschen', kurz: 'Entf', gesperrt: !lvAktion || !schreibrecht || !anzahlMarkiert, onClick: aktionLoeschen },
+      ] },
+      istAusschreibung && { text: 'Preisvergleich', unter: [punkt('preisvergleich')] },
+      istAngebot && { text: 'Abrechnung', trenner: true, unter: [punkt('blaetter'), punkt('rechnungen'), punkt('vergleich'), punkt('tarif'), punkt('einstellungen'), punkt('mobil')] },
+      !istLb && { text: 'Kalkulation und Controlling', trenner: !istAngebot, unter: [punkt('kalkulation'), punkt('unternehmer'), punkt('stundenvorgabe'), punkt('planung'), punkt('bim'), punkt('sollist'), punkt('bas')] },
     ] },
-    { titel: 'Ansicht', punkte: leiste.flatMap((g) => g.eintraege.filter((x) => ['projektdaten', 'tabelle', 'lv', 'prognose', 'zusammenstellung', 'preisvergleich', 'kalkulation', 'unternehmer', 'stundenvorgabe', 'sollist', 'bas', 'planung', 'bim', 'rechnungen', 'blaetter', 'vergleich', 'tarif', 'einstellungen', 'werkzeuge'].includes(x.id))
-      .map((x, i) => ({ text: x.text, onClick: x.onClick, trenner: i === 0 && g.id !== 'ausschreiben' }))) },
+    { titel: 'Anzeigen', punkte: [
+      { text: 'Quick Info', onClick: () => { setAnsicht('quickinfo'); setQiBereich(istAngebot && ansicht === 'abrechnung' ? 'abrechnen' : 'ausschreiben'); } },
+      !istLb && { text: 'LV Übersicht', onClick: zeige('zusammenstellung') },
+      { text: 'LV Prüfprotokoll', onClick: () => setPruefung(datentraegerPruefen(lv)) },
+      istAngebot && { text: 'Rechnung', trenner: true, onClick: zeige('abrechnung', 'rechnungen') },
+    ] },
+    !istLb && { titel: 'Rechnen', punkte: [
+      { text: 'Leistungsverzeichnis umrechnen', onClick: zeige('werkzeuge') },
+      istAngebot && { text: 'Abrechnung', onClick: zeige('abrechnung', 'rechnungen') },
+    ] },
     { titel: 'Drucken', punkte: [
-      { text: 'Langtext (PDF)', onClick: () => exp('pdf') },
-      { text: 'Kurztext (PDF)', onClick: () => exp('pdf', '?kurz=1') },
-      !istLb && { text: 'Mit Preisen (PDF)', onClick: () => exp('pdf', '?preise=1') },
-      !istLb && { text: 'Mengenermittlung (PDF)', onClick: () => exp('ausmass-pdf') },
-      istAusschreibung && { text: 'Preisspiegel (PDF)', trenner: true, onClick: drucken('preisspiegel-pdf') },
-      istAngebot && { text: 'Aufmaßblätter (PDF)', trenner: true, onClick: drucken('aufmassblaetter-pdf') },
-      istAngebot && { text: 'Summenblatt (PDF)', onClick: drucken('summenblatt-pdf') },
+      istAusschreibung && { text: 'Ausschreibung', unter: [{ text: 'Niederschrift Angebotsöffnung (PDF)', onClick: drucken('oeffnungsprotokoll-pdf') }] },
+      { text: istLb ? 'Leistungsbuch' : 'Leistungsverzeichnis', unter: [
+        { text: 'Langtext (PDF)', onClick: () => exp('pdf') },
+        { text: 'Kurztext (PDF)', onClick: () => exp('pdf', '?kurz=1') },
+        !istLb && { text: 'Mit Preisen (PDF)', onClick: () => exp('pdf', '?preise=1') },
+        !istLb && { text: 'Mengenermittlung (PDF)', onClick: () => exp('ausmass-pdf') },
+      ] },
+      istAusschreibung && { text: 'Preisvergleich', unter: [
+        { text: 'Preisspiegel (PDF)', onClick: drucken('preisspiegel-pdf') },
+        { text: 'Preisspiegel nach LG-Summen (PDF)', onClick: drucken('preisspiegel-lg-pdf') },
+        { text: 'Vergabevermerk (PDF)', onClick: drucken('vergabevermerk-pdf') },
+      ] },
+      istAngebot && { text: 'Abrechnung', trenner: true, unter: [
+        { text: 'Aufmaßblätter (PDF)', onClick: drucken('aufmassblaetter-pdf') },
+        { text: 'Summenblatt (PDF)', onClick: drucken('summenblatt-pdf') },
+      ] },
+      istAngebot && { text: 'Rechnung', gesperrt: !letzteRechnung, onClick: drucken('rechnung-pdf', `?nr=${letzteRechnung}`) },
     ] },
-  ];
+    { titel: 'Extras', punkte: [
+      { text: 'Datenaustausch', unter: [
+        { text: istLb ? 'ÖNORM A 2063: ONLB ausgeben' : 'ÖNORM A 2063: ONLV ausgeben', onClick: () => exp(istLb ? 'onlb' : 'onlv') },
+        istAngebot && lv.abrechnung?.rechnungen.length ? { text: 'ÖNORM A 2063: ONRE (Rechnung) ausgeben', onClick: drucken('onre') } : null,
+        !istLb && { text: 'GAEB DA 83 ausgeben', onClick: () => exp('x83') },
+        { text: 'Excel (Tabellenkalkulation)', trenner: true, onClick: () => exp('xlsx') },
+        { text: 'Word (Textverarbeitung)', onClick: () => exp('docx') },
+      ] },
+      !istLb && { text: 'Werkzeuge', trenner: true, onClick: zeige('werkzeuge') },
+      { text: 'Quick-Menü anpassen', trenner: true, onClick: () => document.querySelector<HTMLButtonElement>('.aufgabenleiste .leiste-knopf')?.click() },
+    ] },
+  ].filter((m): m is Exclude<typeof m, false> => !!m);
 
   const detailAside = (
     <aside className="detail">

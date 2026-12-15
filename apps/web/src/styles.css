@@ -548,3 +548,5 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .ambl-weitere { margin: 4px 0 10px; font-size: 12px; }
 .ambl-weitere summary { cursor: pointer; color: var(--muted); }
 .blatt-tabelle td.lvt-nr { color: var(--muted); text-align: right; font-size: 11px; background: var(--bg); }
+.menue-punkt { position: relative; }
+.menue-liste.unter { left: 100%; top: -5px; }
