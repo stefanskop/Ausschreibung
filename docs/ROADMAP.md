@@ -148,6 +148,8 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
   Alt+Einfg/Alt+Entf Position einfügen/löschen, F9 Positionsdetail; Spaltengruppen ein-/ausblendbar; „Nur Preise“/„Nur Mengen“
 - Werkzeugleiste mit Datensatz-Navigation (erster/vorheriger/n von N/nächster/letzter), Rückgängig/Wiederherstellen;
   Fußzeile mit „automatisch rechnen“, Knopf **Rechnen** und LV-Summe
+- F4 übernimmt den Wert der Zeile darüber; F5/Extras: **Spaltenwerte eintragen/löschen** (ZZ, LT, M, Ü, V, Prognosemenge, EP)
+  für gesamtes LV, aktuelle LG/ULG oder Positionen mit Markierung; **LV sortieren**
 - **Prognosemenge erfassen** als eigene Tabellenansicht; bisherige Baumansicht bleibt als **LV-Explorer**
 - Aufgabenleiste mit **Quick Info** je Bereich (Ausschreiben, Abrechnen, Verwalten) und Bereich **Verknüpfen**
   (externe Tabellenkalkulation/Textverarbeitung, GAEB)
