@@ -62,6 +62,7 @@ import { QuickInfo, type QuickInfoBereich } from './QuickInfo';
 import { LvDruckDialog } from './LvDruckDialog';
 import { RechnungDruckDialog } from './RechnungDruckDialog';
 import { PreisspiegelDruckDialog } from './PreisspiegelDruckDialog';
+import { PrognoseErfassen } from './PrognoseErfassen';
 import { Ausschreibung, VorlageGenerierenDialog } from './Ausschreibung';
 import { LvUmrechnenDialog, UmrechnungsprotokollDialog } from './LvUmrechnenDialog';
 import { Planung } from './Planung';
@@ -114,7 +115,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const [pruefung, setPruefung] = useState<DatentraegerBericht | null>(null);
   const [markiert, setMarkiert] = useState<Set<string>>(new Set());
   const anker = useRef<string | null>(null);
-  const [ansicht, setAnsicht] = useState<'quickinfo' | 'tabelle' | 'lv' | 'ausschreibung' | 'kenndaten' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer' | 'planung'>('tabelle');
+  const [ansicht, setAnsicht] = useState<'quickinfo' | 'tabelle' | 'lv' | 'ausschreibung' | 'prognose' | 'kenndaten' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer' | 'planung'>('tabelle');
   const [qiBereich, setQiBereich] = useState<QuickInfoBereich>('ausschreiben');
   const [prognoseModus, setPrognoseModus] = useState(false);
   const [rechnungDruck, setRechnungDruck] = useState(false);
@@ -476,7 +477,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       ...(!istLb ? [ein('ausschreibung', 'Ausschreibung', zeige('ausschreibung'), ansicht === 'ausschreibung', 'Positionen aus Leistungsbüchern und Vorlageprojekten übernehmen')] : []),
       ein('tabelle', istLb ? 'Leistungsbuch bearbeiten' : 'LV bearbeiten', () => { setAnsicht('tabelle'); setPrognoseModus(false); }, ansicht === 'tabelle' && !prognoseModus, 'Tabellenansicht mit allen Spalten (F9: Positionsdetail)'),
       ein('lv', 'LV-Explorer', zeige('lv'), ansicht === 'lv', 'Gliederungsbaum, Positionsliste und Detail nebeneinander'),
-      ...(!istLb ? [ein('prognose', 'Prognosemenge erfassen', () => { setAnsicht('tabelle'); setPrognoseModus(true); }, ansicht === 'tabelle' && prognoseModus, 'Erwartete Mengen für Preisspiegel und Kostenprognose')] : []),
+      ...(!istLb ? [ein('prognose', 'Prognosemenge erfassen', () => { setAnsicht('prognose'); setPrognoseModus(false); }, ansicht === 'prognose', 'Erwartete Mengen für Preisspiegel und Kostenprognose')] : []),
       ...(!istLb ? [ein('zusammenstellung', 'Zusammenstellung', zeige('zusammenstellung'), ansicht === 'zusammenstellung')] : []),
       ein('drucken', istLb ? 'Leistungsbuch drucken' : 'LV drucken', () => setDruckDialog({})),
       ...(istAusschreibung ? [
@@ -790,6 +791,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       {ansicht === 'unternehmer' && (
         <Unternehmer lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} teil={unTeil} onTeil={setUnTeil} />
       )}
+      {ansicht === 'prognose' && <PrognoseErfassen lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} />}
       {ansicht === 'ausschreibung' && (
         <Ausschreibung lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onUebernehmen={vorlageUebernehmen} />
       )}
