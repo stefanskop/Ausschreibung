@@ -243,3 +243,70 @@ export async function exportAbcXlsx(lv: Leistungsverzeichnis, optionen: Paramete
   for (const c of [6, 7, 8, 9]) ws.getColumn(c).numFmt = '#,##0.00';
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
+
+const pdfKopf = (lv: Leistungsverzeichnis, titel: string, zusatz?: string): unknown[] => [
+  { text: titel, fontSize: 15, bold: true, margin: [0, 0, 0, 2] },
+  { text: [lv.kenndaten.vorhaben, [lv.kenndaten.lvCode, lv.kenndaten.lvBezeichnung].filter(Boolean).join(' ')].filter(Boolean).join(' – '), color: '#6b7280', margin: [0, 0, 0, zusatz ? 2 : 10] },
+  ...(zusatz ? [{ text: zusatz, color: '#6b7280', margin: [0, 0, 0, 10] }] : []),
+];
+const fussPdf = (titel: string) => (seite: number, von: number) => ({ columns: [{ text: titel, color: '#6b7280' }, { text: `Seite ${seite} von ${von}`, alignment: 'right', color: '#6b7280' }], margin: [40, 10, 40, 0], fontSize: 8 });
+
+/**
+ * Abweichungsanalyse: alle Einheitspreise, die mehr als die Spekulationsgrenze vom Median abweichen
+ * (oder 0 sind), je Bieter mit Median, Abweichung und Auswirkung auf den Positionspreis.
+ */
+export async function exportAbweichungsanalysePdf(lv: Leistungsverzeichnis, optionen: { mengenbasis?: Mengenbasis } = {}): Promise<Buffer> {
+  const ps = preisspiegel(lv, optionen);
+  const content: unknown[] = pdfKopf(lv, 'Abweichungsanalyse', `Einheitspreise mit mehr als ${formatDecimal(ps.grenzeProzent, 1)} % Abweichung vom Median sowie Preise von 0`);
+  let gesamt = 0;
+  ps.bieter.forEach((b, i) => {
+    const zeilen = ps.zeilen.filter((z) => z.zellen[i]?.auffaellig);
+    if (!zeilen.length) return;
+    gesamt += zeilen.length;
+    const body: unknown[][] = [[
+      { text: 'Pos.-Nr.', bold: true }, { text: 'Kurztext', bold: true }, { text: 'EH', bold: true },
+      ...['Menge', 'EP Bieter', 'Median EP', 'Abw. %', 'Differenz GB'].map((t) => ({ text: t, bold: true, alignment: 'right' })),
+    ]];
+    for (const z of zeilen) {
+      const c = z.zellen[i]!;
+      const diff = c.ep !== undefined && z.median !== undefined && z.menge !== undefined ? String(Math.round((Number(c.ep) - Number(z.median)) * Number(z.menge) * 100) / 100) : undefined;
+      body.push([
+        z.schluessel, z.stichwort, z.einheit ?? '',
+        { text: z.menge !== undefined ? formatDecimal(z.menge, 3) : '', alignment: 'right' },
+        { text: c.ep !== undefined ? formatDecimal(c.ep, 2) : '', alignment: 'right', color: c.auffaellig === 'hoch' ? '#b91c1c' : '#1d4ed8', bold: true },
+        { text: z.median !== undefined ? formatDecimal(z.median, 2) : '', alignment: 'right' },
+        { text: c.auffaellig === 'null' ? 'EP 0' : c.abweichung !== undefined ? formatDecimal(c.abweichung, 1) : '', alignment: 'right' },
+        { text: diff !== undefined ? formatDecimal(diff, 2) : '', alignment: 'right' },
+      ]);
+    }
+    content.push(
+      { text: `${b.name}${b.rang ? ` (Rang ${b.rang})` : ''} – ${zeilen.length} auffällige Preise`, bold: true, fontSize: 11, margin: [0, 8, 0, 4] },
+      { table: { headerRows: 1, widths: [55, '*', 26, 50, 55, 55, 42, 60], body }, layout: 'lightHorizontalLines' },
+    );
+  });
+  if (!gesamt) content.push({ text: ps.bieter.length ? 'Keine auffälligen Einheitspreise.' : 'Keine Angebote vorhanden.', italics: true });
+  return pdfAusDefinition({ pageSize: 'A4', pageMargins: [40, 40, 40, 50], content, footer: fussPdf('Abweichungsanalyse'), defaultStyle: { font: 'Roboto', fontSize: 8.5 } });
+}
+
+/** Alternative Varianten: Mehr-/Minderkosten und Rang je Bieter, wenn statt der Normalausführung die Variante beauftragt wird */
+export async function exportVariantenPdf(lv: Leistungsverzeichnis, optionen: { mengenbasis?: Mengenbasis } = {}): Promise<Buffer> {
+  const ps = preisspiegel(lv, optionen);
+  const content: unknown[] = pdfKopf(lv, 'Alternative Varianten', 'Wahlpositionen statt der zugehörigen Normalpositionen (Zuordnungskennzeichen und Variantennummer)');
+  if (!ps.varianten.length) content.push({ text: 'Das LV enthält keine Varianten (Wahlpositionen).', italics: true });
+  else {
+    const body: unknown[][] = [[{ text: 'Variante', bold: true }, { text: 'Positionen', bold: true }, ...ps.bieter.map((b) => ({ text: b.name, bold: true, alignment: 'right' }))]];
+    body.push([{ text: 'Normalausführung', italics: true }, '', ...ps.bieter.map((b) => ({ text: `${formatDecimal(b.netto, 2)}${b.rang ? `\nRang ${b.rang}` : ''}`, alignment: 'right' }))]);
+    for (const v of ps.varianten) {
+      body.push([
+        `ZZ ${v.zz} / V ${v.variantennummer}`, { text: v.positionen.join(', '), fontSize: 7.5 },
+        ...ps.bieter.map((_, i) => ({
+          text: v.netto[i] === undefined ? 'nicht vollständig' : `${formatDecimal(v.netto[i]!, 2)}\n${Number(v.differenz[i]) >= 0 ? '+' : ''}${formatDecimal(v.differenz[i]!, 2)}${v.rang[i] ? ` · Rang ${v.rang[i]}` : ''}`,
+          alignment: 'right', color: v.rang[i] === 1 ? '#047857' : undefined,
+        })),
+      ]);
+    }
+    content.push({ table: { headerRows: 1, widths: [80, 110, ...ps.bieter.map(() => '*')], body }, layout: 'lightHorizontalLines' });
+    content.push({ text: 'Je Zelle: Gesamtpreis netto mit dieser Variante, darunter Mehr-/Minderkosten gegenüber der Normalausführung und Rang.', color: '#6b7280', margin: [0, 6, 0, 0] });
+  }
+  return pdfAusDefinition({ pageSize: 'A4', pageOrientation: ps.bieter.length > 4 ? 'landscape' : 'portrait', pageMargins: [40, 40, 40, 50], content, footer: fussPdf('Alternative Varianten'), defaultStyle: { font: 'Roboto', fontSize: 8.5 } });
+}

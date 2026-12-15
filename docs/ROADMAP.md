@@ -186,6 +186,8 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
   Partie, Vorgang, Takt), Umfang (mit/ohne/nur Abgrenzung); Druckoptionen Blattnachweis, mit Preisen, nur Korrekturen
 - **Bieterpreise erfassen** (Preisvergleich bearbeiten): Bieter wählen, Lohn/Sonstiges bzw. EP je Position eintippen,
   nicht angeboten (N), Anmerkung (A), Positionspreis und Angebotssumme; „Grundeinstellungen Preisvergleich“ = Bieter/Preisspiegel
+- **Preisvergleich-Ausgaben** (Drucken › Preisvergleich): Preisvergleich, Angebotsprotokoll, ABC-Analyse,
+  **Abweichungsanalyse** (PDF), Anmerkungen, **Alternative Varianten** (PDF)
 - **Prognosemenge erfassen** als eigene Tabellenansicht; bisherige Baumansicht bleibt als **LV-Explorer**
 - Aufgabenleiste mit **Quick Info** je Bereich (Ausschreiben, Abrechnen, Verwalten) und Bereich **Verknüpfen**
   (externe Tabellenkalkulation/Textverarbeitung, GAEB)
