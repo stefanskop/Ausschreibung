@@ -60,6 +60,7 @@ import { PreisspiegelDruckDialog } from './PreisspiegelDruckDialog';
 import { PrognoseErfassen } from './PrognoseErfassen';
 import { OnlvExportDialog } from './OnlvExportDialog';
 import { Projektdaten } from './Projektdaten';
+import { SummenblattDruckDialog } from './SummenblattDruckDialog';
 import { Ausschreibung, VorlageGenerierenDialog } from './Ausschreibung';
 import { LvUmrechnenDialog, UmrechnungsprotokollDialog } from './LvUmrechnenDialog';
 import { Planung } from './Planung';
@@ -119,6 +120,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const [psDruck, setPsDruck] = useState(false);
   const [onlvExport, setOnlvExport] = useState(false);
   const [projektdatenOffen, setProjektdatenOffen] = useState(false);
+  const [sbDruck, setSbDruck] = useState(false);
   const [umrechnen, setUmrechnen] = useState<null | 'prozent' | 'waehrung'>(null);
   const [umProtokoll, setUmProtokoll] = useState(false);
   const [generieren, setGenerieren] = useState<null | 'stoffgruppen' | 'einheitspreise'>(null);
@@ -493,7 +495,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       ein('verzeichnis', 'Aufmaßblattverzeichnis', zeige('abrechnung', 'verzeichnis'), ansicht === 'abrechnung' && abrAnsicht === 'verzeichnis'),
       ein('blaetter', 'AMBL bearbeiten', zeige('abrechnung', 'blaetter'), ansicht === 'abrechnung' && abrAnsicht === 'blaetter'),
       ein('ambl-druck', 'AMBL drucken', drucken('aufmassblaetter-pdf')),
-      ein('summenblatt', 'Summenblatt drucken', drucken('summenblatt-pdf')),
+      ein('summenblatt', 'Summenblatt drucken', () => setSbDruck(true)),
       ein('rechnung-druck', 'Rechnung drucken', () => setRechnungDruck(true), false, 'Rechnung mit Druckoptionen, als E-Rechnung oder ÖNORM-Datenträger'),
       ein('rechnungen', 'Rechnungen, Regie, Nachträge', zeige('abrechnung', 'rechnungen'), ansicht === 'abrechnung' && (abrAnsicht ?? 'rechnungen') === 'rechnungen'),
       ein('vergleich', 'Mengenvergleich', zeige('abrechnung', 'vergleich'), ansicht === 'abrechnung' && abrAnsicht === 'vergleich'),
@@ -587,7 +589,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       ] },
       istAngebot && { text: 'Abrechnung', trenner: true, unter: [
         { text: 'Aufmaßblätter (PDF)', onClick: drucken('aufmassblaetter-pdf') },
-        { text: 'Summenblatt (PDF)', onClick: drucken('summenblatt-pdf') },
+        { text: 'Summenblatt …', onClick: () => setSbDruck(true) },
       ] },
       istAngebot && { text: 'Rechnung …', onClick: () => setRechnungDruck(true) },
     ] },
@@ -731,6 +733,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       {umrechnen && <LvUmrechnenDialog lv={lv} art={umrechnen} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onClose={() => setUmrechnen(null)} />}
       {umProtokoll && <UmrechnungsprotokollDialog lv={lv} schreibrecht={schreibrecht} mutate={mutate} onClose={() => setUmProtokoll(false)} />}
       {projektdatenOffen && <Projektdaten lv={lv} schreibrecht={schreibrecht} projekte={projekte} mutate={mutate} onClose={() => setProjektdatenOffen(false)} />}
+      {sbDruck && <SummenblattDruckDialog lv={lv} dirty={dirty} onClose={() => setSbDruck(false)} />}
       {onlvExport && <OnlvExportDialog lv={lv} dirty={dirty} onClose={() => setOnlvExport(false)} />}
       {psDruck && <PreisspiegelDruckDialog lv={lv} dirty={dirty} onClose={() => setPsDruck(false)} />}
       {rechnungDruck && <RechnungDruckDialog lv={lv} dirty={dirty} onClose={() => setRechnungDruck(false)} onVerwaltung={zeige('abrechnung', 'rechnungen')} />}
