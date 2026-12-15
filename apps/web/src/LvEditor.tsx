@@ -55,6 +55,8 @@ import { RichTextEditor } from './RichTextEditor';
 import { darfBearbeiten, useBenutzer } from './App';
 import { LeistungsbuchDialog } from './LeistungsbuchDialog';
 import { Aufgabenleiste, Menuezeile, type LeistenGruppe } from './Aufgabenleiste';
+import { LvTabelle } from './LvTabelle';
+import { QuickInfo, type QuickInfoBereich } from './QuickInfo';
 import { Planung } from './Planung';
 import { Vergabe } from './Vergabe';
 import { Abrechnung, type AbrechnungAnsicht } from './Abrechnung';
@@ -105,7 +107,10 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const [pruefung, setPruefung] = useState<DatentraegerBericht | null>(null);
   const [markiert, setMarkiert] = useState<Set<string>>(new Set());
   const anker = useRef<string | null>(null);
-  const [ansicht, setAnsicht] = useState<'lv' | 'kenndaten' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer' | 'planung'>('lv');
+  const [ansicht, setAnsicht] = useState<'quickinfo' | 'tabelle' | 'lv' | 'kenndaten' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer' | 'planung'>('tabelle');
+  const [qiBereich, setQiBereich] = useState<QuickInfoBereich>('ausschreiben');
+  const [prognoseModus, setPrognoseModus] = useState(false);
+  const [detailAn, setDetailAn] = useState(() => localStorage.getItem('ausschreibung.lvtabelle.detail') === '1');
   const [abrAnsicht, setAbrAnsicht] = useState<AbrechnungAnsicht | undefined>();
   const [unTeil, setUnTeil] = useState<UnternehmerTeil | undefined>();
   const [preise, setPreise] = useState<Record<string, Preisstatistik> | null>(null);
@@ -333,7 +338,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key === 's') { e.preventDefault(); speichern(); return; }
-      if (!schreibrecht || inEingabe(e) || ansicht !== 'lv') return;
+      if (!schreibrecht || inEingabe(e) || (ansicht !== 'lv' && ansicht !== 'tabelle')) return;
       if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); rueckgaengig(); }
       else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); wiederherstellen(); }
       else if (mod && e.key.toLowerCase() === 'c') { e.preventDefault(); aktionKopieren(); }
@@ -390,7 +395,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
     const key = ort.replace(/\s/g, '');
     const k = [...allePositionen(lv)].find((x) => positionsSchluessel(x.nr, x.pos.mfv) === key);
     if (!k) return;
-    setAnsicht('lv'); setAuswahl({}); setSuche(''); setPosId(k.pos.id);
+    setAnsicht(ansicht === 'lv' ? 'lv' : 'tabelle'); setAuswahl({}); setSuche(''); setPosId(k.pos.id); setMarkiert(new Set([k.pos.id]));
   };
 
   const mengenermittlungAendern = (z: AusmassZeile[]) => posId && mutate((d) => {
@@ -441,18 +446,36 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
     window.open(api.exportUrl(lv.id, f, q), '_blank');
   };
   const ein = (id: string, text: string, onClick: () => void, aktiv = false, titel?: string) => ({ id, text, onClick, aktiv, titel });
+  const quick = (b: QuickInfoBereich) => ein(`quick-${b}`, 'Quick Info', () => { setAnsicht('quickinfo'); setQiBereich(b); }, ansicht === 'quickinfo' && qiBereich === b, 'Kennzahlen und Stand auf einen Blick');
+  const letzteRechnung = lv.abrechnung?.rechnungen.reduce((m, r) => Math.max(m, r.nr), 0) ?? 0;
   const leiste: LeistenGruppe[] = [
     { id: 'ausschreiben', titel: istLb ? 'Leistungsbuch' : 'Ausschreiben', symbol: '✎', eintraege: [
-      ein('projektdaten', 'Projektdaten', zeige('kenndaten'), ansicht === 'kenndaten'),
-      ein('lv', istLb ? 'Leistungsbuch bearbeiten' : 'LV bearbeiten', zeige('lv'), ansicht === 'lv'),
+      quick('ausschreiben'),
+      ein('projektdaten', 'Allgemeine Projektdaten', zeige('kenndaten'), ansicht === 'kenndaten'),
+      ...(istAusschreibung ? [ein('ausschreibung', 'Ausschreibung', zeige('vergabe'), false, 'Bieter, Angebotsfrist, Angebotsöffnung')] : []),
+      ein('tabelle', istLb ? 'Leistungsbuch bearbeiten' : 'LV bearbeiten', () => { setAnsicht('tabelle'); setPrognoseModus(false); }, ansicht === 'tabelle' && !prognoseModus, 'Tabellenansicht mit allen Spalten (F9: Positionsdetail)'),
+      ein('lv', 'LV-Explorer', zeige('lv'), ansicht === 'lv', 'Gliederungsbaum, Positionsliste und Detail nebeneinander'),
+      ...(!istLb ? [ein('prognose', 'Prognosemenge erfassen', () => { setAnsicht('tabelle'); setPrognoseModus(true); }, ansicht === 'tabelle' && prognoseModus, 'Erwartete Mengen für Preisspiegel und Kostenprognose')] : []),
       ...(!istLb && schreibrecht ? [ein('vorlage', 'Aus Leistungsbuch oder Vorlage …', () => { setAnsicht('lv'); setLbDialog(true); })] : []),
       ...(!istLb ? [ein('zusammenstellung', 'Zusammenstellung', zeige('zusammenstellung'), ansicht === 'zusammenstellung')] : []),
-      ein('pruefen', 'Datenträger prüfen', () => setPruefung(datentraegerPruefen(lv)), false, 'Prüfprotokoll nach ÖNORM A 2063'),
       ein('drucken', istLb ? 'Leistungsbuch drucken' : 'LV drucken', () => exp('pdf')),
+      ...(istAusschreibung ? [
+        ein('preisvergleich', 'Preisvergleich bearbeiten', zeige('vergabe'), ansicht === 'vergabe', 'Bieterpreise, Preisspiegel, Wertung, Vergabevermerk'),
+        ein('preisspiegel', 'Preisvergleich drucken', drucken('preisspiegel-pdf')),
+      ] : []),
+      ein('pruefen', 'Datenträger prüfen', () => setPruefung(datentraegerPruefen(lv)), false, 'Prüfprotokoll nach ÖNORM A 2063'),
     ] },
-    ...(istAusschreibung ? [{ id: 'vergeben', titel: 'Vergeben', symbol: '⚖', eintraege: [
-      ein('preisvergleich', 'Angebote und Preisspiegel', zeige('vergabe'), ansicht === 'vergabe', 'Bieter, Angebotsöffnung, Preisspiegel, Wertung, Vergabevermerk'),
-      ein('preisspiegel', 'Preisspiegel drucken', drucken('preisspiegel-pdf')),
+    ...(istAngebot ? [{ id: 'abrechnen', titel: 'Abrechnen', symbol: '▤', eintraege: [
+      quick('abrechnen'),
+      ein('blaetter', 'Aufmaßblattverzeichnis', zeige('abrechnung', 'blaetter'), ansicht === 'abrechnung' && abrAnsicht === 'blaetter'),
+      ein('ambl-druck', 'AMBL drucken', drucken('aufmassblaetter-pdf')),
+      ein('summenblatt', 'Summenblatt drucken', drucken('summenblatt-pdf')),
+      ein('rechnung-druck', 'Rechnung drucken', letzteRechnung ? drucken('rechnung-pdf', `?nr=${letzteRechnung}`) : zeige('abrechnung', 'rechnungen'), false, letzteRechnung ? `${letzteRechnung}. Rechnung als PDF` : 'Noch keine Rechnung angelegt'),
+      ein('rechnungen', 'Rechnungen, Regie, Nachträge', zeige('abrechnung', 'rechnungen'), ansicht === 'abrechnung' && (abrAnsicht ?? 'rechnungen') === 'rechnungen'),
+      ein('vergleich', 'Mengenvergleich', zeige('abrechnung', 'vergleich'), ansicht === 'abrechnung' && abrAnsicht === 'vergleich'),
+      ein('tarif', 'Tarifrechnungen', zeige('abrechnung', 'tarif'), ansicht === 'abrechnung' && abrAnsicht === 'tarif'),
+      ein('einstellungen', 'Rechnungsangaben, Haftbriefe', zeige('abrechnung', 'einstellungen'), ansicht === 'abrechnung' && abrAnsicht === 'einstellungen'),
+      ein('mobil', 'Aufmaß mobil erfassen', () => window.open(`?mobil=${lv.id}`, '_blank'), false, 'Erfassung am Handy auf der Baustelle; funktioniert auch ohne Netz'),
     ] }] : []),
     ...(!istLb ? [{ id: 'kalkulieren', titel: 'Kalkulieren', symbol: '∑', eintraege: [
       ein('kalkulation', 'Kalkulation', zeige('kalkulation'), ansicht === 'kalkulation'),
@@ -461,25 +484,22 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       ein('planung', 'Leistungs- und Mittelplanung', zeige('planung'), ansicht === 'planung'),
       ein('bim', 'BIM-Mengen', zeige('bim'), ansicht === 'bim'),
     ] }] : []),
-    ...(istAngebot ? [{ id: 'abrechnen', titel: 'Abrechnen', symbol: '▤', eintraege: [
-      ein('rechnungen', 'Rechnungen, Regie, Nachträge', zeige('abrechnung', 'rechnungen'), ansicht === 'abrechnung' && (abrAnsicht ?? 'rechnungen') === 'rechnungen'),
-      ein('blaetter', 'Aufmaßblattverzeichnis', zeige('abrechnung', 'blaetter'), ansicht === 'abrechnung' && abrAnsicht === 'blaetter'),
-      ein('vergleich', 'Mengenvergleich', zeige('abrechnung', 'vergleich'), ansicht === 'abrechnung' && abrAnsicht === 'vergleich'),
-      ein('tarif', 'Tarifrechnungen', zeige('abrechnung', 'tarif'), ansicht === 'abrechnung' && abrAnsicht === 'tarif'),
-      ein('einstellungen', 'Rechnungsangaben, Haftbriefe', zeige('abrechnung', 'einstellungen'), ansicht === 'abrechnung' && abrAnsicht === 'einstellungen'),
-      ein('mobil', 'Aufmaß mobil erfassen', () => window.open(`?mobil=${lv.id}`, '_blank'), false, 'Erfassung am Handy auf der Baustelle; funktioniert auch ohne Netz'),
-      ein('ambl-druck', 'Aufmaßblätter drucken', drucken('aufmassblaetter-pdf')),
-      ein('summenblatt', 'Summenblatt drucken', drucken('summenblatt-pdf')),
-    ] }] : []),
     ...(!istLb ? [{ id: 'controlling', titel: 'Controlling', symbol: '%', eintraege: [
       ein('sollist', 'Soll-Ist und Leistungsbewertung', unternehmer('controlling'), unAktiv('controlling')),
       ein('bas', 'Stundenkontrolle (BAS)', unternehmer('bas'), unAktiv('bas'), 'BAS-Vergleich und Stundennachkalkulation'),
     ] }] : []),
     { id: 'verwalten', titel: 'Verwalten', symbol: '⚙', eintraege: [
+      quick('verwalten'),
+      ein('uebersicht', 'Projektverwaltung', () => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); }, false, 'Zurück zur Projekt- und LV-Übersicht'),
+      ...(istAngebot ? [ein('preise', 'Preise ausgeben (ONLV)', () => exp('onlv'), false, 'Angebots-LV mit Preisen als ÖNORM-A-2063-Datenträger')] : []),
+      ein('onlv', istLb ? 'Leistungsbuch erstellen (ONLB)' : 'A2063 LV erstellen (ONLV)', () => exp(istLb ? 'onlb' : 'onlv')),
+      ...(istAngebot && lv.abrechnung?.rechnungen.length ? [ein('onre', 'A2063 AR/RE erstellen (ONRE)', drucken('onre'))] : []),
       ...(!istLb ? [ein('werkzeuge', 'Werkzeuge', zeige('werkzeuge'), ansicht === 'werkzeuge', 'Zusammenführen, Umrechnen, Listen, Teil-LV')] : []),
-      ein('onlv', istLb ? 'ONLB ausgeben' : 'ONLV ausgeben', () => exp(istLb ? 'onlb' : 'onlv')),
-      ein('xlsx', 'Excel ausgeben', () => exp('xlsx')),
-      ein('uebersicht', 'Zur Projektübersicht', () => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); }),
+    ] },
+    { id: 'verknuepfen', titel: 'Verknüpfen', symbol: '↗', eintraege: [
+      ein('xlsx', 'Externe Tabellenkalkulation', () => exp('xlsx'), false, 'LV als Excel-Datei öffnen'),
+      ein('docx', 'Externe Textverarbeitung', () => exp('docx'), false, 'LV als Word-Datei öffnen'),
+      ...(!istLb ? [ein('gaeb', 'GAEB-Datenträger (DA 83)', () => exp('x83'))] : []),
     ] },
   ];
   const menues = [
@@ -492,11 +512,11 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
     { titel: 'Bearbeiten', punkte: [
       { text: 'Rückgängig', kurz: 'Strg+Z', gesperrt: !schreibrecht || !vergangen.current.length, onClick: rueckgaengig },
       { text: 'Wiederherstellen', kurz: 'Strg+Y', gesperrt: !schreibrecht || !zukunft.current.length, onClick: wiederherstellen },
-      { text: 'Kopieren', kurz: 'Strg+C', trenner: true, gesperrt: ansicht !== 'lv' || !anzahlMarkiert, onClick: aktionKopieren },
-      { text: 'Einfügen', kurz: 'Strg+V', gesperrt: ansicht !== 'lv' || !schreibrecht || !ablageVorhanden, onClick: aktionEinfuegen },
-      { text: 'Löschen', kurz: 'Entf', gesperrt: ansicht !== 'lv' || !schreibrecht || !anzahlMarkiert, onClick: aktionLoeschen },
+      { text: 'Kopieren', kurz: 'Strg+C', trenner: true, gesperrt: (ansicht !== 'lv' && ansicht !== 'tabelle') || !anzahlMarkiert, onClick: aktionKopieren },
+      { text: 'Einfügen', kurz: 'Strg+V', gesperrt: (ansicht !== 'lv' && ansicht !== 'tabelle') || !schreibrecht || !ablageVorhanden, onClick: aktionEinfuegen },
+      { text: 'Löschen', kurz: 'Entf', gesperrt: (ansicht !== 'lv' && ansicht !== 'tabelle') || !schreibrecht || !anzahlMarkiert, onClick: aktionLoeschen },
     ] },
-    { titel: 'Ansicht', punkte: leiste.flatMap((g) => g.eintraege.filter((x) => ['projektdaten', 'lv', 'zusammenstellung', 'preisvergleich', 'kalkulation', 'unternehmer', 'stundenvorgabe', 'sollist', 'bas', 'planung', 'bim', 'rechnungen', 'blaetter', 'vergleich', 'tarif', 'einstellungen', 'werkzeuge'].includes(x.id))
+    { titel: 'Ansicht', punkte: leiste.flatMap((g) => g.eintraege.filter((x) => ['projektdaten', 'tabelle', 'lv', 'prognose', 'zusammenstellung', 'preisvergleich', 'kalkulation', 'unternehmer', 'stundenvorgabe', 'sollist', 'bas', 'planung', 'bim', 'rechnungen', 'blaetter', 'vergleich', 'tarif', 'einstellungen', 'werkzeuge'].includes(x.id))
       .map((x, i) => ({ text: x.text, onClick: x.onClick, trenner: i === 0 && g.id !== 'ausschreiben' }))) },
     { titel: 'Drucken', punkte: [
       { text: 'Langtext (PDF)', onClick: () => exp('pdf') },
@@ -508,6 +528,37 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       istAngebot && { text: 'Summenblatt (PDF)', onClick: drucken('summenblatt-pdf') },
     ] },
   ];
+
+  const detailAside = (
+    <aside className="detail">
+            {aktuell ? (
+              <PositionDetail
+                key={aktuell.pos.id}
+                nr={aktuell.nr}
+                pos={aktuell.pos}
+                grundtext={aktuell.gt.grundtext?.langtext}
+                anzahlImGrundtext={aktuell.gt.positionen.length}
+                update={updatePos}
+                updateGrundtext={updateGrundtext}
+                readOnly={!schreibrecht || fremdeSperren.has(aktuell.pos.id)}
+                gesperrtVon={fremdeSperren.get(aktuell.pos.id)}
+                leistungsbuch={istLb}
+                nachtraege={lv.art === 'angebots-lv' ? lv.abrechnung?.nachtraege.map((n) => ({ nr: n.nr, bezeichnung: n.bezeichnung })) : undefined}
+                preis={preise?.[aktuell.pos.id]}
+                umgebung={umgebung}
+                variablen={lv.ausmassVariablen ?? []}
+                mengenermittlungAendern={mengenermittlungAendern}
+                variablenAendern={variablenAendern}
+                tops={lv.tops}
+                zweitsprache={lv.zweitsprache}
+                preisanteile={hatPreisanteile(lv)}
+                preiseLaden={preise === null && lv.art !== 'leistungsbuch' ? () => { setPreise({}); api.preise(lv.id).then(setPreise).catch(() => setPreise({})); } : undefined}
+              />
+            ) : (
+              <div className="muted pad">Position auswählen (Strg/Umschalt-Klick für Mehrfachauswahl)</div>
+            )}
+    </aside>
+  );
 
   return (
     <div className="editor">
@@ -706,6 +757,23 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
         </main>
       )}
 
+      {ansicht === 'quickinfo' && (
+        <QuickInfo lv={lv} bereich={qiBereich} dirty={dirty} version={version}
+          aktionen={(leiste.find((g) => g.id === qiBereich)?.eintraege ?? []).filter((x) => !x.id.startsWith('quick')).slice(0, 6).map((x) => ({ text: x.text, onClick: x.onClick }))} />
+      )}
+      {ansicht === 'tabelle' && (
+        <div className={`tabelle-layout${detailAn ? ' mit-detail' : ''}`}>
+          <LvTabelle
+            prognose={prognoseModus}
+            lv={lv} schreibrecht={schreibrecht} istLb={istLb} preisanteile={hatPreisanteile(lv)} mutate={mutate} posId={posId}
+            onAuswahl={(z, ulg) => { setPosId(z.art === 'pos' ? z.id : null); setMarkiert(new Set(z.art === 'pos' ? [z.id] : [])); setAuswahl(ulg ? { ulg } : {}); }}
+            detail={detailAn} onDetail={() => { const n = !detailAn; setDetailAn(n); localStorage.setItem('ausschreibung.lvtabelle.detail', n ? '1' : '0'); }}
+            rueckgaengig={rueckgaengig} wiederherstellen={wiederherstellen} kannRueck={!!vergangen.current.length} kannVor={!!zukunft.current.length}
+            kopieren={aktionKopieren} einfuegen={aktionEinfuegen} loeschen={aktionLoeschen} gesperrt={(x) => fremdeSperren.get(x)}
+          />
+          {detailAn && detailAside}
+        </div>
+      )}
       {ansicht === 'lv' && (
         <div className="lv-layout">
           <aside className="tree">
@@ -813,34 +881,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
             )}
           </section>
 
-          <aside className="detail">
-            {aktuell ? (
-              <PositionDetail
-                key={aktuell.pos.id}
-                nr={aktuell.nr}
-                pos={aktuell.pos}
-                grundtext={aktuell.gt.grundtext?.langtext}
-                anzahlImGrundtext={aktuell.gt.positionen.length}
-                update={updatePos}
-                updateGrundtext={updateGrundtext}
-                readOnly={!schreibrecht || fremdeSperren.has(aktuell.pos.id)}
-                gesperrtVon={fremdeSperren.get(aktuell.pos.id)}
-                leistungsbuch={istLb}
-                nachtraege={lv.art === 'angebots-lv' ? lv.abrechnung?.nachtraege.map((n) => ({ nr: n.nr, bezeichnung: n.bezeichnung })) : undefined}
-                preis={preise?.[aktuell.pos.id]}
-                umgebung={umgebung}
-                variablen={lv.ausmassVariablen ?? []}
-                mengenermittlungAendern={mengenermittlungAendern}
-                variablenAendern={variablenAendern}
-                tops={lv.tops}
-                zweitsprache={lv.zweitsprache}
-                preisanteile={hatPreisanteile(lv)}
-                preiseLaden={preise === null && lv.art !== 'leistungsbuch' ? () => { setPreise({}); api.preise(lv.id).then(setPreise).catch(() => setPreise({})); } : undefined}
-              />
-            ) : (
-              <div className="muted pad">Position auswählen (Strg/Umschalt-Klick für Mehrfachauswahl)</div>
-            )}
-          </aside>
+          {detailAside}
         </div>
       )}
       </div>

@@ -76,7 +76,7 @@ export function Aufgabenleiste({ gruppen, schluessel }: { gruppen: LeistenGruppe
                   return (
                     <li key={x.id}>
                       {anpassen && <input type="checkbox" aria-label={`${x.text} anzeigen`} checked={!e.versteckt.includes(key)} onChange={() => setzen({ ...e, versteckt: umschalten(e.versteckt, key) })} />}
-                      <button className={x.aktiv ? 'aktiv' : ''} disabled={x.gesperrt || anpassen} title={x.titel} onClick={x.onClick}><span className="leiste-pfeil" aria-hidden>›</span>{x.text}</button>
+                      <button className={`${x.aktiv ? 'aktiv' : ''}${x.id.startsWith('quick') ? ' quick' : ''}`} disabled={x.gesperrt || anpassen} title={x.titel} onClick={x.onClick}><span className="leiste-pfeil" aria-hidden>›</span>{x.text}</button>
                     </li>
                   );
                 })}
