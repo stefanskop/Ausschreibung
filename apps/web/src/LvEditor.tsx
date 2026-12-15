@@ -58,6 +58,7 @@ import { Aufgabenleiste, Menuezeile, type LeistenGruppe } from './Aufgabenleiste
 import { LvTabelle } from './LvTabelle';
 import { QuickInfo, type QuickInfoBereich } from './QuickInfo';
 import { LvDruckDialog } from './LvDruckDialog';
+import { RechnungDruckDialog } from './RechnungDruckDialog';
 import { Planung } from './Planung';
 import { Vergabe } from './Vergabe';
 import { Abrechnung, type AbrechnungAnsicht } from './Abrechnung';
@@ -111,6 +112,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const [ansicht, setAnsicht] = useState<'quickinfo' | 'tabelle' | 'lv' | 'kenndaten' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer' | 'planung'>('tabelle');
   const [qiBereich, setQiBereich] = useState<QuickInfoBereich>('ausschreiben');
   const [prognoseModus, setPrognoseModus] = useState(false);
+  const [rechnungDruck, setRechnungDruck] = useState(false);
   const [druckDialog, setDruckDialog] = useState<null | { preise?: boolean; kurz?: boolean; mengenberechnung?: boolean }>(null);
   const [detailAn, setDetailAn] = useState(() => localStorage.getItem('ausschreibung.lvtabelle.detail') === '1');
   const [abrAnsicht, setAbrAnsicht] = useState<AbrechnungAnsicht | undefined>();
@@ -472,7 +474,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       ein('blaetter', 'Aufmaßblattverzeichnis', zeige('abrechnung', 'blaetter'), ansicht === 'abrechnung' && abrAnsicht === 'blaetter'),
       ein('ambl-druck', 'AMBL drucken', drucken('aufmassblaetter-pdf')),
       ein('summenblatt', 'Summenblatt drucken', drucken('summenblatt-pdf')),
-      ein('rechnung-druck', 'Rechnung drucken', letzteRechnung ? drucken('rechnung-pdf', `?nr=${letzteRechnung}`) : zeige('abrechnung', 'rechnungen'), false, letzteRechnung ? `${letzteRechnung}. Rechnung als PDF` : 'Noch keine Rechnung angelegt'),
+      ein('rechnung-druck', 'Rechnung drucken', () => setRechnungDruck(true), false, 'Rechnung mit Druckoptionen, als E-Rechnung oder ÖNORM-Datenträger'),
       ein('rechnungen', 'Rechnungen, Regie, Nachträge', zeige('abrechnung', 'rechnungen'), ansicht === 'abrechnung' && (abrAnsicht ?? 'rechnungen') === 'rechnungen'),
       ein('vergleich', 'Mengenvergleich', zeige('abrechnung', 'vergleich'), ansicht === 'abrechnung' && abrAnsicht === 'vergleich'),
       ein('tarif', 'Tarifrechnungen', zeige('abrechnung', 'tarif'), ansicht === 'abrechnung' && abrAnsicht === 'tarif'),
@@ -556,7 +558,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
         { text: 'Aufmaßblätter (PDF)', onClick: drucken('aufmassblaetter-pdf') },
         { text: 'Summenblatt (PDF)', onClick: drucken('summenblatt-pdf') },
       ] },
-      istAngebot && { text: 'Rechnung', gesperrt: !letzteRechnung, onClick: drucken('rechnung-pdf', `?nr=${letzteRechnung}`) },
+      istAngebot && { text: 'Rechnung …', onClick: () => setRechnungDruck(true) },
     ] },
     { titel: 'Extras', punkte: [
       { text: 'Datenaustausch', unter: [
@@ -687,6 +689,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
           }}>Änderungen zusammenführen</button>
         </div>
       )}
+      {rechnungDruck && <RechnungDruckDialog lv={lv} dirty={dirty} onClose={() => setRechnungDruck(false)} onVerwaltung={zeige('abrechnung', 'rechnungen')} />}
       {druckDialog && <LvDruckDialog lv={lv} voreinstellung={druckDialog} dirty={dirty} onClose={() => setDruckDialog(null)} />}
       {lbDialog && (
         <LeistungsbuchDialog

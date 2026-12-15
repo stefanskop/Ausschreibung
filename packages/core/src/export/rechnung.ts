@@ -11,7 +11,29 @@ import { beteiligterKurz, beteiligterLesen } from '../beteiligte.js';
 import { HAFTBRIEF_ARTEN, rechnungsFristen } from '../rechnungswesen.js';
 import { allePositionen } from '../lv-ops.js';
 
-export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, optionen: { nurDeckblatt?: boolean } = {}): Promise<Buffer> {
+export interface RechnungDruckOptionen {
+  /** nur Deckblatt mit Rechnungsaufbau */
+  nurDeckblatt?: boolean;
+  /** Gliederung der Positionsliste: einzelne Positionen (Standard) oder Summen je Leistungsgruppe */
+  gliederung?: 'positionen' | 'lg';
+  /** Rechnungsart als Text, z.B. „Teilschlussrechnung“ (Standard aus der Rechnung) */
+  rechnungsart?: string;
+  /** Rechnungsnummer für den Druck */
+  rechnungsnummer?: string;
+  /** zusätzliche Textzeile unter dem Titel */
+  textzeile?: string;
+  /** Text für die Endsumme (Standard „Rechnungsbetrag brutto“) */
+  endsummeText?: string;
+  /** Zusammenstellung (Rechnungsaufbau) drucken, Standard ja; wahlweise auf eigener Seite */
+  zusammenstellung?: boolean;
+  zusammenstellungNeueSeite?: boolean;
+  /** Preise unterdrücken: Positionsliste nur mit Mengen */
+  preiseUnterdruecken?: boolean;
+  /** Nummer der ersten Seite */
+  ersteSeite?: number;
+}
+
+export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, optionen: RechnungDruckOptionen = {}): Promise<Buffer> {
   const a = lv.abrechnung;
   const r = a?.rechnungen.find((x) => x.nr === nr);
   if (!a || !r) throw new Error(`Rechnung ${nr} nicht gefunden`);
@@ -19,7 +41,8 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
   const e = stand.rechnungen.find((x) => x.nr === nr)!;
   const idx = stand.rechnungen.findIndex((x) => x.nr === nr);
   const f = (v?: string, d = 2) => (v === undefined ? '' : formatDecimal(v, d));
-  const titel = `${r.art === 'schluss' ? 'Schlussrechnung' : `${r.nr}. Teilrechnung`}${r.status === 'geprueft' ? ' – geprüft' : ''}`;
+  const titel = `${optionen.rechnungsart?.trim() ? `${optionen.rechnungsart.trim()}${r.art === 'schluss' ? '' : ` Nr. ${r.nr}`}` : r.art === 'schluss' ? 'Schlussrechnung' : `${r.nr}. Teilrechnung`}${r.status === 'geprueft' ? ' – geprüft' : ''}`;
+  const ohnePreis = !!optionen.preiseUnterdruecken;
 
   const aufbau: unknown[][] = [
     ['Leistung LV-Positionen (kumuliert)', { text: f(e.leistungPositionen), alignment: 'right' }],
@@ -32,7 +55,7 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
     ['Abzüglich bisherige Rechnungen', { text: f(e.bisherige), alignment: 'right' }],
     [{ text: 'Rechnungsbetrag netto', bold: true }, { text: f(e.netto), alignment: 'right', bold: true }],
     [`Umsatzsteuer ${f(e.ustProzent, 0)} %`, { text: f(e.ust), alignment: 'right' }],
-    [{ text: 'Rechnungsbetrag brutto', bold: true }, { text: f(e.brutto), alignment: 'right', bold: true }],
+    [{ text: optionen.endsummeText?.trim() || 'Rechnungsbetrag brutto', bold: true }, { text: f(e.brutto), alignment: 'right', bold: true }],
   ];
   if (e.betragAn !== undefined) {
     aufbau.push(['Rechnungsbetrag netto laut Auftragnehmer', { text: f(e.betragAn), alignment: 'right' }]);
@@ -45,7 +68,7 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
     { text: 'bisher', bold: true, alignment: 'right' }, { text: 'eingereicht', bold: true, alignment: 'right' },
     { text: 'geprüft', bold: true, alignment: 'right' }, { text: 'Betrag kum.', bold: true, alignment: 'right' },
   ]];
-  for (const p of stand.positionen) {
+  for (const p of optionen.gliederung === 'lg' ? [] : stand.positionen) {
     const m = p.mengen[idx];
     if (m === undefined) continue;
     const rm = r.mengen[p.key];
@@ -55,13 +78,22 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
       { text: `${p.nr}${p.nachtrag ? ` ${p.nachtrag}` : ''}`, fontSize: 7 },
       { text: p.stichwort, fontSize: 7 },
       { text: p.einheit ?? '', fontSize: 7 },
-      { text: f(p.ep), alignment: 'right', fontSize: 7 },
+      { text: ohnePreis ? '' : f(p.ep), alignment: 'right', fontSize: 7 },
       { text: f(p.auftragsmenge, 3), alignment: 'right', fontSize: 7 },
       { text: f(bisher, 3), alignment: 'right', fontSize: 7 },
       { text: f(eingereichteMenge(r, p.key, lv), 3), alignment: 'right', fontSize: 7 },
       { text: f(rm?.geprueft, 3), alignment: 'right', fontSize: 7, color: ueber ? '#b91c1c' : undefined },
-      { text: f(betrag(m, p.ep ?? '0')), alignment: 'right', fontSize: 7 },
+      { text: ohnePreis ? '' : f(betrag(m, p.ep ?? '0')), alignment: 'right', fontSize: 7 },
     ]);
+  }
+  const lgZeilen: unknown[][] = [[{ text: 'LG', bold: true }, { text: 'Bezeichnung', bold: true }, { text: 'Leistung kumuliert', bold: true, alignment: 'right' }, { text: 'davon diese Rechnung', bold: true, alignment: 'right' }]];
+  if (optionen.gliederung === 'lg') {
+    const vorher = idx > 0 ? stand.rechnungen[idx - 1]!.leistungJeLg : {};
+    for (const lg of lv.leistungsgruppen) {
+      const kum = e.leistungJeLg[lg.nr];
+      if (kum === undefined) continue;
+      lgZeilen.push([lg.nr, lg.ueberschrift ?? '', { text: f(kum), alignment: 'right' }, { text: f(String(Math.round((Number(kum) - Number(vorher[lg.nr] ?? 0)) * 100) / 100)), alignment: 'right' }]);
+    }
   }
 
   const ang = a.rechnungsangaben ?? {};
@@ -83,10 +115,13 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
   ] as [string, string][]).filter(([, v]) => v);
   const pgPerioden = a.preisgleitung?.aktiv ? e.preisgleitungPerioden : [];
   const hb = r.haftbriefId ? a.haftbriefe?.find((h) => h.id === r.haftbriefId) : undefined;
+  if (optionen.rechnungsnummer?.trim()) kopf.unshift(['Rechnungsnummer', optionen.rechnungsnummer.trim()]);
+  const mitZs = optionen.zusammenstellung !== false;
   const deckblatt: unknown[] = [
-    { text: titel, fontSize: 16, bold: true, margin: [0, 0, 0, 8] },
+    { text: titel, fontSize: 16, bold: true, margin: [0, 0, 0, optionen.textzeile ? 2 : 8] },
+    optionen.textzeile?.trim() ? { text: optionen.textzeile.trim(), margin: [0, 0, 0, 8] } : '',
     kopf.length ? { table: { widths: [120, '*'], body: kopf.map(([k, v]) => [{ text: k, color: '#6b7280' }, v]) }, layout: 'noBorders', margin: [0, 0, 0, 12] } : '',
-    { table: { widths: ['*', 120], body: aufbau }, layout: 'lightHorizontalLines', margin: [0, 0, 0, 10] },
+    mitZs ? { table: { widths: ['*', 120], body: aufbau }, layout: 'lightHorizontalLines', margin: [0, 0, 0, 10], ...(optionen.zusammenstellungNeueSeite ? { pageBreak: 'before' } : {}) } : '',
     hb ? { text: `Haftbrief: ${HAFTBRIEF_ARTEN[hb.art]}, ${hb.bank}${hb.nummer ? ` Nr. ${hb.nummer}` : ''}, ${f(hb.betrag)} €${hb.gueltigBis ? `, gültig bis ${datum(hb.gueltigBis)}` : ''}`, fontSize: 8, margin: [0, 0, 0, 6] } : '',
     pgPerioden.length ? {
       table: { headerRows: 1, widths: [40, 50, '*', 70, 70], body: [
@@ -103,14 +138,18 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
     { columns: [{ text: '\n\n____________________________\nsachlich richtig', fontSize: 8 }, { text: '\n\n____________________________\nrechnerisch richtig', fontSize: 8 }, { text: '\n\n____________________________\nzur Zahlung freigegeben', fontSize: 8 }], margin: [0, 18, 0, 0] },
   ];
 
+  const erste = Math.max(1, optionen.ersteSeite ?? 1);
   return pdfAusDefinition({
     pageSize: 'A4',
     pageMargins: [40, 50, 30, 40],
     header: { text: `${lv.kenndaten.vorhaben ?? ''} – ${[lv.kenndaten.lvCode, lv.kenndaten.lvBezeichnung].filter(Boolean).join(' ')}`, margin: [40, 20, 30, 0], fontSize: 8 },
-    footer: (c: number, t: number) => ({ text: `Seite ${c} von ${t}`, alignment: 'right', fontSize: 8, margin: [40, 10, 30, 0] }),
+    footer: (c: number, t: number) => ({ text: `Seite ${c + erste - 1} von ${t + erste - 1}`, alignment: 'right', fontSize: 8, margin: [40, 10, 30, 0] }),
     content: [
       ...deckblatt,
-      ...(optionen.nurDeckblatt ? [] : [
+      ...(optionen.nurDeckblatt ? [] : optionen.gliederung === 'lg' ? [
+        { text: 'Leistung je Leistungsgruppe', bold: true, margin: [0, 6, 0, 4], pageBreak: 'before' },
+        { table: { headerRows: 1, widths: [30, '*', 100, 100], body: lgZeilen }, layout: 'lightHorizontalLines' },
+      ] : [
         { text: 'Positionen (kumulierte Mengen)', bold: true, margin: [0, 6, 0, 4], pageBreak: 'before' },
         { table: { headerRows: 1, widths: [48, '*', 22, 40, 42, 42, 46, 42, 52], body: zeilen }, layout: 'lightHorizontalLines' },
       ]),
