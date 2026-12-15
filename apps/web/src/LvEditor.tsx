@@ -488,7 +488,8 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
     ] },
     ...(istAngebot ? [{ id: 'abrechnen', titel: 'Abrechnen', symbol: '▤', eintraege: [
       quick('abrechnen'),
-      ein('blaetter', 'Aufmaßblattverzeichnis', zeige('abrechnung', 'blaetter'), ansicht === 'abrechnung' && abrAnsicht === 'blaetter'),
+      ein('verzeichnis', 'Aufmaßblattverzeichnis', zeige('abrechnung', 'verzeichnis'), ansicht === 'abrechnung' && abrAnsicht === 'verzeichnis'),
+      ein('blaetter', 'AMBL bearbeiten', zeige('abrechnung', 'blaetter'), ansicht === 'abrechnung' && abrAnsicht === 'blaetter'),
       ein('ambl-druck', 'AMBL drucken', drucken('aufmassblaetter-pdf')),
       ein('summenblatt', 'Summenblatt drucken', drucken('summenblatt-pdf')),
       ein('rechnung-druck', 'Rechnung drucken', () => setRechnungDruck(true), false, 'Rechnung mit Druckoptionen, als E-Rechnung oder ÖNORM-Datenträger'),
@@ -551,7 +552,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
         { text: 'Löschen', kurz: 'Entf', gesperrt: !lvAktion || !schreibrecht || !anzahlMarkiert, onClick: aktionLoeschen },
       ] },
       istAusschreibung && { text: 'Preisvergleich', unter: [punkt('preisvergleich')] },
-      istAngebot && { text: 'Abrechnung', trenner: true, unter: [punkt('blaetter'), punkt('rechnungen'), punkt('vergleich'), punkt('tarif'), punkt('einstellungen'), punkt('mobil')] },
+      istAngebot && { text: 'Abrechnung', trenner: true, unter: [punkt('verzeichnis'), punkt('blaetter'), punkt('rechnungen'), punkt('vergleich'), punkt('tarif'), punkt('einstellungen'), punkt('mobil')] },
       !istLb && { text: 'Kalkulation und Controlling', trenner: !istAngebot, unter: [punkt('kalkulation'), punkt('unternehmer'), punkt('stundenvorgabe'), punkt('planung'), punkt('bim'), punkt('sollist'), punkt('bas')] },
     ] },
     { titel: 'Anzeigen', punkte: [

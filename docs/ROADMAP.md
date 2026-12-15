@@ -174,6 +174,9 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
   Fehlerprotokoll, Stoffgruppen generieren und Einheitspreise generieren
 - **Prognosemengen erfassen** als eigene Ansicht: Positionskopf (Menge, EH, Lohn, Sonstiges, EP), Spalte Prog.Mg mit
   Enter-Weiterschalten, Menü Übernehmen (LV-Mengen, Faktor, anderes LV, als LV-Menge, löschen)
+- **Aufmaßblattverzeichnis**: Tabellendarstellung (AmblNr, Titel, BC, LZ, AZ, Fi, PA, VO, TA, P, Datum, T, A; direkt
+  bearbeitbar, Umnummerieren mit Eindeutigkeitsprüfung, Mehrfachmarkierung, F5/F9/Umschalt+F9, P löschen, Aufmaßblatt
+  je Position) und Gliederungsdarstellung mit bis zu vier Ebenen
 - **Prognosemenge erfassen** als eigene Tabellenansicht; bisherige Baumansicht bleibt als **LV-Explorer**
 - Aufgabenleiste mit **Quick Info** je Bereich (Ausschreiben, Abrechnen, Verwalten) und Bereich **Verknüpfen**
   (externe Tabellenkalkulation/Textverarbeitung, GAEB)
