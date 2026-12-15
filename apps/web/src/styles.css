@@ -627,3 +627,24 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .prog-tabelle td.prog-zelle input:focus { background: #fff59d; outline: none; }
 .prog-tabelle td.lvt-kurz { width: auto; max-width: none; }
 .prog-tabelle th:last-child { width: 140px; }
+
+/* Aufmaßblattverzeichnis */
+.ambv { display: flex; flex-direction: column; min-height: 420px; outline: none; }
+.ambv-tabelle td input:not([type=checkbox]), .ambv-tabelle td select { width: 100%; border: none; background: transparent; font: inherit; padding: 1px 3px; }
+.ambv-tabelle td input:focus, .ambv-tabelle td select:focus { background: #fff59d; outline: none; }
+.ambv-tabelle td { padding: 0 2px; }
+.ambv-tabelle .ambv-nr { width: 70px; }
+.ambv-tabelle .ambv-titel { min-width: 220px; }
+.ambv-tabelle .ambv-kurz { width: 56px; }
+.ambv-tabelle .ambv-datum { width: 130px; }
+.ambv-tabelle .ambv-haken { width: 26px; }
+.lvt tr.markiert td { background: color-mix(in srgb, var(--accent, #2563eb) 22%, transparent); }
+.ambv-gliederung { display: grid; grid-template-columns: 1fr 280px; gap: 12px; padding: 8px; min-height: 380px; }
+.ambv-baum { border: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 6px; font-size: 13px; }
+.ambv-baum ul { list-style: none; margin: 0; padding-left: 18px; }
+.ambv-baum > ul { padding-left: 0; }
+.ambv-baum .baum-knopf { border: none; background: none; cursor: pointer; padding: 0 3px; font: inherit; }
+.ambv-baum .baum-blatt button { border: none; background: none; cursor: pointer; font: inherit; padding: 1px 4px; text-align: left; }
+.ambv-baum .baum-blatt button.aktiv { background: #111; color: #fff; }
+.ambv-ebenen { align-self: end; display: flex; flex-direction: column; gap: 8px; }
+.ambv-ebenen label { display: grid; grid-template-columns: 80px 1fr; align-items: center; }

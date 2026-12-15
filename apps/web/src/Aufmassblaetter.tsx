@@ -15,6 +15,9 @@ interface Props {
   /** Vorauswahl: nur Blätter mit dieser Position */
   position?: string;
   onPositionZuruecksetzen?: () => void;
+  /** Dieses Blatt beim Öffnen wählen (aus dem Verzeichnis), wahlweise im Korrekturmodus */
+  startBlattId?: string;
+  korrektur?: boolean;
 }
 
 const STATUS: Record<BlattStatus, string> = { offen: 'offen', eingereicht: 'eingereicht', geprueft: 'geprüft' };
@@ -53,14 +56,14 @@ async function bildVerkleinern(datei: File): Promise<string> {
   }
 }
 
-export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, onPositionZuruecksetzen }: Props) {
+export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, onPositionZuruecksetzen, startBlattId, korrektur }: Props) {
   const blaetter = lv.abrechnung?.aufmassblaetter ?? [];
   const rechnungen = [...(lv.abrechnung?.rechnungen ?? [])].sort((a, b) => a.nr - b.nr);
   const positionen = usePositionen(lv);
   const [fBauteil, setFBauteil] = useState('');
   const [fZeitraum, setFZeitraum] = useState('');
   const [fStatus, setFStatus] = useState('');
-  const [blattId, setBlattId] = useState<string | null>(null);
+  const [blattId, setBlattId] = useState<string | null>(startBlattId ?? null);
   const [summeBis, setSummeBis] = useState('');
 
   const bauteile = [...new Set(blaetter.map((b) => b.bauteil ?? ''))].sort();
@@ -134,14 +137,15 @@ export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, o
           ))}
         </aside>
         {blatt ? <BlattEditor key={blatt.id} lv={lv} blatt={blatt} positionen={positionen} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung}
-          bauteile={bauteile.filter(Boolean)} hervorheben={position} onGeloescht={() => setBlattId(null)}
+          bauteile={bauteile.filter(Boolean)} hervorheben={position} korrektur={blatt.id === startBlattId ? korrektur : undefined} onGeloescht={() => setBlattId(null)}
           nav={{ index: Math.max(0, gefiltert.findIndex((b) => b.id === blatt.id)), anzahl: gefiltert.length, gehe: (i) => { const b = gefiltert[Math.max(0, Math.min(gefiltert.length - 1, i))]; if (b) setBlattId(b.id); } }} /> : <div />}
       </div>
     </div>
   );
 }
 
-function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bauteile, hervorheben, onGeloescht, nav }: {
+function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bauteile, hervorheben, onGeloescht, nav, korrektur }: {
+  korrektur?: boolean;
   lv: Leistungsverzeichnis;
   blatt: Aufmassblatt;
   positionen: Map<string, { stichwort: string; einheit: string }>;
@@ -154,7 +158,7 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
   /** Blattnavigation wie Datensatz-Navigation: Position in der (gefilterten) Liste */
   nav: { index: number; anzahl: number; gehe: (i: number) => void };
 }) {
-  const [pruefung, setPruefung] = useState(blatt.status !== 'offen');
+  const [pruefung, setPruefung] = useState(korrektur ?? blatt.status !== 'offen');
   const [neuPos, setNeuPos] = useState(blatt.zeilen.at(-1)?.position ?? '');
   const [neuText, setNeuText] = useState('');
   const [neuFormel, setNeuFormel] = useState('');

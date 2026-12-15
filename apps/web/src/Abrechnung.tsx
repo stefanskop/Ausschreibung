@@ -25,6 +25,7 @@ import {
 import { api } from './api';
 import { AusmassEditor } from './Ausmass';
 import { Aufmassblaetter, Mengenvergleich } from './Aufmassblaetter';
+import { AufmassVerzeichnis } from './AufmassVerzeichnis';
 import { Tarifrechnungen } from './Tarif';
 import { RechnungsEinstellungen } from './RechnungsEinstellungen';
 
@@ -37,7 +38,7 @@ interface Props {
   ansicht?: AbrechnungAnsicht;
   onAnsicht?: (a: AbrechnungAnsicht) => void;
 }
-export type AbrechnungAnsicht = 'rechnungen' | 'blaetter' | 'vergleich' | 'tarif' | 'einstellungen';
+export type AbrechnungAnsicht = 'rechnungen' | 'verzeichnis' | 'blaetter' | 'vergleich' | 'tarif' | 'einstellungen';
 
 const STATUS: Record<Rechnung['status'], string> = { entwurf: 'Entwurf', eingereicht: 'Eingereicht', geprueft: 'Geprüft' };
 const dez = (v: string | undefined, d = 2) => (v === undefined || v === '' ? '' : formatDecimal(v, d));
@@ -54,6 +55,7 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung, ansicht: ansicht
   const ansicht = ansichtAussen ?? ansichtInnen;
   const setAnsicht = (a: AbrechnungAnsicht) => { setAnsichtInnen(a); onAnsicht?.(a); };
   const [blattPosition, setBlattPosition] = useState<string | undefined>();
+  const [blattStart, setBlattStart] = useState<{ id: string; korrektur: boolean } | undefined>();
   const hatBlaetter = !!a.aufmassblaetter?.length;
   const warnungen = useMemo(() => haftbriefWarnungen(lv), [lv]);
   const datum = (d?: string) => (d ? d.split('-').reverse().join('.') : '');
@@ -129,7 +131,8 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung, ansicht: ansicht
 
       <nav className="tabs unteransicht">
         <button className={ansicht === 'rechnungen' ? 'active' : ''} onClick={() => setAnsicht('rechnungen')}>Rechnungen, Regie, Nachträge</button>
-        <button className={ansicht === 'blaetter' ? 'active' : ''} onClick={() => setAnsicht('blaetter')}>Aufmaßblätter{hatBlaetter ? ` (${a.aufmassblaetter!.length})` : ''}</button>
+        <button className={ansicht === 'verzeichnis' ? 'active' : ''} onClick={() => setAnsicht('verzeichnis')}>Aufmaßblattverzeichnis{hatBlaetter ? ` (${a.aufmassblaetter!.length})` : ''}</button>
+        <button className={ansicht === 'blaetter' ? 'active' : ''} onClick={() => setAnsicht('blaetter')}>Aufmaßblatt bearbeiten</button>
         <button className={ansicht === 'vergleich' ? 'active' : ''} onClick={() => setAnsicht('vergleich')}>Mengenvergleich</button>
         <button className={ansicht === 'tarif' ? 'active' : ''} onClick={() => setAnsicht('tarif')} title="Kontrahenten- und Jahresbauverträge: Einzelaufträge nach Tarifpreisen abrechnen">Tarifrechnungen{lv.kontrahenten?.rechnungen.length ? ` (${lv.kontrahenten.rechnungen.length})` : ''}</button>
         <button className={ansicht === 'einstellungen' ? 'active' : ''} onClick={() => setAnsicht('einstellungen')}>Rechnungsangaben, Preisgleitung, Haftbriefe</button>
@@ -141,7 +144,8 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung, ansicht: ansicht
       )}
       {ansicht === 'einstellungen' && <RechnungsEinstellungen lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} />}
 
-      {ansicht === 'blaetter' && <section><Aufmassblaetter lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} position={blattPosition} onPositionZuruecksetzen={() => setBlattPosition(undefined)} /></section>}
+      {ansicht === 'verzeichnis' && <section><AufmassVerzeichnis lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} onOeffnen={(id, korrektur) => { setBlattStart({ id, korrektur }); setBlattPosition(undefined); setAnsicht('blaetter'); }} /></section>}
+      {ansicht === 'blaetter' && <section><Aufmassblaetter key={blattStart ? `${blattStart.id}:${blattStart.korrektur}` : 'alle'} lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} position={blattPosition} onPositionZuruecksetzen={() => setBlattPosition(undefined)} startBlattId={blattStart?.id} korrektur={blattStart?.korrektur} /></section>}
       {ansicht === 'vergleich' && <section><Mengenvergleich lv={lv} /></section>}
       {ansicht === 'tarif' && <Tarifrechnungen lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} />}
 

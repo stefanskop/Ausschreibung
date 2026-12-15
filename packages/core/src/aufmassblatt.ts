@@ -150,6 +150,31 @@ export function neuesAufmassblatt(lv: Leistungsverzeichnis, daten: Partial<Omit<
   return b;
 }
 
+/** Aufmaßblatt umnummerieren; die Nummer muss eindeutig sein, das Verzeichnis bleibt nach Nummern sortiert */
+export function blattUmnummerieren(lv: Leistungsverzeichnis, id: string, nr: string): void {
+  const liste = lv.abrechnung?.aufmassblaetter ?? [];
+  const b = liste.find((x) => x.id === id);
+  if (!b) throw new Error('Aufmaßblatt nicht gefunden.');
+  const neu = nr.trim();
+  if (!neu) throw new Error('Die Aufmaßblattnummer darf nicht leer sein.');
+  if (liste.some((x) => x.id !== id && x.nr === neu)) throw new Error(`Die Aufmaßblattnummer ${neu} ist bereits vergeben.`);
+  b.nr = neu;
+  liste.sort((x, y) => x.nr.localeCompare(y.nr, 'de', { numeric: true }));
+}
+
+/** „Aufmaßblatt je Position anlegen“: je Position des LV ein leeres Blatt mit Positionsnummer und Kurztext als Titel */
+export function blaetterJePosition(lv: Leistungsverzeichnis, daten: Partial<Omit<Aufmassblatt, 'id' | 'zeilen' | 'nr'>> = {}): number {
+  let n = 0;
+  for (const k of allePositionen(lv)) {
+    if (k.pos.einheit === undefined) continue;
+    const key = positionsSchluessel(k.nr, k.pos.mfv);
+    const titel = `${key} ${k.pos.stichwort ?? [k.pos.stichwortKurz, k.pos.stichwortLuecke].filter(Boolean).join(' ')}`.trim();
+    neuesAufmassblatt(lv, { ...daten, bezeichnung: titel });
+    n++;
+  }
+  return n;
+}
+
 export function neueBlattZeile(position: string, formel = '', text?: string): AufmassblattZeile {
   return { id: newId('az'), position, formel, ...(text ? { text } : {}) };
 }
