@@ -59,6 +59,7 @@ import { LvTabelle } from './LvTabelle';
 import { QuickInfo, type QuickInfoBereich } from './QuickInfo';
 import { LvDruckDialog } from './LvDruckDialog';
 import { RechnungDruckDialog } from './RechnungDruckDialog';
+import { PreisspiegelDruckDialog } from './PreisspiegelDruckDialog';
 import { Planung } from './Planung';
 import { Vergabe } from './Vergabe';
 import { Abrechnung, type AbrechnungAnsicht } from './Abrechnung';
@@ -113,6 +114,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const [qiBereich, setQiBereich] = useState<QuickInfoBereich>('ausschreiben');
   const [prognoseModus, setPrognoseModus] = useState(false);
   const [rechnungDruck, setRechnungDruck] = useState(false);
+  const [psDruck, setPsDruck] = useState(false);
   const [druckDialog, setDruckDialog] = useState<null | { preise?: boolean; kurz?: boolean; mengenberechnung?: boolean }>(null);
   const [detailAn, setDetailAn] = useState(() => localStorage.getItem('ausschreibung.lvtabelle.detail') === '1');
   const [abrAnsicht, setAbrAnsicht] = useState<AbrechnungAnsicht | undefined>();
@@ -465,7 +467,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       ein('drucken', istLb ? 'Leistungsbuch drucken' : 'LV drucken', () => setDruckDialog({})),
       ...(istAusschreibung ? [
         ein('preisvergleich', 'Preisvergleich bearbeiten', zeige('vergabe'), ansicht === 'vergabe', 'Bieterpreise, Preisspiegel, Wertung, Vergabevermerk'),
-        ein('preisspiegel', 'Preisvergleich drucken', drucken('preisspiegel-pdf')),
+        ein('preisspiegel', 'Preisvergleich drucken', () => setPsDruck(true)),
       ] : []),
       ein('pruefen', 'Datenträger prüfen', () => setPruefung(datentraegerPruefen(lv)), false, 'Prüfprotokoll nach ÖNORM A 2063'),
     ] },
@@ -550,7 +552,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
         !istLb && { text: 'Mengenermittlung (PDF)', trenner: true, onClick: () => exp('ausmass-pdf') },
       ] },
       istAusschreibung && { text: 'Preisvergleich', unter: [
-        { text: 'Preisspiegel (PDF)', onClick: drucken('preisspiegel-pdf') },
+        { text: 'Preisspiegel …', onClick: () => setPsDruck(true) },
         { text: 'Preisspiegel nach LG-Summen (PDF)', onClick: drucken('preisspiegel-lg-pdf') },
         { text: 'Vergabevermerk (PDF)', onClick: drucken('vergabevermerk-pdf') },
       ] },
@@ -689,6 +691,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
           }}>Änderungen zusammenführen</button>
         </div>
       )}
+      {psDruck && <PreisspiegelDruckDialog lv={lv} dirty={dirty} onClose={() => setPsDruck(false)} />}
       {rechnungDruck && <RechnungDruckDialog lv={lv} dirty={dirty} onClose={() => setRechnungDruck(false)} onVerwaltung={zeige('abrechnung', 'rechnungen')} />}
       {druckDialog && <LvDruckDialog lv={lv} voreinstellung={druckDialog} dirty={dirty} onClose={() => setDruckDialog(null)} />}
       {lbDialog && (

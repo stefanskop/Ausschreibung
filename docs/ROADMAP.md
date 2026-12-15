@@ -162,6 +162,9 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
   Ausgabe als PDF, E-Rechnung oder ÖNORM-A2063-Datenträger
 - **Bieterdaten** als Dialog: Bieterliste mit Neuer Bieter/Lösche Bieter; Name, Zusatz, Straße, Postfach, PLZ/Ort, Telefon, Telefax,
   E-Mail, zwei Ansprechpersonen, Angebotsdatum, Angebotsort, Form der Abgabe, Skonto, Zahlungsziel, Versanddatum, Notizen
+- **Preisvergleich ausdrucken** als Dialog: Umfang (LV oder LG), Vergleichsmenge, Bieterauswahl, Druckvariante (alle quer,
+  4 Bieter hoch, 6 Bieter quer), Positionsauswahl von/bis und nach Markierung; mit Mittelwert, theoretischem Billigstbieter,
+  eigenem Preis, Anmerkungen und Bieterdaten
 - **Prognosemenge erfassen** als eigene Tabellenansicht; bisherige Baumansicht bleibt als **LV-Explorer**
 - Aufgabenleiste mit **Quick Info** je Bereich (Ausschreiben, Abrechnen, Verwalten) und Bereich **Verknüpfen**
   (externe Tabellenkalkulation/Textverarbeitung, GAEB)
