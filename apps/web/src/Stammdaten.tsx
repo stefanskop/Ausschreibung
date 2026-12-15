@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import {
-  artikelNettopreis, betriebsmittelAusArtikel, betriebsmittelAusPreislisten, formatDecimal, lieferantBewerten, newId, normalizeDecimal,
-  type Artikel, type Bauelement, type Betriebsmittel, type Beurteilung, type Lieferant,
+  artikelNettopreis, betriebsmittelAusArtikel, betriebsmittelAusPreislisten, formatDecimal, geraetekosten, lieferantBewerten, newId, normalizeDecimal,
+  type Artikel, type Bauelement, type Betriebsmittel, type Beurteilung, type Geraetedaten, type Lieferant,
 } from '@ausschreibung/core';
 import { stammdaten, type PreislisteKopf } from './api';
 import { darfBearbeiten, useBenutzer } from './App';
@@ -146,6 +146,7 @@ function Preislisten({ darf, melde }: TeilProps) {
 
 function BetriebsmittelListe({ darf, melde }: TeilProps) {
   const [liste, setListe] = useState<Betriebsmittel[]>([]);
+  const [geraet, setGeraet] = useState<Betriebsmittel | null>(null);
   const [filter, setFilter] = useState('');
   const laden = () => stammdaten.liste('betriebsmittel').then((l) => setListe(l.sort((a, b) => `${a.art}${a.nr ?? ''}${a.bezeichnung}`.localeCompare(`${b.art}${b.nr ?? ''}${b.bezeichnung}`)))).catch((e) => melde(e.message, true));
   useEffect(() => { void laden(); }, []);
@@ -190,13 +191,65 @@ function BetriebsmittelListe({ darf, melde }: TeilProps) {
               <td>{feld(b, 'nr', 'w8')}</td><td>{feld(b, 'bezeichnung', 'w24')}</td><td>{feld(b, 'einheit', 'w4')}</td>
               <td><input key={`${b.id}p${b.preis}`} className="num w8" disabled={!darf} defaultValue={dez(b.preis, 2)} onBlur={(e) => { const v = zahl(e.target.value); if (v !== undefined && v !== b.preis) void speichern({ ...b, preis: v }); }} /></td>
               <td>{feld(b, 'gruppe', 'w8')}</td>
-              <td className="muted small">{b.preislisteId ? `Preisliste, Art. ${b.artikelNr}` : ''}</td>
+              <td className="muted small">
+                {b.preislisteId ? `Preisliste, Art. ${b.artikelNr}` : ''}
+                {b.art === 'geraet' && <button className="btn tiny" title="Stundensatz aus Neuwert, Abschreibung, Verzinsung, Reparatur und Betriebskosten" onClick={() => setGeraet(b)}>{b.geraet ? `Gerätekosten${b.geraet.listenNr ? ` ${b.geraet.listenNr}` : ''}` : 'Gerätekosten …'}</button>}
+              </td>
               <td>{darf && <button className="btn small danger" onClick={async () => { if (!confirm(`„${b.bezeichnung}“ löschen?`)) return; await stammdaten.loeschen('betriebsmittel', b.id); setListe((l) => l.filter((x) => x.id !== b.id)); }}>×</button>}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      {geraet && <GeraeteDialog b={geraet} darf={darf} onClose={() => setGeraet(null)} onSpeichern={async (b) => { await speichern(b); setGeraet(null); melde(`Stundensatz für „${b.bezeichnung}“: ${dez(b.preis, 2)} €/h.`); }} />}
     </section>
+  );
+}
+
+/** Gerätekostenansatz nach dem Schema der Baugeräteliste */
+function GeraeteDialog({ b, darf, onClose, onSpeichern }: { b: Betriebsmittel; darf: boolean; onClose: () => void; onSpeichern: (b: Betriebsmittel) => void }) {
+  const [g, setG] = useState<Geraetedaten>(b.geraet ?? { neuwert: '', avProzent: '', reparaturProzent: '', stundenJeMonat: '170', ansatzProzent: '100' });
+  const k = geraetekosten(g);
+  const feld = (key: keyof Geraetedaten, titel: string, hinweis?: string) => (
+    <label>{titel}
+      <input disabled={!darf} defaultValue={key === 'listenNr' ? g[key] ?? '' : dez(g[key], 4).replace(/,?0+$/, '')} placeholder={hinweis}
+        onBlur={(e) => setG({ ...g, [key]: key === 'listenNr' ? e.target.value.trim() || undefined : zahl(e.target.value) ?? (key === 'neuwert' || key === 'avProzent' || key === 'reparaturProzent' ? '' : undefined) })} />
+    </label>
+  );
+  return (
+    <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal medium-modal">
+        <header><strong>Gerätekosten: {b.bezeichnung}</strong></header>
+        <div className="pad">
+          <p className="muted small">Werte aus der Baugeräteliste (z.B. ÖBGL) eintragen. Vorhaltekosten je Monat = mittlerer Neuwert × (Abschreibung und Verzinsung + Reparatur) × Ansatz; je Stunde geteilt durch die Einsatzstunden. Betriebskosten = Leistung × Verbrauch × Preis zuzüglich Schmierstoffe. Bedienung kommt über den Lohn der Kalkulation.</p>
+          <div className="formgrid">
+            {feld('listenNr', 'Nr. in der Geräteliste')}
+            {feld('neuwert', 'Mittlerer Neuwert €')}
+            {feld('avProzent', 'Abschreibung + Verzinsung %/Monat')}
+            {feld('reparaturProzent', 'Reparatur %/Monat')}
+            {feld('stundenJeMonat', 'Einsatzstunden je Monat', '170')}
+            {feld('ansatzProzent', 'Ansatz der Sätze %', '100')}
+            {feld('leistungKw', 'Motorleistung kW')}
+            {feld('verbrauchLiterJeKwh', 'Verbrauch l je kWh', 'z.B. 0,15')}
+            {feld('energiepreis', 'Treibstoff-/Strompreis €')}
+            {feld('schmierstoffProzent', 'Schmierstoffe % vom Treibstoff')}
+          </div>
+          <table className="grid narrow">
+            <tbody>
+              <tr><td>Abschreibung und Verzinsung je Monat</td><td className="num">{dez(k.abschreibungVerzinsungMonat, 2)}</td></tr>
+              <tr><td>Reparatur je Monat</td><td className="num">{dez(k.reparaturMonat, 2)}</td></tr>
+              <tr className="summe"><td>Vorhaltekosten je Monat</td><td className="num">{dez(k.vorhaltungMonat, 2)}</td></tr>
+              <tr><td>Vorhaltekosten je Stunde</td><td className="num">{dez(k.vorhaltungStunde, 2)}</td></tr>
+              <tr><td>Betriebskosten je Stunde</td><td className="num">{dez(k.betriebStunde, 2)}</td></tr>
+              <tr className="summe"><td>Gerätekosten je Einsatzstunde</td><td className="num">{dez(k.gesamtStunde, 2)}</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <footer>
+          <button className="btn" onClick={onClose}>Abbrechen</button>
+          {darf && <button className="btn primary" disabled={!g.neuwert} onClick={() => onSpeichern({ ...b, geraet: g, preis: k.gesamtStunde, einheit: 'h' })}>Als Stundensatz übernehmen</button>}
+        </footer>
+      </div>
+    </div>
   );
 }
 
