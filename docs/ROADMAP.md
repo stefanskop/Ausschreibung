@@ -152,6 +152,8 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
   für gesamtes LV, aktuelle LG/ULG oder Positionen mit Markierung; **LV sortieren**
 - **Aufmaßblatt** mit Kopf wie im Formular: AMBL-Nr., Titel, BTCode, LZ, AZ, Abgrenzungsblatt, Firma, Partie, Vorgang, Takt, Geprüft;
   Blattnavigation (erstes/vorheriges/n von N/nächstes/letztes), Zeilennummern, Pos-Nummer und Ansatzformel
+- **Menüzeile** Projekt, Bearbeiten, Anzeigen, Rechnen, Drucken, Extras mit Untermenüs (z.B. Bearbeiten › Leistungsverzeichnis,
+  Drucken › Preisvergleich, Extras › Datenaustausch)
 - **Prognosemenge erfassen** als eigene Tabellenansicht; bisherige Baumansicht bleibt als **LV-Explorer**
 - Aufgabenleiste mit **Quick Info** je Bereich (Ausschreiben, Abrechnen, Verwalten) und Bereich **Verknüpfen**
   (externe Tabellenkalkulation/Textverarbeitung, GAEB)
