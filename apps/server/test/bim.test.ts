@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { zipSync } from 'fflate';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { FileBimRepository, PgBimRepository } from '../src/bim-repository.js';
@@ -35,7 +36,13 @@ describe.each([
     const x = await app.inject(`/api/lvs/${lv.id}/bim/${info.id}/xlsx`);
     expect(x.headers['content-disposition']).toContain('BIM-Mengen');
     expect((await app.inject({ method: 'POST', url: `/api/lvs/${lv.id}/bim?dateiname=x.ifc`, payload: Buffer.from('kein ifc'), headers: oct })).statusCode).toBe(400);
-    expect((await app.inject({ method: 'POST', url: `/api/lvs/${lv.id}/bim?dateiname=x.ifczip`, payload: Buffer.from('PK..'), headers: oct })).json().fehler).toContain('IFC-ZIP');
+    expect((await app.inject({ method: 'POST', url: `/api/lvs/${lv.id}/bim?dateiname=x.ifczip`, payload: Buffer.from('PK..'), headers: oct })).json().fehler).toContain('ZIP');
+    expect((await app.inject({ method: 'POST', url: `/api/lvs/${lv.id}/bim?dateiname=x.ifcxml`, payload: Buffer.from('<x/>'), headers: oct })).json().fehler).toContain('IFC-XML');
+    const zip = Buffer.from(zipSync({ 'leer.txt': new Uint8Array([1]) }));
+    expect((await app.inject({ method: 'POST', url: `/api/lvs/${lv.id}/bim?dateiname=y.ifczip`, payload: zip, headers: oct })).json().fehler).toContain('keine IFC-Datei');
+    const iz = await app.inject({ method: 'POST', url: `/api/lvs/${lv.id}/bim?dateiname=haus.ifczip`, payload: Buffer.from(zipSync({ 'Modell/haus.ifc': new Uint8Array(ifc) })), headers: oct });
+    expect(iz.json()).toMatchObject({ dateiname: 'haus.ifc', anzahlElemente: 4 });
+    await app.inject({ method: 'DELETE', url: `/api/lvs/${lv.id}/bim/${iz.json().id}` });
     expect((await app.inject({ method: 'DELETE', url: `/api/lvs/${lv.id}/bim/${info.id}` })).statusCode).toBe(204);
     expect((await app.inject(`/api/lvs/${lv.id}/bim/${info.id}`)).statusCode).toBe(404);
     const zweit = (await app.inject({ method: 'POST', url: `/api/lvs/${lv.id}/bim?dateiname=haus.ifc`, payload: ifc, headers: oct })).json();
