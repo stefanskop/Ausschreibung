@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 /**
  * Aufgabenleiste: senkrechte, nach Arbeitsbereichen gegliederte Befehlsliste am linken Rand.
@@ -14,6 +14,8 @@ export interface LeistenEintrag {
   gesperrt?: boolean;
   onClick: () => void;
 }
+/** Programmname in Titelzeile und Kopf der Aufgabenleiste (eigener Name, keine fremden Marken) */
+export const PROGRAMMNAME = 'Ausschreibung';
 export interface LeistenGruppe {
   id: string;
   titel: string;
@@ -36,6 +38,12 @@ function lesen(schluessel: string): Einstellung {
 export function Aufgabenleiste({ gruppen, schluessel }: { gruppen: LeistenGruppe[]; schluessel: string }) {
   const [e, setE] = useState<Einstellung>(() => lesen(schluessel));
   const [anpassen, setAnpassen] = useState(false);
+  // Extras › Quick-Menü anpassen
+  useEffect(() => {
+    const h = () => { setAnpassen((a) => !a); setE((x) => ({ ...x, schmal: false })); };
+    window.addEventListener('ausschreibung:leiste-anpassen', h);
+    return () => window.removeEventListener('ausschreibung:leiste-anpassen', h);
+  }, []);
   const setzen = (n: Einstellung) => { setE(n); localStorage.setItem(`ausschreibung.leiste.${schluessel}`, JSON.stringify(n)); };
   const umschalten = (liste: string[], id: string) => (liste.includes(id) ? liste.filter((x) => x !== id) : [...liste, id]);
 
@@ -54,29 +62,40 @@ export function Aufgabenleiste({ gruppen, schluessel }: { gruppen: LeistenGruppe
     );
   }
 
+  const alleZu = gruppen.every((g) => e.zu.includes(g.id));
   return (
     <nav className="aufgabenleiste" aria-label="Aufgabenleiste">
-      <div className="leiste-kopf">
-        <button className="leiste-knopf" title={anpassen ? 'Anpassen beenden' : 'Einträge ein- oder ausblenden'} onClick={() => setAnpassen(!anpassen)}>{anpassen ? 'Fertig' : 'Anpassen'}</button>
+      <div className="leiste-programm">
+        <span className="leiste-logo" aria-hidden>▟</span>
+        <span className="leiste-programm-name">{PROGRAMMNAME}</span>
         <span className="spacer" />
-        <button className="leiste-knopf" title="Aufgabenleiste einklappen" onClick={() => setzen({ ...e, schmal: true })}>«</button>
+        <div className="leiste-programm-menue">
+          <button className="leiste-dreieck" title="Aufgabenleiste anpassen" aria-label="Aufgabenleiste anpassen">▼</button>
+          <div className="leiste-programm-liste">
+            <button onClick={() => setzen({ ...e, zu: alleZu ? [] : gruppen.map((g) => g.id) })}>{alleZu ? 'Alle Gruppen öffnen' : 'Alle Gruppen schließen'}</button>
+            <button onClick={() => setAnpassen(!anpassen)}>{anpassen ? 'Anpassen beenden' : 'Einträge ein-/ausblenden …'}</button>
+            <button onClick={() => setzen({ ...e, schmal: true })}>Aufgabenleiste einklappen</button>
+          </div>
+        </div>
       </div>
+      {anpassen && <button className="leiste-fertig" onClick={() => setAnpassen(false)}>Anpassen beenden</button>}
       {gruppen.map((g) => {
         const zu = e.zu.includes(g.id);
         const sichtbar = g.eintraege.filter((x) => anpassen || !e.versteckt.includes(`${g.id}/${x.id}`));
         return (
-          <section key={g.id} className="leiste-gruppe">
+          <section key={g.id} className={`leiste-gruppe gruppe-${g.id}`}>
             <button className="leiste-titel" aria-expanded={!zu} onClick={() => setzen({ ...e, zu: umschalten(e.zu, g.id) })}>
-              <span className="leiste-sym" aria-hidden>{g.symbol}</span>{g.titel}<span className="spacer" /><span aria-hidden>{zu ? '▸' : '▾'}</span>
+              <span className="leiste-sym" aria-hidden>{g.symbol}</span>{g.titel}<span className="spacer" /><span className="leiste-dreieck" aria-hidden>{zu ? '▼' : '▲'}</span>
             </button>
             {!zu && (
               <ul>
                 {sichtbar.map((x) => {
                   const key = `${g.id}/${x.id}`;
+                  const quick = x.id.startsWith('quick');
                   return (
                     <li key={x.id}>
                       {anpassen && <input type="checkbox" aria-label={`${x.text} anzeigen`} checked={!e.versteckt.includes(key)} onChange={() => setzen({ ...e, versteckt: umschalten(e.versteckt, key) })} />}
-                      <button className={`${x.aktiv ? 'aktiv' : ''}${x.id.startsWith('quick') ? ' quick' : ''}`} disabled={x.gesperrt || anpassen} title={x.titel} onClick={x.onClick}><span className="leiste-pfeil" aria-hidden>›</span>{x.text}</button>
+                      <button className={`${x.aktiv ? 'aktiv' : ''}${quick ? ' quick' : ''}`} disabled={x.gesperrt || anpassen} title={x.titel} onClick={x.onClick}><span className="leiste-pfeil" aria-hidden>{quick ? '➜' : '▶'}</span>{x.text}</button>
                     </li>
                   );
                 })}
@@ -124,10 +143,23 @@ export function Menuezeile({ menues: alle }: { menues: ({ titel: string; punkte:
         <div key={m.titel} className={`menue${offen === m.titel ? ' offen' : ''}`}>
           <button role="menuitem" aria-haspopup="true" aria-expanded={offen === m.titel}
             onClick={() => setOffen(offen === m.titel ? null : m.titel)}
-            onMouseEnter={() => offen && setOffen(m.titel)}>{m.titel}</button>
+            onMouseEnter={() => offen && setOffen(m.titel)}><u>{m.titel.slice(0, 1)}</u>{m.titel.slice(1)}</button>
           {offen === m.titel && <MenueListe punkte={m.punkte} schliessen={() => setOffen(null)} />}
         </div>
       ))}
     </nav>
+  );
+}
+
+/** Fenster-Titelzeile wie in einer klassischen Windows-Anwendung: „Programm - [Fenster]“ */
+export function Titelzeile({ fenster, children }: { fenster: string; children?: ReactNode }) {
+  useEffect(() => { document.title = `${PROGRAMMNAME} - [${fenster}]`; }, [fenster]);
+  return (
+    <div className="titelzeile">
+      <span className="titel-logo" aria-hidden>▟</span>
+      <span className="titel-text">{PROGRAMMNAME}  - [{fenster}]</span>
+      <span className="spacer" />
+      {children}
+    </div>
   );
 }

@@ -380,3 +380,4 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - **Baugeräteliste**: das Rechenschema ist umgesetzt; die Tabellenwerte (Neuwert, Sätze) der ÖBGL sind lizenziert und werden je Gerät eingetragen.
 - **Noch nicht umgesetzt**: Schnittstelle 123erfasst (Stunden-CSV wird gelesen; Originalformat fehlt), EFB-Blätter (deutsches Vergaberecht), eigene Textverarbeitung
   (Dokumente kommen aus dem PM-Programm).
+- Programmrahmen im klassischen Layout: Titelzeile „Ausschreibung - [Fenster]“, Menüzeile mit Zugriffstasten, Aufgabenleiste mit dunklen Gruppenköpfen (Ausschreiben, Abrechnen, Verwalten, Verknüpfen, Quick Info rot) auch in der Projektverwaltung; Befehle öffnen das markierte LV direkt in der gewählten Ansicht; Datenaustausch als eigenes Menü; Tabellen und Schaltflächen in Windows-Optik
