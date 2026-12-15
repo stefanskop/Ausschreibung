@@ -66,7 +66,9 @@ export async function exportAufmassblaetterPdf(lv: Leistungsverzeichnis, auswahl
     content.push({ text: lvTitel(lv), color: GRAU, margin: [0, 0, 0, 8] });
     const kopf: [string, string][] = [
       ['Bauteil / Bereich', b.bauteil ?? ''],
-      ['Leistungszeitraum', [datum(b.leistungVon), datum(b.leistungBis)].filter(Boolean).join(' bis ')],
+      ['Leistungszeitraum', [b.lz ? `LZ ${b.lz}` : '', [datum(b.leistungVon), datum(b.leistungBis)].filter(Boolean).join(' bis ')].filter(Boolean).join(' · ')],
+      ['Firma / Partie', [b.firma, b.partie].filter(Boolean).join(' / ')],
+      ['Vorgang / Takt', [b.vorgang, b.takt].filter(Boolean).join(' / ')],
       ['Abrechnungszeitraum', zeitraumText(b)],
       ['Status', STATUS[b.status] + (b.geprueftAm ? ` am ${datum(b.geprueftAm)}` : '')],
       ['Datum', datum(b.datum)],

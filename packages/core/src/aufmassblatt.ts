@@ -71,8 +71,15 @@ export interface Aufmassblatt {
   /** Blattnummer, z.B. „0001“ */
   nr: string;
   bezeichnung?: string;
-  /** Bauteil, Geschoß, Top, Achse … (zum Gliedern) */
+  /** Bauteil, Geschoß, Top, Achse … (zum Gliedern; „BTCode“) */
   bauteil?: string;
+  /** Leistungszeitraum-Nummer („LZ“, z.B. 001) */
+  lz?: string;
+  /** Ausführende Firma, Partie, Vorgang und Takt (Gliederung für Controlling und Prüfung) */
+  firma?: string;
+  partie?: string;
+  vorgang?: string;
+  takt?: string;
   /** Leistungszeitraum */
   leistungVon?: string;
   leistungBis?: string;
