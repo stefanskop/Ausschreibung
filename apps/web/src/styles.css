@@ -657,3 +657,26 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .onlv-zeile > :only-child, .onlv-zeile:has(> :nth-child(2):last-child) { grid-template-columns: 200px 1fr; }
 .onlv-zeile .w4 { width: 3em; justify-self: start; }
 .onlv-export .warn { color: #b45309; margin: 0; }
+
+/* Allgemeine Projektdaten */
+.projektdaten { width: min(1100px, 97vw); }
+.pd-inhalt { display: grid; grid-template-columns: 300px 1fr; gap: 10px; padding: 10px; min-height: 520px; max-height: calc(94vh - 110px); }
+.pd-baum { list-style: none; margin: 0; padding: 6px 0; border: 1px solid var(--line); background: var(--panel); overflow: auto; font-size: 13px; }
+.pd-baum li button { border: none; background: none; font: inherit; cursor: pointer; padding: 2px 6px; text-align: left; width: 100%; }
+.pd-baum li button.aktiv { background: #1e6fd0; color: #fff; }
+.pd-baum li .gruppe { display: block; padding: 2px 6px; font-weight: 700; color: var(--muted); }
+.pd-baum li .grau { display: block; padding: 2px 6px; color: color-mix(in srgb, var(--muted) 65%, transparent); }
+.pd-panel { overflow: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 4px; }
+.pd-raster { display: flex; flex-direction: column; gap: 6px; }
+.pd-feld { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 8px; }
+.pd-feld input.gelb { background: #fff59d; max-width: 180px; }
+.pd-zwischen { padding-left: 158px; font-size: 12px; color: var(--muted); }
+.pd-zwei { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pd-zwei .pd-feld { grid-template-columns: 150px 1fr; }
+.pd-zwei .pd-feld + .pd-feld { grid-template-columns: 90px 1fr; }
+.pd-boxen { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; }
+.pd-boxen fieldset, .pd-schutz { display: flex; flex-direction: column; gap: 6px; }
+.pd-anteil { display: grid; grid-template-columns: 20px 1fr; align-items: center; gap: 6px; }
+.pd-zeile { display: grid; grid-template-columns: 1fr 180px; align-items: center; gap: 8px; }
+.pd-pflicht { margin-right: auto; }
+.pd-panel .fehler { color: #b00020; }

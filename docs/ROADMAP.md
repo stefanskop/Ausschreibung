@@ -179,6 +179,9 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
   je Position) und Gliederungsdarstellung mit bis zu vier Ebenen
 - **ÖNORM A2063 Leistungsverzeichnis exportieren** als Dialog: LV-Art des Datenträgers, Preisanteile, Umfang (alle,
   von/bis, markierte, Zusatzangebot); Extras › Datenaustausch mit den A2063-Befehlen (LB/LV/Abrechnung einlesen und exportieren)
+- **Allgemeine Projektdaten A2063** als Dialog mit Baum (Allgemein, Kenndaten, Auftraggeber, Vergebende Stelle,
+  LV-Ersteller, Bieter, Nachlässe, LB-Kenndaten): Nummer, Gewerk, Status, Preisanteil-Bezeichnungen, Währung und
+  **Änderungsschutz** (Einheitspreise, Nummern/Texte/Einheiten, LV-Mengen, K7-Blätter), der jede Bearbeitung prüft
 - **Prognosemenge erfassen** als eigene Tabellenansicht; bisherige Baumansicht bleibt als **LV-Explorer**
 - Aufgabenleiste mit **Quick Info** je Bereich (Ausschreiben, Abrechnen, Verwalten) und Bereich **Verknüpfen**
   (externe Tabellenkalkulation/Textverarbeitung, GAEB)

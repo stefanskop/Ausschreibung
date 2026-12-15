@@ -16,7 +16,7 @@ import { allePositionen } from './lv-ops.js';
 import { zaehltZurSumme } from './calc.js';
 import { newId, type Leistungsverzeichnis, type Position } from './model.js';
 import { divRound, fromScaled, toScaled } from './util/decimal.js';
-import { childElements, el } from './xml/tree.js';
+import { childElements, el, textOf, type XmlElement } from './xml/tree.js';
 import type { K3Uebernahme } from './k3.js';
 
 export interface Arbeitskraft {
@@ -251,6 +251,24 @@ export function preisanteileEinschalten(lv: Leistungsverzeichnis): void {
   lv.kenndaten.preisanteilmodell = el('preisanteilmodell', {}, [
     el('preisanteile', {}, [el('preisanteilbez', {}, [el('preisanteil1bez', {}, ['Lohn']), el('preisanteil2bez', {}, ['Sonstiges'])])]),
   ]);
+}
+
+/** Bezeichnungen der beiden Preisanteile (z.B. Lohn/Sonstiges) oder undefined ohne Preisanteilmodell */
+export function preisanteilBezeichnungen(lv: Leistungsverzeichnis): [string, string] | undefined {
+  if (!hatPreisanteile(lv)) return undefined;
+  const finde = (e: XmlElement, n: string): XmlElement | undefined => {
+    for (const c of childElements(e)) { if (c.name.replace(/^.*:/, '') === n) return c; const t = finde(c, n); if (t) return t; }
+    return undefined;
+  };
+  const m = lv.kenndaten.preisanteilmodell!;
+  return [textOf(finde(m, 'preisanteil1bez')) ?? 'Lohn', textOf(finde(m, 'preisanteil2bez')) ?? 'Sonstiges'];
+}
+
+/** Preisanteilmodell setzen (zwei Anteile mit Bezeichnung) oder auf „keine Preisanteile“ zurücksetzen */
+export function preisanteilBezeichnungenSetzen(lv: Leistungsverzeichnis, bez: [string, string] | undefined): void {
+  lv.kenndaten.preisanteilmodell = bez
+    ? el('preisanteilmodell', {}, [el('preisanteile', {}, [el('preisanteilbez', {}, [el('preisanteil1bez', {}, [bez[0] || 'Lohn']), el('preisanteil2bez', {}, [bez[1] || 'Sonstiges'])])])])
+    : el('preisanteilmodell', {}, [el('keinepreisanteile')]);
 }
 
 export interface KalkulationsUebernahme {
