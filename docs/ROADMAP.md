@@ -157,6 +157,9 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
 - **LV drucken** als Dialog: Drucktitel, Mengenbasis (LV/Prognose), Druckumfang (mit/ohne/nur Zusammenstellung, LG-Auswahl),
   Druckmaske (mit/ohne Preise), Deckblatt, Lang-/Kurztext, Sprache, Nr. der ersten Seite, Leer-LV, Mengenberechnung,
   Variantenzusammenstellung, Inhaltsverzeichnis, Seitenumbruch je LG/ULG
+- **Rechnung drucken** als Dialog: Rechnung, Gliederung (Positionen oder LV-Gruppen), nur Deckblatt, Rechnungsart, Rechnungsnummer,
+  Textzeile, Text für die Endsumme, Nr. der ersten Seite, Zusammenstellung (auf neuer Seite), Preise unterdrücken;
+  Ausgabe als PDF, E-Rechnung oder ÖNORM-A2063-Datenträger
 - **Prognosemenge erfassen** als eigene Tabellenansicht; bisherige Baumansicht bleibt als **LV-Explorer**
 - Aufgabenleiste mit **Quick Info** je Bereich (Ausschreiben, Abrechnen, Verwalten) und Bereich **Verknüpfen**
   (externe Tabellenkalkulation/Textverarbeitung, GAEB)

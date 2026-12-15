@@ -558,6 +558,7 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .druck-kopf label { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 8px; }
 .druck-spalten { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
 .druck-spalten fieldset { border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px 10px; display: grid; gap: 6px; align-content: start; }
-.druck-spalten fieldset:last-child { grid-column: 1; }
+
 .druck-spalten fieldset > label:not(.inline) { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 8px; }
 .druck-lgs { display: grid; gap: 2px; max-height: 160px; overflow: auto; margin-top: 4px; }
+.druck-spalten label.eingerueckt { padding-left: 22px; }

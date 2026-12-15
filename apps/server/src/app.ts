@@ -1303,7 +1303,14 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           return send(await exportPreisspiegelLgPdf(lv), 'application/pdf', 'pdf');
         case 'rechnung-pdf':
           try {
-            return send(await exportRechnungPdf(lv, Number(req.query.nr), { nurDeckblatt: (req.query as Record<string, string>).deckblatt === '1' }), 'application/pdf', 'pdf', `Rechnung ${Number(req.query.nr)}`);
+            const q = req.query as Record<string, string | undefined>;
+            const txt = (v?: string) => v?.trim().slice(0, 200) || undefined;
+            return send(await exportRechnungPdf(lv, Number(q.nr), {
+              nurDeckblatt: q.deckblatt === '1', gliederung: q.gliederung === 'lg' ? 'lg' : undefined,
+              rechnungsart: txt(q.art), rechnungsnummer: txt(q.rnr), textzeile: txt(q.text), endsummeText: txt(q.endsumme),
+              zusammenstellung: q.zs !== '0', zusammenstellungNeueSeite: q.zsSeite === '1', preiseUnterdruecken: q.ohnePreise === '1',
+              ersteSeite: q.seite ? Number(q.seite) || 1 : undefined,
+            }), 'application/pdf', 'pdf', `Rechnung ${Number(q.nr)}`);
           } catch (e) {
             return reply.code(404).send({ fehler: (e as Error).message });
           }
