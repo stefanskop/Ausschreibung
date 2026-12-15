@@ -115,7 +115,8 @@ function MenueListe({ punkte, schliessen, unter }: { punkte: Punkte; schliessen:
   );
 }
 
-export function Menuezeile({ menues }: { menues: { titel: string; punkte: Punkte }[] }) {
+export function Menuezeile({ menues: alle }: { menues: ({ titel: string; punkte: Punkte } | false | null | undefined)[] }) {
+  const menues = alle.filter((m): m is { titel: string; punkte: Punkte } => !!m);
   const [offen, setOffen] = useState<string | null>(null);
   return (
     <nav className="menuezeile" role="menubar" onMouseLeave={() => setOffen(null)}>
