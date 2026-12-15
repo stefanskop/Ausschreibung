@@ -1259,8 +1259,17 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           .send(data);
       };
       switch (req.params.format.toLowerCase()) {
-        case 'onlv':
-          return send(exportOnlv(lv, { dateiname: `${base}.onlv` }), 'application/xml; charset=utf-8', 'onlv');
+        case 'onlv': {
+          const q = req.query as Record<string, string | undefined>;
+          if (!q.art && !q.von && !q.bis && !q.markierung && !q.nachtrag && q.anteile !== '0') return send(exportOnlv(lv, { dateiname: `${base}.onlv` }), 'application/xml; charset=utf-8', 'onlv');
+          try {
+            const art = q.art === 'angebots-lv' || q.art === 'ausschreibungs-lv' ? q.art : lv.art === 'angebots-lv' ? 'angebots-lv' : 'ausschreibungs-lv';
+            const t = teilLv(lv, { vollstaendig: true, art, mitPreisen: art === 'angebots-lv', ohnePreisanteile: q.anteile === '0', von: q.von, bis: q.bis, markierung: q.markierung, nachtrag: q.nachtrag });
+            return send(exportOnlv(t, { dateiname: `${base}.onlv` }), 'application/xml; charset=utf-8', 'onlv');
+          } catch (e) {
+            return reply.code(400).send({ fehler: (e as Error).message });
+          }
+        }
         case 'xlsx':
           return send(await exportXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
         case 'pdf':

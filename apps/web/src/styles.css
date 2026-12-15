@@ -648,3 +648,12 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .ambv-baum .baum-blatt button.aktiv { background: #111; color: #fff; }
 .ambv-ebenen { align-self: end; display: flex; flex-direction: column; gap: 8px; }
 .ambv-ebenen label { display: grid; grid-template-columns: 80px 1fr; align-items: center; }
+
+/* ONLV-Export */
+.onlv-export { width: min(760px, 96vw); }
+.onlv-export-inhalt { display: flex; flex-direction: column; gap: 10px; }
+.onlv-export fieldset { display: flex; flex-direction: column; gap: 8px; }
+.onlv-zeile { display: grid; grid-template-columns: 200px 1fr auto 1fr; gap: 8px; align-items: center; }
+.onlv-zeile > :only-child, .onlv-zeile:has(> :nth-child(2):last-child) { grid-template-columns: 200px 1fr; }
+.onlv-zeile .w4 { width: 3em; justify-self: start; }
+.onlv-export .warn { color: #b45309; margin: 0; }

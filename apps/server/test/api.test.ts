@@ -48,6 +48,15 @@ describe('REST-API', async () => {
     expect(pdf.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
   }, 20000);
 
+  it('exportiert ONLV mit Umfang (Positionsbereich) und LV-Art', async () => {
+    const teil = await app.inject(`/api/lvs/${id}/export/onlv?von=0112&bis=0112&art=ausschreibungs-lv`);
+    expect(teil.statusCode).toBe(200);
+    expect(teil.body).toContain('Bewachung');
+    expect(teil.body).not.toContain('Pfahl 0-15m');
+    const leer = await app.inject(`/api/lvs/${id}/export/onlv?markierung=Q`);
+    expect(leer.statusCode).toBe(400);
+  });
+
   it('meldet nicht unterstützte Formate', async () => {
     const res = await app.inject({ method: 'POST', url: '/api/lvs/import?dateiname=lv.xls', payload: Buffer.from('xx'), headers: { 'content-type': 'application/octet-stream' } });
     expect(res.statusCode).toBe(415);
