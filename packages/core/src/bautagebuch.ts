@@ -26,6 +26,16 @@ export interface BautagebuchMenge {
   text?: string;
 }
 
+/** Stundenbericht je Bauarbeitsschlüssel (zur Übernahme in die Stundenkontrolle des LV) */
+export interface BautagebuchStunden {
+  id: string;
+  lvId: string;
+  bas: string;
+  stunden: string;
+  bauteil?: string;
+  text?: string;
+}
+
 export interface BautagebuchEintrag {
   id: string;
   /** ISO-Datum */
@@ -41,6 +51,8 @@ export interface BautagebuchEintrag {
   leistungen?: string;
   /** Ausgeführte Mengen je LV-Position (zur Übernahme ins Aufmaßblatt) */
   mengen?: BautagebuchMenge[];
+  /** Arbeitsstunden je Bauarbeitsschlüssel */
+  stunden?: BautagebuchStunden[];
   /** Behinderungen, Unterbrechungen, Anordnungen, Mängel */
   vorkommnisse?: string;
   /** Kennzeichen: Behinderung (für die Auswertung und Behinderungsanzeigen) */

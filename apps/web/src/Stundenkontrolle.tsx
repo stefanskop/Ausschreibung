@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  aufmassblaetter, basStundenCsvLesen, basStundenJeMonat, basVergleich, formatDecimal, newId, normalizeDecimal, stundennachkalkulation,
-  type BasStunden, type Controlling, type Leistungsverzeichnis, type StundenFilter,
+  aufmassblaetter, bautagebuchStundenOffen, bautagebuchStundenUebernehmen, basStundenCsvLesen, basStundenJeMonat, basVergleich, formatDecimal, newId, normalizeDecimal, stundennachkalkulation,
+  type Bautagebuch, type BasStunden, type Controlling, type Leistungsverzeichnis, type StundenFilter,
 } from '@ausschreibung/core';
 import { api } from './api';
 
@@ -31,6 +31,9 @@ export function Stundenkontrolle({ lv, schreibrecht, mutate, meldung }: Props) {
   const rechnungen = [...(lv.abrechnung?.rechnungen ?? [])].sort((a, b) => a.nr - b.nr);
   const bauteile = [...new Set(aufmassblaetter(lv).map((b) => b.bauteil).filter((x): x is string => !!x))].sort();
   const cAendern = (fn: (x: Controlling) => void) => mutate((d) => { d.controlling ??= { buchungen: [] }; fn(d.controlling); });
+  const [tb, setTb] = useState<Bautagebuch | null>(null);
+  useEffect(() => { if (lv.projektId) api.projekt(lv.projektId).then((p) => setTb((p.bautagebuch as Bautagebuch | undefined) ?? { eintraege: [] })).catch(() => setTb(null)); }, [lv.projektId]);
+  const ausBtb = useMemo(() => bautagebuchStundenOffen(tb ?? undefined, lv), [tb, lv]);
   const zugeordnet = Object.values(lv.kalkulation?.positionen ?? {}).filter((p) => p.bas).length;
 
   const hinzu = () => {
@@ -116,6 +119,12 @@ export function Stundenkontrolle({ lv, schreibrecht, mutate, meldung }: Props) {
         <div className="row center wrap">
           <h3>Ist-Stunden (Stundenberichte)</h3>
           <span className="spacer" />
+          {!ro && ausBtb.length > 0 && (
+            <button className="btn small primary" title={ausBtb.map((x) => `${x.datum.split('-').reverse().join('.')} BAS ${x.bas}: ${x.stunden} h`).join('\n')}
+              onClick={() => { let n = 0; mutate((d) => { n = bautagebuchStundenUebernehmen(d, ausBtb); }); meldung(`${n} Stundenberichte aus dem Bautagebuch übernommen.`); }}>
+              {ausBtb.length} aus dem Bautagebuch übernehmen
+            </button>
+          )}
           {!ro && <label className="btn small" title="CSV mit Spalten BAS; Datum; Stunden; LZ; Bauteil; Text">CSV einlesen<input type="file" accept=".csv,.txt" hidden onChange={(e) => { void csv(e.target.files?.[0]); e.target.value = ''; }} /></label>}
         </div>
         <table className="grid narrow">
