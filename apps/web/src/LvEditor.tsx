@@ -63,6 +63,7 @@ import { LvDruckDialog } from './LvDruckDialog';
 import { RechnungDruckDialog } from './RechnungDruckDialog';
 import { PreisspiegelDruckDialog } from './PreisspiegelDruckDialog';
 import { PrognoseErfassen } from './PrognoseErfassen';
+import { OnlvExportDialog } from './OnlvExportDialog';
 import { Ausschreibung, VorlageGenerierenDialog } from './Ausschreibung';
 import { LvUmrechnenDialog, UmrechnungsprotokollDialog } from './LvUmrechnenDialog';
 import { Planung } from './Planung';
@@ -120,6 +121,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const [prognoseModus, setPrognoseModus] = useState(false);
   const [rechnungDruck, setRechnungDruck] = useState(false);
   const [psDruck, setPsDruck] = useState(false);
+  const [onlvExport, setOnlvExport] = useState(false);
   const [umrechnen, setUmrechnen] = useState<null | 'prozent' | 'waehrung'>(null);
   const [umProtokoll, setUmProtokoll] = useState(false);
   const [generieren, setGenerieren] = useState<null | 'stoffgruppen' | 'einheitspreise'>(null);
@@ -459,6 +461,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
     if (dirty) setMeldung({ text: 'Hinweis: Druck verwendet den zuletzt gespeicherten Stand.', fehler: true });
     window.open(api.exportUrl(lv.id, f, q), '_blank');
   };
+  const einlesenStart = () => { if (dirty && !confirm('Ungespeicherte Änderungen verwerfen?')) return; onClose(); window.setTimeout(() => window.dispatchEvent(new CustomEvent('ausschreibung:start', { detail: 'einlesen' })), 150); };
   const vorlageUebernehmen = async (lbId: string, auswahl: LbAuswahl[], optionen: UebernahmeOptionen) => {
     let v = version;
     if (dirty) { const s = await api.save(lv, version); v = s.version; }
@@ -513,8 +516,8 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
     { id: 'verwalten', titel: 'Verwalten', symbol: '⚙', eintraege: [
       quick('verwalten'),
       ein('uebersicht', 'Projektverwaltung', () => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); }, false, 'Zurück zur Projekt- und LV-Übersicht'),
-      ...(istAngebot ? [ein('preise', 'Preise ausgeben (ONLV)', () => exp('onlv'), false, 'Angebots-LV mit Preisen als ÖNORM-A-2063-Datenträger')] : []),
-      ein('onlv', istLb ? 'Leistungsbuch erstellen (ONLB)' : 'A2063 LV erstellen (ONLV)', () => exp(istLb ? 'onlb' : 'onlv')),
+      ...(istAngebot ? [ein('preise', 'Preise ausgeben (ONLV)', () => setOnlvExport(true), false, 'Angebots-LV mit Preisen als ÖNORM-A-2063-Datenträger')] : []),
+      ein('onlv', istLb ? 'Leistungsbuch erstellen (ONLB)' : 'A2063 LV erstellen (ONLV)', () => (istLb ? exp('onlb') : setOnlvExport(true))),
       ...(istAngebot && lv.abrechnung?.rechnungen.length ? [ein('onre', 'A2063 AR/RE erstellen (ONRE)', drucken('onre'))] : []),
       ...(!istLb ? [ein('werkzeuge', 'Werkzeuge', zeige('werkzeuge'), ansicht === 'werkzeuge', 'Zusammenführen, Umrechnen, Listen, Teil-LV')] : []),
     ] },
@@ -591,9 +594,16 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
     ] },
     { titel: 'Extras', punkte: [
       { text: 'Datenaustausch', unter: [
-        { text: istLb ? 'ÖNORM A 2063: ONLB ausgeben' : 'ÖNORM A 2063: ONLV ausgeben', onClick: () => exp(istLb ? 'onlb' : 'onlv') },
-        istAngebot && lv.abrechnung?.rechnungen.length ? { text: 'ÖNORM A 2063: ONRE (Rechnung) ausgeben', onClick: drucken('onre') } : null,
-        !istLb && { text: 'GAEB DA 83 ausgeben', onClick: () => exp('x83') },
+        { text: 'A2063 Leistungsbeschreibung einlesen', onClick: einlesenStart },
+        { text: 'A2063 Leistungsbeschreibung exportieren', gesperrt: !istLb, onClick: () => exp('onlb') },
+        { text: 'A2063 Preis von LB-Preisdatenträger einlesen', trenner: true, gesperrt: true },
+        { text: 'A2063 LB-Preisdatenträger exportieren', gesperrt: true },
+        { text: 'A2063 Leistungsverzeichnis einlesen', trenner: true, onClick: einlesenStart },
+        { text: 'A2063 Leistungsverzeichnis exportieren …', gesperrt: istLb, onClick: () => setOnlvExport(true) },
+        { text: 'A2063 Zusatz- bzw. Vertragsanpassungs LV einlesen', gesperrt: true },
+        { text: 'A2063 Abrechnungsdatenträger einlesen', trenner: true, gesperrt: !istAngebot || !schreibrecht, onClick: () => { setAnsicht('abrechnung'); setAbrAnsicht('rechnungen'); setTimeout(() => document.querySelector<HTMLInputElement>('input[accept=".onre,.xml"]')?.click(), 120); } },
+        { text: 'A2063 Abrechnungsdatenträger exportieren', gesperrt: !istAngebot || !lv.abrechnung?.rechnungen.length, onClick: drucken('onre') },
+        !istLb && { text: 'GAEB DA 83 ausgeben', trenner: true, onClick: () => exp('x83') },
         { text: 'Excel (Tabellenkalkulation)', trenner: true, onClick: () => exp('xlsx') },
         { text: 'Word (Textverarbeitung)', onClick: () => exp('docx') },
       ] },
@@ -660,7 +670,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
         <div className="dropdown">
           <button className="btn">Datenaustausch ▾</button>
           <div className="menu">
-            {!istLb && <button onClick={() => exp('onlv')}>ONLV (ÖNORM A 2063)</button>}
+            {!istLb && <button onClick={() => setOnlvExport(true)}>ONLV (ÖNORM A 2063) …</button>}
             <button onClick={() => exp('onlb')}>ONLB (Leistungsbuch)</button>
             {!istLb && <>
               <button onClick={() => exp('x83')}>GAEB X83 (Angebotsaufforderung)</button>
@@ -721,6 +731,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       {generieren && <VorlageGenerierenDialog lv={lv} art={generieren} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onClose={() => setGenerieren(null)} />}
       {umrechnen && <LvUmrechnenDialog lv={lv} art={umrechnen} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onClose={() => setUmrechnen(null)} />}
       {umProtokoll && <UmrechnungsprotokollDialog lv={lv} schreibrecht={schreibrecht} mutate={mutate} onClose={() => setUmProtokoll(false)} />}
+      {onlvExport && <OnlvExportDialog lv={lv} dirty={dirty} onClose={() => setOnlvExport(false)} />}
       {psDruck && <PreisspiegelDruckDialog lv={lv} dirty={dirty} onClose={() => setPsDruck(false)} />}
       {rechnungDruck && <RechnungDruckDialog lv={lv} dirty={dirty} onClose={() => setRechnungDruck(false)} onVerwaltung={zeige('abrechnung', 'rechnungen')} />}
       {druckDialog && <LvDruckDialog lv={lv} voreinstellung={druckDialog} dirty={dirty} onClose={() => setDruckDialog(null)} />}

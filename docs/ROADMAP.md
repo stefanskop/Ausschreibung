@@ -177,6 +177,8 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
 - **Aufmaßblattverzeichnis**: Tabellendarstellung (AmblNr, Titel, BC, LZ, AZ, Fi, PA, VO, TA, P, Datum, T, A; direkt
   bearbeitbar, Umnummerieren mit Eindeutigkeitsprüfung, Mehrfachmarkierung, F5/F9/Umschalt+F9, P löschen, Aufmaßblatt
   je Position) und Gliederungsdarstellung mit bis zu vier Ebenen
+- **ÖNORM A2063 Leistungsverzeichnis exportieren** als Dialog: LV-Art des Datenträgers, Preisanteile, Umfang (alle,
+  von/bis, markierte, Zusatzangebot); Extras › Datenaustausch mit den A2063-Befehlen (LB/LV/Abrechnung einlesen und exportieren)
 - **Prognosemenge erfassen** als eigene Tabellenansicht; bisherige Baumansicht bleibt als **LV-Explorer**
 - Aufgabenleiste mit **Quick Info** je Bereich (Ausschreiben, Abrechnen, Verwalten) und Bereich **Verknüpfen**
   (externe Tabellenkalkulation/Textverarbeitung, GAEB)

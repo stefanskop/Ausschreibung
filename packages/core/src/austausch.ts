@@ -17,6 +17,19 @@ export interface TeilLvOptionen {
   /** Einheitspreise mitgeben (Standard: nein, zum Auspreisen) */
   mitPreisen?: boolean;
   bezeichnung?: string;
+  /** Positionsbereich von/bis (Positionsschlüssel bzw. Anfang davon) */
+  von?: string;
+  bis?: string;
+  /** Nur Positionen mit dieser Markierung (A–Z/0–9) */
+  markierung?: string;
+  /** Nur Positionen dieses Zusatzangebots/Nachtrags */
+  nachtrag?: string;
+  /** LV-Art des Datenträgers (Standard: Angebots-LV mit, Ausschreibungs-LV ohne Preise) */
+  art?: 'ausschreibungs-lv' | 'angebots-lv';
+  /** Preisanteile weglassen (nur Einheitspreis) */
+  ohnePreisanteile?: boolean;
+  /** Abrechnungs- und Vergabedaten nicht entfernen (für den vollständigen Datenträger) */
+  vollstaendig?: boolean;
 }
 
 /** Erstellt ein eigenständiges Teil-LV (ohne Vergabe-, Abrechnungs- und Kalkulationsdaten) */
@@ -24,10 +37,13 @@ export function teilLv(lv: Leistungsverzeichnis, o: TeilLvOptionen = {}): Leistu
   const c = structuredClone(lv);
   c.id = newId('lv');
   // Mit Preisen als Angebots-LV, damit die Preise im Datenträger stehen
-  c.art = o.mitPreisen ? 'angebots-lv' : 'ausschreibungs-lv';
-  delete c.vergabe; delete c.abrechnung; delete c.kalkulation; delete c.bim; delete c.externeId; delete c.ausschreibungId;
-  c.nachlassProzent = undefined;
-  c.kenndaten.bieter = undefined;
+  c.art = o.art ?? (o.mitPreisen ? 'angebots-lv' : 'ausschreibungs-lv');
+  if (!o.vollstaendig) {
+    delete c.vergabe; delete c.abrechnung; delete c.kalkulation; delete c.bim; delete c.externeId; delete c.ausschreibungId;
+    c.nachlassProzent = undefined;
+    c.kenndaten.bieter = undefined;
+  }
+  const von = o.von?.trim(), bis = o.bis?.trim(), mark = o.markierung?.trim().toUpperCase();
   if (o.bezeichnung) c.kenndaten.lvBezeichnung = o.bezeichnung;
   const ids = o.positionIds?.length ? new Set(o.positionIds) : undefined;
   c.leistungsgruppen = c.leistungsgruppen.filter((lg) => !o.lgs?.length || o.lgs.includes(lg.nr));
@@ -35,11 +51,16 @@ export function teilLv(lv: Leistungsverzeichnis, o: TeilLvOptionen = {}): Leistu
   for (const lg of c.leistungsgruppen) {
     for (const u of lg.ulgs) {
       for (const g of u.grundtexte) {
-        g.positionen = g.positionen.filter((p) => !ids || ids.has(original.get(positionsSchluessel(`${lg.nr}${u.nr}${g.nr}${p.ftnr ?? ''}`, p.mfv)) ?? ''));
+        g.positionen = g.positionen.filter((p) => {
+          const key = positionsSchluessel(`${lg.nr}${u.nr}${g.nr}${p.ftnr ?? ''}`, p.mfv);
+          return (!ids || ids.has(original.get(key) ?? '')) && (!von || key >= von) && (!bis || key.slice(0, bis.length) <= bis)
+            && (!mark || p.markierung === mark) && (!o.nachtrag || p.nachtrag === o.nachtrag);
+        });
         for (const p of g.positionen) {
-          p.id = newId('pos');
-          delete p.nachtrag; delete p.prognoseMenge; delete p.topMengen;
+          if (!o.vollstaendig) p.id = newId('pos');
+          if (!o.vollstaendig) { delete p.nachtrag; delete p.prognoseMenge; delete p.topMengen; }
           if (!o.mitPreisen) { p.einheitspreis = undefined; p.preisanteilLohn = undefined; p.preisanteilSonstiges = undefined; p.pospreis = undefined; }
+          if (o.ohnePreisanteile) { p.preisanteilLohn = undefined; p.preisanteilSonstiges = undefined; }
         }
       }
       u.grundtexte = u.grundtexte.filter((g) => g.positionen.length);
