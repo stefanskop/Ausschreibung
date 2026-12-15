@@ -207,6 +207,12 @@ export interface Leistungsverzeichnis {
   ausmassVariablen?: AusmassVariable[];
   /** Umrechnungsprotokoll: alle Preisumrechnungen des LV (Prozent, Pauschale, Währung) */
   umrechnungen?: UmrechnungsEintrag[];
+  /** Änderungsschutz (intern): Einheitspreise, Nummern/Texte/Einheiten, LV-Mengen, K7-Blätter */
+  schutz?: { preise?: boolean; texte?: boolean; mengen?: boolean; k7?: boolean };
+  /** Projekt-/LV-Nummer, Gewerk und Status (intern, Allgemeine Projektdaten) */
+  nummer?: string;
+  gewerk?: string;
+  status?: string;
   /** BIM-Modelle (Kurzinfo) und Zuordnungsregeln */
   bim?: LvBim;
   /** Auftrags-LV: ID des Ausschreibungs-LV, aus dem es erstellt wurde */

@@ -8,16 +8,12 @@ import {
   lvUmgebung,
   mengenAktualisieren,
   aufzahlungAnlegen,
-  BETEILIGTE,
-  beteiligterLesen,
-  beteiligterSetzen,
   einfuegen,
   findPosition,
   findUlg,
   formatDecimal,
   gruppeAendern,
   gruppeLoeschen,
-  KOSTENGRUPPEN,
   kopieren,
   lgSumme,
   loeschen,
@@ -32,8 +28,6 @@ import {
   zaehltZurSumme,
   zusammenfuehren,
   zusammenstellung,
-  type Beteiligter,
-  type Kommunikation,
   type AusmassVariable,
   type AusmassZeile,
   type RechenUmgebung,
@@ -49,6 +43,7 @@ import {
   epAusAnteilen,
   hatPreisanteile,
   type LbAuswahl,
+  schutzVerletzung,
   type UebernahmeOptionen,
 } from '@ausschreibung/core';
 import { api, ApiError, VERBINDUNG, type LvEvent, type Projekt } from './api';
@@ -64,6 +59,7 @@ import { RechnungDruckDialog } from './RechnungDruckDialog';
 import { PreisspiegelDruckDialog } from './PreisspiegelDruckDialog';
 import { PrognoseErfassen } from './PrognoseErfassen';
 import { OnlvExportDialog } from './OnlvExportDialog';
+import { Projektdaten } from './Projektdaten';
 import { Ausschreibung, VorlageGenerierenDialog } from './Ausschreibung';
 import { LvUmrechnenDialog, UmrechnungsprotokollDialog } from './LvUmrechnenDialog';
 import { Planung } from './Planung';
@@ -122,6 +118,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const [rechnungDruck, setRechnungDruck] = useState(false);
   const [psDruck, setPsDruck] = useState(false);
   const [onlvExport, setOnlvExport] = useState(false);
+  const [projektdatenOffen, setProjektdatenOffen] = useState(false);
   const [umrechnen, setUmrechnen] = useState<null | 'prozent' | 'waehrung'>(null);
   const [umProtokoll, setUmProtokoll] = useState(false);
   const [generieren, setGenerieren] = useState<null | 'stoffgruppen' | 'einheitspreise'>(null);
@@ -194,6 +191,8 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
     const draft = structuredClone(cur);
     try {
       fn(draft);
+      const verletzt = schutzVerletzung(cur, draft);
+      if (verletzt) throw new Error(`${verletzt} Der Schutz lässt sich unter „Allgemeine Projektdaten“ aufheben.`);
     } catch (e) {
       setMeldung({ text: (e as Error).message, fehler: true });
       return false;
@@ -476,7 +475,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const leiste: LeistenGruppe[] = [
     { id: 'ausschreiben', titel: istLb ? 'Leistungsbuch' : 'Ausschreiben', symbol: '✎', eintraege: [
       quick('ausschreiben'),
-      ein('projektdaten', 'Allgemeine Projektdaten', zeige('kenndaten'), ansicht === 'kenndaten'),
+      ein('projektdaten', 'Allgemeine Projektdaten', () => setProjektdatenOffen(true), projektdatenOffen),
       ...(!istLb ? [ein('ausschreibung', 'Ausschreibung', zeige('ausschreibung'), ansicht === 'ausschreibung', 'Positionen aus Leistungsbüchern und Vorlageprojekten übernehmen')] : []),
       ein('tabelle', istLb ? 'Leistungsbuch bearbeiten' : 'LV bearbeiten', () => { setAnsicht('tabelle'); setPrognoseModus(false); }, ansicht === 'tabelle' && !prognoseModus, 'Tabellenansicht mit allen Spalten (F9: Positionsdetail)'),
       ein('lv', 'LV-Explorer', zeige('lv'), ansicht === 'lv', 'Gliederungsbaum, Positionsliste und Detail nebeneinander'),
@@ -537,7 +536,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       { text: 'Projektverwaltung', trenner: true, onClick: () => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); } },
     ] },
     { titel: 'Bearbeiten', punkte: [
-      { text: 'Allgemeine Projektdaten', onClick: zeige('kenndaten') },
+      { text: 'Allgemeine Projektdaten', onClick: () => setProjektdatenOffen(true) },
       !istLb && { text: 'Ausschreibung', trenner: true, unter: [
         punkt('ausschreibung'),
         { text: 'Fehlerprotokoll', onClick: () => setPruefung(datentraegerPruefen(lv)) },
@@ -731,6 +730,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       {generieren && <VorlageGenerierenDialog lv={lv} art={generieren} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onClose={() => setGenerieren(null)} />}
       {umrechnen && <LvUmrechnenDialog lv={lv} art={umrechnen} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onClose={() => setUmrechnen(null)} />}
       {umProtokoll && <UmrechnungsprotokollDialog lv={lv} schreibrecht={schreibrecht} mutate={mutate} onClose={() => setUmProtokoll(false)} />}
+      {projektdatenOffen && <Projektdaten lv={lv} schreibrecht={schreibrecht} projekte={projekte} mutate={mutate} onClose={() => setProjektdatenOffen(false)} />}
       {onlvExport && <OnlvExportDialog lv={lv} dirty={dirty} onClose={() => setOnlvExport(false)} />}
       {psDruck && <PreisspiegelDruckDialog lv={lv} dirty={dirty} onClose={() => setPsDruck(false)} />}
       {rechnungDruck && <RechnungDruckDialog lv={lv} dirty={dirty} onClose={() => setRechnungDruck(false)} onVerwaltung={zeige('abrechnung', 'rechnungen')} />}
@@ -779,7 +779,6 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
         </div>
       )}
 
-      {ansicht === 'kenndaten' && <fieldset className="plain" disabled={!schreibrecht}><Kenndaten lv={lv} mutate={mutate} projekte={projekte} /></fieldset>}
       {ansicht === 'vergabe' && (
         <Vergabe
           lv={lv}
@@ -1210,91 +1209,3 @@ function GruppenDialog({
   );
 }
 
-function Kenndaten({ lv, mutate, projekte }: { lv: Leistungsverzeichnis; mutate: (fn: (d: Leistungsverzeichnis) => void) => boolean; projekte: Projekt[] }) {
-  const k = lv.kenndaten;
-  const feld = (label: string, key: keyof typeof k, typ = 'text') => (
-    <label>{label}
-      <input type={typ} value={(k[key] as string) ?? ''} onChange={(e) => mutate((d) => { (d.kenndaten as Record<string, unknown>)[key] = e.target.value; })} />
-    </label>
-  );
-  return (
-    <main className="pad form">
-      {lv.art !== 'leistungsbuch' && (
-        <label>Projekt
-          <select value={lv.projektId ?? ''} onChange={(e) => mutate((d) => { d.projektId = e.target.value || undefined; })}>
-            <option value="">– ohne Projekt –</option>
-            {projekte.map((p) => <option key={p.id} value={p.id}>{p.nummer ? `${p.nummer} · ` : ''}{p.name}</option>)}
-          </select>
-        </label>
-      )}
-      {lv.art !== 'leistungsbuch' && (
-        <label title="Kostengruppe nach ÖNORM B 1801-1 für die Kostenverfolgung im Projekt">Kostengruppe
-          <select value={lv.kostengruppe ?? ''} onChange={(e) => mutate((d) => { d.kostengruppe = e.target.value || undefined; })}>
-            <option value="">– keine –</option>
-            {KOSTENGRUPPEN.map((g) => <option key={g.kg} value={g.kg}>{g.kg} {g.titel}</option>)}
-          </select>
-        </label>
-      )}
-      {feld(lv.art === 'leistungsbuch' ? 'Kennung' : 'LV-Code (Gewerk)', 'lvCode')}
-      {feld(lv.art === 'leistungsbuch' ? 'Version' : 'Vorhaben', 'vorhaben')}
-      {feld('Bezeichnung', 'lvBezeichnung')}
-      {lv.art !== 'leistungsbuch' && <>
-        {feld('Bearbeitungsstand', 'bearbeitungsstand', 'date')}
-        {feld('Preisbasis', 'preisbasis', 'date')}
-        {feld('Währung', 'waehrung')}
-      </>}
-      {lv.art !== 'leistungsbuch' && BETEILIGTE.filter((b) => !b.nurAngebot || lv.art === 'angebots-lv').map(({ rolle, titel }) => (
-        <BeteiligterForm key={rolle} titel={titel} wert={beteiligterLesen(lv.kenndaten[rolle])}
-          onChange={(b) => mutate((d) => beteiligterSetzen(d.kenndaten, rolle, b))} />
-      ))}
-      <p className="muted small">Quelle: {lv.quelle?.format} {lv.quelle?.dateiname} {lv.quelle?.programmsystem && `(${lv.quelle.programmsystem})`}</p>
-    </main>
-  );
-}
-
-/** Formular für einen Beteiligten; Änderungen werden beim Verlassen eines Feldes übernommen. */
-function BeteiligterForm({ titel, wert, onChange }: { titel: string; wert: Beteiligter; onChange: (b: Beteiligter) => void }) {
-  const [b, setB] = useState<Beteiligter>(wert);
-  const wertKey = JSON.stringify(wert);
-  useEffect(() => { setB(JSON.parse(wertKey)); }, [wertKey]);
-  const commit = (n: Beteiligter) => { if (JSON.stringify(n) !== wertKey) onChange(n); };
-  const leer = (v: string) => (v.trim() === '' ? undefined : v);
-  const feld = (label: string, key: keyof Kommunikation | 'name' | 'nachname' | 'vorname', opts: { breite?: number; ph?: string; max?: number } = {}) => (
-    <label style={opts.breite ? { flex: opts.breite } : undefined}>{label}
-      <input value={(b[key] as string | undefined) ?? ''} placeholder={opts.ph} maxLength={opts.max ?? 80}
-        onChange={(e) => setB({ ...b, [key]: leer(e.target.value) })} onBlur={() => commit(b)} />
-    </label>
-  );
-  const kfeld = (label: string, key: keyof Kommunikation) => (
-    <label>{label}
-      <input value={b.kontakt?.[key] ?? ''} maxLength={80}
-        onChange={(e) => setB({ ...b, kontakt: { ...b.kontakt, [key]: leer(e.target.value) } })} onBlur={() => commit(b)} />
-    </label>
-  );
-  return (
-    <fieldset className="beteiligter">
-      <legend>{titel}</legend>
-      <div className="row">
-        <label style={{ flex: '0 0 130px' }}>Art
-          <select value={b.art} onChange={(e) => { const n = { ...b, art: e.target.value as Beteiligter['art'] }; setB(n); commit(n); }}>
-            <option value="firma">Firma / Stelle</option>
-            <option value="person">Person</option>
-          </select>
-        </label>
-        {b.art === 'firma' ? feld('Name', 'name', { breite: 3, max: 60 }) : <>{feld('Nachname', 'nachname', { breite: 2, max: 60 })}{feld('Vorname', 'vorname', { breite: 2, max: 60 })}</>}
-      </div>
-      <div className="row">
-        {feld('Straße', 'strasse', { breite: 3, max: 60 })}
-        {feld('PLZ', 'plz', { breite: 1, max: 10 })}
-        {feld('Ort', 'ort', { breite: 2, max: 60 })}
-        {feld('Land', 'land', { breite: 1, ph: 'AUT', max: 3 })}
-      </div>
-      <div className="row">{feld('Telefon', 'telefon', { max: 30 })}{feld('Fax', 'fax', { max: 30 })}{feld('E-Mail', 'email')}{feld('Internet', 'www')}</div>
-      {b.art === 'firma' && (
-        <div className="row">
-          {feld('Kontaktperson Nachname', 'nachname', { max: 60 })}{feld('Vorname', 'vorname', { max: 60 })}{kfeld('Telefon', 'telefon')}{kfeld('E-Mail', 'email')}
-        </div>
-      )}
-    </fieldset>
-  );
-}
