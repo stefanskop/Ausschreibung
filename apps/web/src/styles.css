@@ -41,6 +41,8 @@ body { margin: 0; background: var(--bg); }
 .dropdown:hover .menu, .dropdown:focus-within .menu { display: block; }
 .dropdown .menu button { display: block; width: 100%; text-align: left; border: none; background: none; padding: 8px 12px; cursor: pointer; font: inherit; }
 .dropdown .menu button:hover { background: var(--accent-bg); }
+.dropdown .menu hr { border: none; border-top: 1px solid var(--line); margin: 4px 0; }
+.dropdown .menu button:disabled { color: var(--muted); cursor: default; background: none; }
 .lv-layout { flex: 1; display: grid; grid-template-columns: 300px 1fr 420px; min-height: 0; }
 .tree { overflow: auto; border-right: 1px solid var(--line); background: var(--panel); padding: 6px 0; }
 .tree .node { padding: 4px 10px; cursor: pointer; display: flex; gap: 6px; align-items: baseline; }

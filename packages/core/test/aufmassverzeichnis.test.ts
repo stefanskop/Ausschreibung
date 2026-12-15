@@ -17,3 +17,17 @@ describe('Aufmaßblattverzeichnis', () => {
     expect(neuesAufmassblatt(lv).nr).toBe('0011');
   });
 });
+
+describe('Abrechnungsmengen übernehmen', () => {
+  it('setzt LV-Mengen und auf Wunsch die Mengenberechnung aus den Blättern', async () => {
+    const { abrechnungsmengenUebernehmen, neueBlattZeile, allePositionen } = await import('../src/index.js');
+    const lv = importOnlv(readFileSync(join(__dirname, 'fixtures/beispiel.onlv'), 'utf8'));
+    const b = neuesAufmassblatt(lv);
+    b.zeilen.push(neueBlattZeile('011202B', '2*3', 'EG'), { ...neueBlattZeile('011202B', '9'), gestrichen: true }, { ...neueBlattZeile('011202B', '1'), korrektur: '1,5' });
+    expect(abrechnungsmengenUebernehmen(structuredClone(lv))).toEqual({ geaendert: 1, ohneAufmass: 2 });
+    abrechnungsmengenUebernehmen(lv, { mengenberechnung: true });
+    const p = [...allePositionen(lv)].find((k) => k.nr === '011202B')!.pos;
+    expect(p.menge).toBe('7.500');
+    expect(p.mengenermittlung!.map((z) => [z.formel, z.text])).toEqual([['2*3', 'Blatt 0001: EG'], ['1,5', 'Blatt 0001']]);
+  });
+});
