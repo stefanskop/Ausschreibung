@@ -131,8 +131,17 @@ export function App() {
             {!EINGEBETTET && <strong>Ausschreibung</strong>}
             <Menuezeile menues={[
               { titel: 'Projekt', punkte: [
-                { text: 'Leistungsverzeichnisse', onClick: () => setSeite({ typ: 'start', tab: 'lv' }) },
+                darfBearbeiten(benutzer) && { text: 'Neues Projekt', onClick: () => { setSeite({ typ: 'start', tab: 'lv' }); startAktion('neues-projekt'); } },
+                { text: 'Öffnen', onClick: () => setSeite({ typ: 'start', tab: 'lv' }) },
+                { text: 'Projektverwaltung', trenner: true, onClick: () => setSeite({ typ: 'start', tab: 'lv' }) },
                 { text: 'Leistungsbücher', onClick: () => setSeite({ typ: 'start', tab: 'lb' }) },
+              ] },
+              darfBearbeiten(benutzer) && { titel: 'Datenaustausch', punkte: [
+                { text: 'ÖNORM A 2063', unter: [
+                  { text: 'LV einlesen (ONLV)', onClick: () => { setSeite({ typ: 'start', tab: 'lv' }); startAktion('einlesen'); } },
+                  { text: 'LB einlesen (ONLB)', onClick: () => { setSeite({ typ: 'start', tab: 'lb' }); startAktion('einlesen'); } },
+                ] },
+                { text: 'GAEB / Excel einlesen', onClick: () => { setSeite({ typ: 'start', tab: 'lv' }); startAktion('einlesen'); } },
               ] },
               { titel: 'Auswerten', punkte: [
                 { text: 'Angebotsbuch', onClick: () => setSeite({ typ: 'angebotsbuch' }) },
@@ -155,8 +164,14 @@ export function App() {
           </header>
           <div className="mit-leiste">
           <Aufgabenleiste schluessel="start" gruppen={[
-            { id: 'projekte', titel: 'Projekte', symbol: '▦', eintraege: [
-              { id: 'lv', text: 'Leistungsverzeichnisse', aktiv: seite.typ === 'start' && seite.tab === 'lv', onClick: () => setSeite({ typ: 'start', tab: 'lv' }) },
+            { id: 'projekte', titel: 'Projekte bearbeiten', symbol: '▦', eintraege: [
+              { id: 'lv', text: 'Projektverwaltung', titel: 'Projekte und Leistungsverzeichnisse', aktiv: seite.typ === 'start' && seite.tab === 'lv', onClick: () => setSeite({ typ: 'start', tab: 'lv' }) },
+              ...(darfBearbeiten(benutzer) ? [
+                { id: 'neues-projekt', text: 'Neues Projekt anlegen', onClick: () => { setSeite({ typ: 'start', tab: 'lv' }); startAktion('neues-projekt'); } },
+                { id: 'neues-lv', text: 'LV erstellen', onClick: () => { setSeite({ typ: 'start', tab: 'lv' }); startAktion('neues-lv'); } },
+                { id: 'einlesen', text: 'LV einlesen (ONLV, GAEB, Excel)', onClick: () => { setSeite({ typ: 'start', tab: 'lv' }); startAktion('einlesen'); } },
+                { id: 'lb-einlesen', text: 'A2063 LB einlesen', titel: 'Standardisierte Leistungsbeschreibung (ONLB) einlesen', onClick: () => { setSeite({ typ: 'start', tab: 'lb' }); startAktion('einlesen'); } },
+              ] : []),
               { id: 'lb', text: 'Leistungsbücher', aktiv: seite.typ === 'start' && seite.tab === 'lb', onClick: () => setSeite({ typ: 'start', tab: 'lb' }) },
             ] },
             ...(seite.typ === 'projekt' ? [{ id: 'projekt', titel: 'Projekt', symbol: '◧', eintraege: (Object.keys(PROJEKT_MODUL_TITEL) as ProjektModulSeite[]).map((m) => (
@@ -204,6 +219,9 @@ export const ROLLEN_TEXT = { admin: 'Administrator', bearbeiter: 'Bearbeiter', l
 
 /** '' = alle, '-' = ohne Projekt, sonst Projekt-ID */
 type ProjektFilter = string;
+type StartAktion = 'neues-projekt' | 'einlesen' | 'neues-lv';
+/** Startseiten-Befehl auslösen; wartet kurz, falls die Startseite erst angezeigt wird */
+const startAktion = (a: StartAktion) => setTimeout(() => window.dispatchEvent(new CustomEvent('ausschreibung:start', { detail: a })), 60);
 
 function Startseite({ tab, festesProjekt, onOpen, onModul }: { tab: 'lv' | 'lb'; festesProjekt?: string; onOpen: (id: string) => void; onModul: (projektId: string, modul: ProjektModulSeite) => void }) {
   const benutzer = useBenutzer();
@@ -218,6 +236,18 @@ function Startseite({ tab, festesProjekt, onOpen, onModul }: { tab: 'lv' | 'lb';
   const projektAktiv = filter && filter !== '-' ? projekte.find((p) => p.id === filter) : undefined;
 
   const setFilter = (f: ProjektFilter) => { setFilterState(f); localStorage.setItem('ausschreibung.projektfilter', f); };
+  const dateiRef = useRef<HTMLInputElement>(null);
+  // Befehle aus Aufgabenleiste und Menü („Neues Projekt anlegen“, „LV einlesen“ …)
+  useEffect(() => {
+    const h = (e: Event) => {
+      const a = (e as CustomEvent<StartAktion>).detail;
+      if (a === 'neues-projekt') setProjektDialog('neu');
+      else if (a === 'einlesen') dateiRef.current?.click();
+      else if (a === 'neues-lv' && !lb) void onNeu();
+    };
+    window.addEventListener('ausschreibung:start', h);
+    return () => window.removeEventListener('ausschreibung:start', h);
+  });
   const ladeProjekte = () => api.projekte().then((ps) => {
     setProjekte(ps);
     if (filter && filter !== '-' && !ps.some((p) => p.id === filter)) setFilter('');
@@ -262,7 +292,7 @@ function Startseite({ tab, festesProjekt, onOpen, onModul }: { tab: 'lv' | 'lb';
         <div className="actions">
           <label className="btn primary">
             {busy ? 'Importiere …' : lb ? 'Leistungsbuch importieren (ONLB / ZIP)' : 'Datei importieren (ONLV / ONLB / GAEB)'}
-            <input type="file" accept=".onlv,.onlb,.onre,.zip,.xml,.x81,.x82,.x83,.x84,.x85,.x86,.d81,.d83,.d84,.d86,.p83,.p84,.xlsx,.csv" hidden onChange={(e) => onImport(e.target.files)} />
+            <input ref={dateiRef} type="file" accept=".onlv,.onlb,.onre,.zip,.xml,.x81,.x82,.x83,.x84,.x85,.x86,.d81,.d83,.d84,.d86,.p83,.p84,.xlsx,.csv" hidden onChange={(e) => onImport(e.target.files)} />
           </label>
           {!lb && <button className="btn" onClick={onNeu}>Neues LV</button>}
           {!lb && projektAktiv && <span className="muted">Neue und importierte LVs werden dem Projekt „{projektAktiv.name}“ zugeordnet.</span>}
