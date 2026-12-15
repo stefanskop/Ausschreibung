@@ -41,3 +41,4 @@ export * from './unternehmer.js';
 export * from './termine.js';
 export * from './ausschreibungslisten.js';
 export * from './kontrahenten.js';
+export * from './zeichnung.js';
