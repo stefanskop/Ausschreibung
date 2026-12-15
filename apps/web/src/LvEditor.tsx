@@ -585,9 +585,15 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
         !istLb && { text: 'Mengenermittlung (PDF)', trenner: true, onClick: () => exp('ausmass-pdf') },
       ] },
       istAusschreibung && { text: 'Preisvergleich', unter: [
-        { text: 'Preisspiegel …', onClick: () => setPsDruck(true) },
-        { text: 'Preisspiegel nach LG-Summen (PDF)', onClick: drucken('preisspiegel-lg-pdf') },
-        { text: 'Vergabevermerk (PDF)', onClick: drucken('vergabevermerk-pdf') },
+        { text: 'Preisvergleich …', onClick: () => setPsDruck(true) },
+        { text: 'Angebotsprotokoll', onClick: drucken('oeffnungsprotokoll-pdf') },
+        { text: 'ABC-Analyse (Excel)', onClick: drucken('abc-xlsx') },
+        { text: 'Abweichungsanalyse', onClick: drucken('abweichung-pdf') },
+        { text: 'Anmerkungen', onClick: () => window.open(api.exportUrl(lv.id, 'liste-pdf', '?art=anmerkungen'), '_blank') },
+        { text: 'Alternative Varianten', onClick: drucken('varianten-pdf') },
+        { text: 'Idente Positionen in HG/OG', gesperrt: true },
+        { text: 'Preisspiegel nach LG-Summen', trenner: true, onClick: drucken('preisspiegel-lg-pdf') },
+        { text: 'Vergabevermerk', onClick: drucken('vergabevermerk-pdf') },
       ] },
       istAngebot && { text: 'Abrechnung', trenner: true, unter: [
         { text: 'Aufmaßblätter (PDF)', onClick: drucken('aufmassblaetter-pdf') },

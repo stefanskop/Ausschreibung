@@ -45,6 +45,11 @@ describe('Vergabe-API', async () => {
     expect(ps.statusCode).toBe(200);
     const pdf = await app.inject(`/api/lvs/${id}/export/preisspiegel-pdf`);
     expect(pdf.rawPayload.subarray(0, 4).toString()).toBe('%PDF');
+    for (const f of ['abweichung-pdf', 'varianten-pdf']) {
+      const r = await app.inject(`/api/lvs/${id}/export/${f}`);
+      expect(r.statusCode, f).toBe(200);
+      expect(r.rawPayload.subarray(0, 4).toString()).toBe('%PDF');
+    }
 
     const auftrag = await app.inject({ method: 'POST', url: `/api/lvs/${id}/auftrag`, payload: { bieterId: 'b1' } });
     expect(auftrag.statusCode).toBe(201);
