@@ -150,6 +150,8 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
   Fußzeile mit „automatisch rechnen“, Knopf **Rechnen** und LV-Summe
 - F4 übernimmt den Wert der Zeile darüber; F5/Extras: **Spaltenwerte eintragen/löschen** (ZZ, LT, M, Ü, V, Prognosemenge, EP)
   für gesamtes LV, aktuelle LG/ULG oder Positionen mit Markierung; **LV sortieren**
+- **Aufmaßblatt** mit Kopf wie im Formular: AMBL-Nr., Titel, BTCode, LZ, AZ, Abgrenzungsblatt, Firma, Partie, Vorgang, Takt, Geprüft;
+  Blattnavigation (erstes/vorheriges/n von N/nächstes/letztes), Zeilennummern, Pos-Nummer und Ansatzformel
 - **Prognosemenge erfassen** als eigene Tabellenansicht; bisherige Baumansicht bleibt als **LV-Explorer**
 - Aufgabenleiste mit **Quick Info** je Bereich (Ausschreiben, Abrechnen, Verwalten) und Bereich **Verknüpfen**
   (externe Tabellenkalkulation/Textverarbeitung, GAEB)

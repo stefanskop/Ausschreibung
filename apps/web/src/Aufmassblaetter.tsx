@@ -134,13 +134,14 @@ export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, o
           ))}
         </aside>
         {blatt ? <BlattEditor key={blatt.id} lv={lv} blatt={blatt} positionen={positionen} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung}
-          bauteile={bauteile.filter(Boolean)} hervorheben={position} onGeloescht={() => setBlattId(null)} /> : <div />}
+          bauteile={bauteile.filter(Boolean)} hervorheben={position} onGeloescht={() => setBlattId(null)}
+          nav={{ index: Math.max(0, gefiltert.findIndex((b) => b.id === blatt.id)), anzahl: gefiltert.length, gehe: (i) => { const b = gefiltert[Math.max(0, Math.min(gefiltert.length - 1, i))]; if (b) setBlattId(b.id); } }} /> : <div />}
       </div>
     </div>
   );
 }
 
-function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bauteile, hervorheben, onGeloescht }: {
+function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bauteile, hervorheben, onGeloescht, nav }: {
   lv: Leistungsverzeichnis;
   blatt: Aufmassblatt;
   positionen: Map<string, { stichwort: string; einheit: string }>;
@@ -150,6 +151,8 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
   bauteile: string[];
   hervorheben?: string;
   onGeloescht: () => void;
+  /** Blattnavigation wie Datensatz-Navigation: Position in der (gefilterten) Liste */
+  nav: { index: number; anzahl: number; gehe: (i: number) => void };
 }) {
   const [pruefung, setPruefung] = useState(blatt.status !== 'offen');
   const [neuPos, setNeuPos] = useState(blatt.zeilen.at(-1)?.position ?? '');
@@ -202,6 +205,12 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
     <div className="blatt">
       <div className="row center">
         <h3 style={{ margin: 0 }}>Aufmaßblatt {blatt.nr}</h3>
+        <span className="wz-trenner" />
+        <button className="wz" title="Erstes Blatt" disabled={nav.index <= 0} onClick={() => nav.gehe(0)}>⏮</button>
+        <button className="wz" title="Vorheriges Blatt" disabled={nav.index <= 0} onClick={() => nav.gehe(nav.index - 1)}>◀</button>
+        <span className="wz-zaehler" aria-label="Blatt">{nav.index + 1}/{nav.anzahl}</span>
+        <button className="wz" title="Nächstes Blatt" disabled={nav.index >= nav.anzahl - 1} onClick={() => nav.gehe(nav.index + 1)}>▶</button>
+        <button className="wz" title="Letztes Blatt" disabled={nav.index >= nav.anzahl - 1} onClick={() => nav.gehe(nav.anzahl - 1)}>⏭</button>
         <span className="spacer" />
         <label className="inline small"><input type="checkbox" checked={pruefung} onChange={(e) => setPruefung(e.target.checked)} /> Prüfspalten</label>
         {!ro && lv.projektId && <button className="btn small" onClick={() => setBtb(!btb)}>Mengen aus Bautagebuch</button>}
@@ -209,61 +218,73 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
         {schreibrecht && <button className="btn small danger" onClick={() => { if (confirm(`Aufmaßblatt ${blatt.nr} löschen?`)) { mutate((d) => { if (d.abrechnung?.aufmassblaetter) d.abrechnung.aufmassblaetter = d.abrechnung.aufmassblaetter.filter((x) => x.id !== blatt.id); }); onGeloescht(); } }}>Löschen</button>}
       </div>
       {btb && lv.projektId && <BautagebuchMengen lv={lv} projektId={lv.projektId} onUebernehmen={(m) => { aendern((b) => { bautagebuchMengenUebernehmen(b, m); }); meldung(`${m.length} Mengen aus dem Bautagebuch übernommen.`); setBtb(false); }} />}
-      <div className="blatt-kopf">
-        <label>Nr.<input disabled={ro} defaultValue={blatt.nr} onBlur={(e) => e.target.value.trim() && aendern((b) => { b.nr = e.target.value.trim(); })} /></label>
-        <label className="breit">Bezeichnung<input disabled={ro} defaultValue={blatt.bezeichnung ?? ''} placeholder="z.B. Fundamente Achse 1–4" onBlur={(e) => aendern((b) => { b.bezeichnung = e.target.value.trim() || undefined; })} /></label>
-        <label>Bauteil / Bereich<input disabled={ro} list="bauteile" defaultValue={blatt.bauteil ?? ''} placeholder="z.B. EG, Top 3" onBlur={(e) => aendern((b) => { b.bauteil = e.target.value.trim() || undefined; })} /></label>
+      <div className="ambl-kopf">
+        <label>AMBL-Nr.<input className="w5 mono" disabled={ro} defaultValue={blatt.nr} onBlur={(e) => e.target.value.trim() && aendern((b) => { b.nr = e.target.value.trim(); })} /></label>
+        <label className="titel">Titel<input disabled={ro} defaultValue={blatt.bezeichnung ?? ''} placeholder="z.B. Fundamente Achse 1–4" onBlur={(e) => aendern((b) => { b.bezeichnung = e.target.value.trim() || undefined; })} /></label>
+        <label title="Bauteil-Code: Bauteil, Geschoß, Top, Achse">BTCode<input className="w5" disabled={ro} list="bauteile" defaultValue={blatt.bauteil ?? ''} placeholder="EG" onBlur={(e) => aendern((b) => { b.bauteil = e.target.value.trim() || undefined; })} /></label>
         <datalist id="bauteile">{bauteile.map((b) => <option key={b} value={b} />)}</datalist>
-        <label>Leistung von<input type="date" disabled={ro} value={blatt.leistungVon ?? ''} onChange={(e) => aendern((b) => { b.leistungVon = e.target.value || undefined; })} /></label>
-        <label>bis<input type="date" disabled={ro} value={blatt.leistungBis ?? ''} onChange={(e) => aendern((b) => { b.leistungBis = e.target.value || undefined; })} /></label>
-        <label>Abrechnungszeitraum
-          <select disabled={ro} value={blatt.abgrenzung ? 'abgrenzung' : blatt.rechnungNr ?? ''} onChange={(e) => aendern((b) => {
-            const v = e.target.value;
-            b.abgrenzung = v === 'abgrenzung' || undefined;
-            b.rechnungNr = v && v !== 'abgrenzung' ? Number(v) : undefined;
-          })}>
-            <option value="">nicht zugeordnet</option>
-            {rechnungen.map((r) => <option key={r.id} value={r.nr}>{r.art === 'schluss' ? 'Schlussrechnung' : `${r.nr}. Teilrechnung`}</option>)}
-            {!rechnungen.some((r) => r.art === 'schluss') && <option value={naechste}>{naechste}. Rechnung (noch nicht angelegt)</option>}
-            <option value="abgrenzung">Abgrenzung (nicht abrechenbar)</option>
+        <label title="Leistungszeitraum">LZ<input className="w3 mono" disabled={ro} defaultValue={blatt.lz ?? ''} placeholder="001" onBlur={(e) => aendern((b) => { b.lz = e.target.value.trim() || undefined; })} /></label>
+        <label title="Abrechnungszeitraum: mit welcher Rechnung das Blatt abgerechnet wird">AZ
+          <select disabled={ro || !!blatt.abgrenzung} value={blatt.abgrenzung ? '' : blatt.rechnungNr ?? ''} onChange={(e) => aendern((b) => { b.rechnungNr = e.target.value ? Number(e.target.value) : undefined; })}>
+            <option value="">–</option>
+            {rechnungen.map((r) => <option key={r.id} value={r.nr}>{String(r.nr).padStart(3, '0')} {r.art === 'schluss' ? 'SR' : 'TR'}</option>)}
+            {!rechnungen.some((r) => r.art === 'schluss') && <option value={naechste}>{String(naechste).padStart(3, '0')} (neu)</option>}
           </select>
         </label>
-        <label>Status
-          <select disabled={ro} value={blatt.status} onChange={(e) => aendern((b) => {
-            b.status = e.target.value as BlattStatus;
-            if (b.status === 'geprueft') b.geprueftAm ??= new Date().toISOString().slice(0, 10);
-          })}>
-            {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
-        </label>
-        <label>Aufgestellt von<input disabled={ro} defaultValue={blatt.aufgestelltVon ?? ''} onBlur={(e) => aendern((b) => { b.aufgestelltVon = e.target.value.trim() || undefined; })} /></label>
-        <label>Geprüft von<input disabled={ro} defaultValue={blatt.geprueftVon ?? ''} onBlur={(e) => aendern((b) => { b.geprueftVon = e.target.value.trim() || undefined; })} /></label>
-        <label>Geprüft am<input type="date" disabled={ro} value={blatt.geprueftAm ?? ''} onChange={(e) => aendern((b) => { b.geprueftAm = e.target.value || undefined; })} /></label>
+        <span className="umbruch" />
+        <label className="haken" title="Leistung erbracht, aber (noch) nicht abrechenbar">Abgrenzungsblatt<input type="checkbox" disabled={ro} checked={!!blatt.abgrenzung} onChange={(e) => aendern((b) => { b.abgrenzung = e.target.checked || undefined; if (e.target.checked) b.rechnungNr = undefined; })} /></label>
+        <label>Firma<input className="w7" disabled={ro} defaultValue={blatt.firma ?? ''} onBlur={(e) => aendern((b) => { b.firma = e.target.value.trim() || undefined; })} /></label>
+        <label>Partie<input className="w5" disabled={ro} defaultValue={blatt.partie ?? ''} onBlur={(e) => aendern((b) => { b.partie = e.target.value.trim() || undefined; })} /></label>
+        <label>Vorgang<input className="w5" disabled={ro} defaultValue={blatt.vorgang ?? ''} onBlur={(e) => aendern((b) => { b.vorgang = e.target.value.trim() || undefined; })} /></label>
+        <label>Takt<input className="w5" disabled={ro} defaultValue={blatt.takt ?? ''} onBlur={(e) => aendern((b) => { b.takt = e.target.value.trim() || undefined; })} /></label>
+        <label className="haken">Geprüft<input type="checkbox" disabled={ro} checked={blatt.status === 'geprueft'} onChange={(e) => aendern((b) => {
+          b.status = e.target.checked ? 'geprueft' : 'eingereicht';
+          if (e.target.checked) b.geprueftAm ??= new Date().toISOString().slice(0, 10);
+        })} /></label>
       </div>
+      <details className="ambl-weitere">
+        <summary>Weitere Angaben{blatt.leistungVon || blatt.leistungBis ? ` · Leistung ${blatt.leistungVon ?? ''} – ${blatt.leistungBis ?? ''}` : ''} · Status {STATUS[blatt.status]}</summary>
+        <div className="blatt-kopf">
+          <label>Leistung von<input type="date" disabled={ro} value={blatt.leistungVon ?? ''} onChange={(e) => aendern((b) => { b.leistungVon = e.target.value || undefined; })} /></label>
+          <label>bis<input type="date" disabled={ro} value={blatt.leistungBis ?? ''} onChange={(e) => aendern((b) => { b.leistungBis = e.target.value || undefined; })} /></label>
+          <label>Status
+            <select disabled={ro} value={blatt.status} onChange={(e) => aendern((b) => {
+              b.status = e.target.value as BlattStatus;
+              if (b.status === 'geprueft') b.geprueftAm ??= new Date().toISOString().slice(0, 10);
+            })}>
+              {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </label>
+          <label>Aufgestellt von<input disabled={ro} defaultValue={blatt.aufgestelltVon ?? ''} onBlur={(e) => aendern((b) => { b.aufgestelltVon = e.target.value.trim() || undefined; })} /></label>
+          <label>Geprüft von<input disabled={ro} defaultValue={blatt.geprueftVon ?? ''} onBlur={(e) => aendern((b) => { b.geprueftVon = e.target.value.trim() || undefined; })} /></label>
+          <label>Geprüft am<input type="date" disabled={ro} value={blatt.geprueftAm ?? ''} onChange={(e) => aendern((b) => { b.geprueftAm = e.target.value || undefined; })} /></label>
+        </div>
+      </details>
 
       <div className="table-wrap">
         <table className="grid blatt-tabelle">
           <colgroup>
-            <col style={{ width: '8.5em' }} /><col /><col style={{ width: 56 }} /><col style={{ width: pruefung ? '19%' : '32%' }} /><col style={{ width: 100 }} /><col style={{ width: 26 }} />
+            <col style={{ width: 34 }} /><col style={{ width: '8.5em' }} /><col /><col style={{ width: 56 }} /><col style={{ width: pruefung ? '19%' : '32%' }} /><col style={{ width: 100 }} /><col style={{ width: 26 }} />
             {pruefung && <><col style={{ width: '15%' }} /><col style={{ width: 80 }} /><col style={{ width: 34 }} /><col style={{ width: 30 }} /><col style={{ width: '13%' }} /></>}
             <col style={{ width: 32 }} />
           </colgroup>
           <thead>
             <tr>
-              <th>Pos.</th><th>Beschreibung</th><th title="Variable">Var.</th><th>Rechenansatz</th><th className="num">Ergebnis</th><th title="Hilfsansatz">H</th>
+              <th className="lvt-nr" /><th>Pos-Nummer</th><th>Beschreibung</th><th title="Variable">Var.</th><th>Ansatzformel</th><th className="num">Ergebnis</th><th title="Hilfsansatz">H</th>
               {pruefung && <><th>Korrektur</th><th className="num">geprüft</th><th title="Zeile streichen">Str.</th><th title="Zeile geprüft">✓</th><th>Prüfvermerk</th></>}
               <th />
             </tr>
           </thead>
           <tbody>
-            {blatt.zeilen.map((z) => {
+            {blatt.zeilen.map((z, zi) => {
               const e = auswertung.zeilen[z.id];
               const p = positionen.get(z.position);
               const korr = !!z.korrektur?.trim() || z.gestrichen;
               return (
                 <tr key={z.id} className={`${z.hilfe ? 'hilfsansatz' : ''} ${z.gestrichen ? 'gestrichen' : ''} ${hervorheben === z.position ? 'markiert' : ''}`}>
+                  <td className="lvt-nr">{zi + 1}</td>
                   <td><input className={`w7 mono ${unbekannt(z.position) ? 'fehlerhaft' : ''}`} list="blatt-positionen" disabled={ro} defaultValue={z.position} title={p ? `${p.stichwort} (${p.einheit})` : 'Position nicht im LV'} onBlur={(ev) => ev.target.value.trim() && zeile(z.id, { position: ev.target.value.trim() })} /></td>
-                  <td><input className="breit" disabled={ro} defaultValue={z.text ?? ''} onBlur={(ev) => zeile(z.id, { text: ev.target.value || undefined })} /></td>
+                  <td><input className="breit" disabled={ro} defaultValue={z.text ?? ''} placeholder={p?.stichwort} onBlur={(ev) => zeile(z.id, { text: ev.target.value || undefined })} /></td>
                   <td><input className="var-name mono" disabled={ro} defaultValue={z.variable ?? ''} placeholder="–" onBlur={(ev) => zeile(z.id, { variable: ev.target.value.trim() || undefined })} /></td>
                   <td><input className={`breit mono ${e?.original.fehler ? 'fehlerhaft' : ''} ${korr ? 'durchgestrichen' : ''}`} disabled={ro} defaultValue={z.formel} title={e?.original.fehler} onBlur={(ev) => zeile(z.id, { formel: ev.target.value })} /></td>
                   <td className={`num ${korr ? 'durchgestrichen muted' : ''}`}>{e?.original.fehler ? <span className="fehlertext" title={e.original.fehler}>Fehler</span> : z.hilfe ? `(${d3(e?.original.wert)})` : d3(e?.original.wert)} <span className="muted small">{p?.einheit}</span></td>
@@ -281,6 +302,7 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
             })}
             {!ro && (
               <tr className="neue-zeile">
+                <td className="lvt-nr">{blatt.zeilen.length + 1}</td>
                 <td><input className={`w7 mono ${neuPos && unbekannt(neuPos) ? 'fehlerhaft' : ''}`} list="blatt-positionen" value={neuPos} placeholder="Pos." aria-label="Position der neuen Zeile" onChange={(e) => setNeuPos(e.target.value)} /></td>
                 <td><input className="breit" value={neuText} placeholder="Beschreibung" aria-label="Beschreibung der neuen Zeile" onChange={(e) => setNeuText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') hinzu(); }} /></td>
                 <td />
