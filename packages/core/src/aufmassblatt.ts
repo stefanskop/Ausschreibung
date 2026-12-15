@@ -484,3 +484,31 @@ export function aufmassOperationenAnwenden(lv: Leistungsverzeichnis, ops: Aufmas
   }
   return { angewendet, uebersprungen };
 }
+
+/**
+ * „Abrechnungsmengen übernehmen“: setzt die LV-Mengen auf die geprüften Mengen aus den Aufmaßblättern
+ * (z.B. für ein Bestandsprojekt oder die Nachkalkulation). Mit `mengenberechnung` werden die Ansätze der Blätter
+ * (Korrekturen des Prüfers berücksichtigt, gestrichene Zeilen weggelassen) als LV-Mengenberechnung übernommen.
+ * Positionen ohne Aufmaß bleiben unverändert.
+ */
+export function abrechnungsmengenUebernehmen(lv: Leistungsverzeichnis, o: { mengenberechnung?: boolean; auswahl?: BlattAuswahl } = {}): { geaendert: number; ohneAufmass: number } {
+  const s = summenblatt(lv, o.auswahl);
+  const je = new Map(s.zeilen.map((z) => [z.key, z]));
+  let geaendert = 0, ohneAufmass = 0;
+  for (const k of allePositionen(lv)) {
+    if (k.pos.einheit === undefined) continue;
+    const key = positionsSchluessel(k.nr, k.pos.mfv);
+    const z = je.get(key);
+    if (!z) { ohneAufmass++; continue; }
+    if (o.mengenberechnung) {
+      k.pos.mengenermittlung = s.blaetter.flatMap((b) => b.zeilen.filter((x) => x.position === key && !x.gestrichen).map((x) => ({
+        id: newId('mz'), formel: x.korrektur?.trim() || x.formel,
+        text: [`Blatt ${b.nr}`, x.text].filter(Boolean).join(': '),
+        ...(x.variable ? { variable: x.variable } : {}), ...(x.hilfe ? { hilfe: true } : {}),
+      })));
+    } else delete k.pos.mengenermittlung;
+    k.pos.menge = z.geprueft;
+    geaendert++;
+  }
+  return { geaendert, ohneAufmass };
+}

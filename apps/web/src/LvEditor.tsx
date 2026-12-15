@@ -44,6 +44,7 @@ import {
   hatPreisanteile,
   type LbAuswahl,
   schutzVerletzung,
+  abrechnungsmengenUebernehmen,
   type UebernahmeOptionen,
 } from '@ausschreibung/core';
 import { api, ApiError, VERBINDUNG, type LvEvent, type Projekt } from './api';
@@ -464,6 +465,12 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
     window.open(api.exportUrl(lv.id, f, q), '_blank');
   };
   const einlesenStart = () => { if (dirty && !confirm('Ungespeicherte Änderungen verwerfen?')) return; onClose(); window.setTimeout(() => window.dispatchEvent(new CustomEvent('ausschreibung:start', { detail: 'einlesen' })), 150); };
+  const abrMengen = (mitBerechnung: boolean) => {
+    if (!confirm(`Die LV-Mengen werden durch die geprüften Mengen aus den Aufmaßblättern ersetzt${mitBerechnung ? ' (mit den Ansätzen als Mengenberechnung)' : ''}. Fortfahren?`)) return;
+    let r = { geaendert: 0, ohneAufmass: 0 };
+    if (mutate((d) => { r = abrechnungsmengenUebernehmen(d, { mengenberechnung: mitBerechnung }); }))
+      setMeldung({ text: `${r.geaendert} LV-Mengen aus den Aufmaßblättern übernommen${r.ohneAufmass ? `, ${r.ohneAufmass} Positionen ohne Aufmaß unverändert` : ''}. Rückgängig mit Strg+Z.` });
+  };
   const vorlageUebernehmen = async (lbId: string, auswahl: LbAuswahl[], optionen: UebernahmeOptionen) => {
     let v = version;
     if (dirty) { const s = await api.save(lv, version); v = s.version; }
@@ -694,6 +701,12 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
             <button onClick={() => exp('docx')}>Word (DOCX)</button>
             {!istLb && <button onClick={() => exp('docx', '?preise=1')}>Word mit Preisen</button>}
             {!istLb && <button onClick={() => exp('ausmass-pdf')}>Mengenermittlung (PDF)</button>}
+            {istAngebot && schreibrecht && <>
+              <hr />
+              <button disabled={!lv.abrechnung?.aufmassblaetter?.length} onClick={() => abrMengen(false)}>Abrechnungsmengen übernehmen</button>
+              <button disabled={!lv.abrechnung?.aufmassblaetter?.length} onClick={() => abrMengen(true)}>Abrechnungsmengen in LV-Mengenberechnung übernehmen</button>
+              <hr />
+            </>}
             {!istLb && schreibrecht && (
               <button onClick={async () => {
                 const kennung = prompt('Kennung des neuen Leistungsbuchs (1–6 Zeichen, z.B. SKB)');
