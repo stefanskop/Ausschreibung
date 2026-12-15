@@ -390,3 +390,37 @@ export function aufmassAnmerkungen(lv: Leistungsverzeichnis): AufmassAnmerkung[]
     ...b.zeilen.filter((z) => z.vermerk).map((z) => ({ blattNr: b.nr, bauteil: b.bauteil, position: z.position, text: z.vermerk!, art: 'pruefvermerk' as const })),
   ]);
 }
+
+/**
+ * Änderungen der mobilen Aufmaßerfassung als Datensätze: Sie werden offline gesammelt und beim Senden
+ * auf den aktuellen Serverstand angewendet. Jede Operation ist idempotent (gleiche ID → keine Doppelung).
+ */
+export type AufmassOperation =
+  | { typ: 'blatt'; blatt: { id: string; bezeichnung?: string; bauteil?: string; rechnungNr?: number; datum?: string } }
+  | { typ: 'zeile'; blattId: string; zeile: AufmassblattZeile }
+  | { typ: 'zeile-loeschen'; blattId: string; zeileId: string }
+  | { typ: 'skizze'; blattId: string; skizze: Skizze };
+
+export function aufmassOperationenAnwenden(lv: Leistungsverzeichnis, ops: AufmassOperation[]): { angewendet: number; uebersprungen: string[] } {
+  let angewendet = 0;
+  const uebersprungen: string[] = [];
+  const blatt = (id: string) => aufmassblaetter(lv).find((b) => b.id === id);
+  for (const op of ops) {
+    if (op.typ === 'blatt') {
+      if (!blatt(op.blatt.id)) {
+        const b = neuesAufmassblatt(lv, { ...op.blatt });
+        b.id = op.blatt.id;
+      }
+      angewendet++;
+      continue;
+    }
+    const b = blatt(op.blattId);
+    if (!b) { uebersprungen.push(`Blatt ${op.blattId} gibt es nicht mehr`); continue; }
+    if (b.status === 'geprueft') { uebersprungen.push(`Blatt ${b.nr} ist bereits geprüft`); continue; }
+    if (op.typ === 'zeile') { if (!b.zeilen.some((z) => z.id === op.zeile.id)) b.zeilen.push(op.zeile); }
+    else if (op.typ === 'zeile-loeschen') b.zeilen = b.zeilen.filter((z) => z.id !== op.zeileId);
+    else if (!(b.skizzen ?? []).some((s) => s.id === op.skizze.id)) (b.skizzen ??= []).push(op.skizze);
+    angewendet++;
+  }
+  return { angewendet, uebersprungen };
+}

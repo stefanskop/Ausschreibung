@@ -467,6 +467,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       ein('vergleich', 'Mengenvergleich', zeige('abrechnung', 'vergleich'), ansicht === 'abrechnung' && abrAnsicht === 'vergleich'),
       ein('tarif', 'Tarifrechnungen', zeige('abrechnung', 'tarif'), ansicht === 'abrechnung' && abrAnsicht === 'tarif'),
       ein('einstellungen', 'Rechnungsangaben, Haftbriefe', zeige('abrechnung', 'einstellungen'), ansicht === 'abrechnung' && abrAnsicht === 'einstellungen'),
+      ein('mobil', 'Aufmaß mobil erfassen', () => window.open(`?mobil=${lv.id}`, '_blank'), false, 'Erfassung am Handy auf der Baustelle; funktioniert auch ohne Netz'),
       ein('ambl-druck', 'Aufmaßblätter drucken', drucken('aufmassblaetter-pdf')),
       ein('summenblatt', 'Summenblatt drucken', drucken('summenblatt-pdf')),
     ] }] : []),

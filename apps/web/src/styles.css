@@ -457,3 +457,25 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .start { display: flex; flex-direction: column; height: 100vh; }
 .bas-feld { width: 52px; font: inherit; padding: 2px 4px; border: 1px solid var(--line); border-radius: 4px; }
 .formgrid .bt-mengen { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+
+/* Mobile Aufmaßerfassung */
+.mobil { max-width: 640px; margin: 0 auto; min-height: 100vh; background: var(--bg); font-size: 15px; }
+.mobil-kopf { position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; background: #334155; color: #fff; }
+.mobil-kopf .muted { color: #cbd5e1; }
+.mobil-karte { background: var(--panel); margin: 10px; padding: 12px; border-radius: 10px; border: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.mobil-karte label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.mobil-karte input, .mobil-karte select { font: inherit; font-size: 17px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); background: #fff; }
+.mobil-zeile { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.mobil-zeile input { flex: 1; min-width: 120px; }
+.mobil-tasten { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.mobil-tasten .btn { font-size: 18px; padding: 8px 0; }
+.mobil .btn.gross { font-size: 16px; padding: 12px 18px; }
+.mobil-ergebnis { font-size: 16px; }
+.mobil-eintrag { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.mobil-eintrag.neu { background: #fffbeb; }
+.mobil-fotos { display: flex; gap: 6px; flex-wrap: wrap; }
+.mobil-fotos img { width: 90px; height: 70px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
+@media (max-width: 760px) {
+  .aufgabenleiste:not(.schmal) { position: fixed; z-index: 30; top: 0; bottom: 0; left: 0; box-shadow: 4px 0 20px rgba(0,0,0,.15); }
+}
+.mobil-karte table.grid { width: 100%; table-layout: fixed; }
