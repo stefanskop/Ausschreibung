@@ -52,7 +52,7 @@ import { RichTextView } from './RichTextView';
 import { RichTextEditor } from './RichTextEditor';
 import { darfBearbeiten, useBenutzer } from './App';
 import { LeistungsbuchDialog } from './LeistungsbuchDialog';
-import { Aufgabenleiste, Menuezeile, type LeistenGruppe } from './Aufgabenleiste';
+import { Aufgabenleiste, Menuezeile, PROGRAMMNAME, Titelzeile, type LeistenGruppe } from './Aufgabenleiste';
 import { LvTabelle } from './LvTabelle';
 import { QuickInfo, type QuickInfoBereich } from './QuickInfo';
 import { LvDruckDialog } from './LvDruckDialog';
@@ -97,7 +97,7 @@ function inEingabe(e: KeyboardEvent) {
   return t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName);
 }
 
-export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => void; onOpen?: (id: string) => void }) {
+export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; onClose: () => void; onOpen?: (id: string) => void; /** Eintrag der Aufgabenleiste, der nach dem Laden ausgeführt wird (aus der Projektverwaltung) */ startEintrag?: string }) {
   const benutzer = useBenutzer();
   const schreibrecht = darfBearbeiten(benutzer);
   const [lv, setLvState] = useState<Leistungsverzeichnis | null>(null);
@@ -108,6 +108,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const [gruppeDialog, setGruppeDialog] = useState<string | null>(null);
   const [verschiebenDialog, setVerschiebenDialog] = useState(false);
   const [version, setVersion] = useState(0);
+  const startAusgefuehrt = useRef(false);
   const [dirty, setDirty] = useState(false);
   const [meldung, setMeldung] = useState<{ text: string; fehler?: boolean } | null>(null);
   const [auswahl, setAuswahl] = useState<Auswahl>({});
@@ -479,11 +480,26 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
     const mitMengen = optionen.mengen || optionen.mengenermittlung || Object.keys(optionen.mengenJePosition ?? {}).length;
     setMeldung({ text: `${r.ergebnis.neuePositionen.length} Position(en) übernommen${r.ergebnis.bereitsVorhanden.length ? `, ${r.ergebnis.bereitsVorhanden.length} waren bereits vorhanden` : ''}${mitMengen ? '.' : '. Bitte Mengen eintragen.'}` });
   };
+  const alsLeistungsbuch = async () => {
+    const kennung = prompt('Kennung des neuen Leistungsbuchs (1–6 Zeichen, z.B. SKB)');
+    if (!kennung) return;
+    const bezeichnung = prompt('Bezeichnung', `Eigene Texte ${kennung.toUpperCase()}`);
+    if (!bezeichnung) return;
+    try {
+      if (dirty) await speichern();
+      await api.alsLeistungsbuch(lv.id, { kennung, bezeichnung });
+      setMeldung({ text: `Leistungsbuch LB-${kennung.toUpperCase()} angelegt (Startseite → Leistungsbücher).` });
+    } catch (e) {
+      setMeldung({ text: (e as Error).message, fehler: true });
+    }
+  };
   const ein = (id: string, text: string, onClick: () => void, aktiv = false, titel?: string) => ({ id, text, onClick, aktiv, titel });
+  const schliessen = () => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); };
+  const B2063 = 'Altformat ÖNORM B 2063 wird nicht unterstützt (ersetzt durch A 2063)';
   const quick = (b: QuickInfoBereich) => ein(`quick-${b}`, 'Quick Info', () => { setAnsicht('quickinfo'); setQiBereich(b); }, ansicht === 'quickinfo' && qiBereich === b, 'Kennzahlen und Stand auf einen Blick');
   const letzteRechnung = lv.abrechnung?.rechnungen.reduce((m, r) => Math.max(m, r.nr), 0) ?? 0;
   const leiste: LeistenGruppe[] = [
-    { id: 'ausschreiben', titel: istLb ? 'Leistungsbuch' : 'Ausschreiben', symbol: '✎', eintraege: [
+    { id: 'ausschreiben', titel: istLb ? 'Leistungsbuch' : 'Ausschreiben', symbol: '▤', eintraege: [
       quick('ausschreiben'),
       ein('projektdaten', 'Allgemeine Projektdaten', () => setProjektdatenOffen(true), projektdatenOffen),
       ...(!istLb ? [ein('ausschreibung', 'Ausschreibung', zeige('ausschreibung'), ansicht === 'ausschreibung', 'Positionen aus Leistungsbüchern und Vorlageprojekten übernehmen')] : []),
@@ -499,10 +515,11 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       ] : []),
       ein('pruefen', 'Datenträger prüfen', () => setPruefung(datentraegerPruefen(lv)), false, 'Prüfprotokoll nach ÖNORM A 2063'),
     ] },
-    ...(istAngebot ? [{ id: 'abrechnen', titel: 'Abrechnen', symbol: '▤', eintraege: [
+    ...(istAngebot ? [{ id: 'abrechnen', titel: 'Abrechnen', symbol: '▮', eintraege: [
       quick('abrechnen'),
       ein('verzeichnis', 'Aufmaßblattverzeichnis', zeige('abrechnung', 'verzeichnis'), ansicht === 'abrechnung' && abrAnsicht === 'verzeichnis'),
       ein('blaetter', 'AMBL bearbeiten', zeige('abrechnung', 'blaetter'), ansicht === 'abrechnung' && abrAnsicht === 'blaetter'),
+      ein('korrigieren', 'AMBL korrigieren', zeige('abrechnung', 'verzeichnis'), false, 'Im Aufmaßblattverzeichnis das Blatt wählen und mit F3 zur Korrektur öffnen'),
       ein('ambl-druck', 'AMBL drucken', drucken('aufmassblaetter-pdf')),
       ein('summenblatt', 'Summenblatt drucken', () => setSbDruck(true)),
       ein('rechnung-druck', 'Rechnung drucken', () => setRechnungDruck(true), false, 'Rechnung mit Druckoptionen, als E-Rechnung oder ÖNORM-Datenträger'),
@@ -512,6 +529,27 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       ein('einstellungen', 'Rechnungsangaben, Haftbriefe', zeige('abrechnung', 'einstellungen'), ansicht === 'abrechnung' && abrAnsicht === 'einstellungen'),
       ein('mobil', 'Aufmaß mobil erfassen', () => window.open(`?mobil=${lv.id}`, '_blank'), false, 'Erfassung am Handy auf der Baustelle; funktioniert auch ohne Netz'),
     ] }] : []),
+    { id: 'verwalten', titel: 'Verwalten', symbol: 'T', eintraege: [
+      quick('verwalten'),
+      ein('uebersicht', 'Projektverwaltung', schliessen, false, 'Zurück zur Projekt- und LV-Übersicht'),
+      ein('oeffnen', 'Projekt öffnen', schliessen, false, 'Anderes Projekt in der Projektverwaltung öffnen'),
+      { ...ein('b2063-lv', 'B2063 LV einlesen', () => {}, false, B2063), gesperrt: true },
+      { ...ein('b2063-preise', 'B2063 Preise ausgeben', () => {}, false, B2063), gesperrt: true },
+      { ...ein('b2063-dt', 'B2063 Datenträger erstellen', () => {}, false, B2063), gesperrt: true },
+      ein('exit', 'Programmende Exit', schliessen, false, 'Projekt schließen'),
+      ein('lb-einlesen', 'A2063 LB einlesen', einlesenStart),
+      ein('lv-einlesen', 'A2063 LV einlesen', einlesenStart),
+      ...(istAngebot ? [ein('preise', 'Preise ausgeben (ONLV)', () => setOnlvExport(true), false, 'Angebots-LV mit Preisen als ÖNORM-A-2063-Datenträger')] : []),
+      ein('onlv', istLb ? 'Leistungsbuch erstellen (ONLB)' : 'A2063 LV erstellen', () => (istLb ? exp('onlb') : setOnlvExport(true))),
+      ...(istAngebot ? [{ ...ein('onre', 'A2063 AR/RE erstellen', drucken('onre'), false, lv.abrechnung?.rechnungen.length ? 'Abrechnungsdatenträger (ONRE)' : 'Noch keine Rechnung angelegt'), gesperrt: !lv.abrechnung?.rechnungen.length }] : []),
+      ...(!istLb ? [ein('werkzeuge', 'Werkzeuge', zeige('werkzeuge'), ansicht === 'werkzeuge', 'Zusammenführen, Umrechnen, Listen, Teil-LV')] : []),
+    ] },
+    { id: 'verknuepfen', titel: 'Verknüpfen', symbol: '↱', eintraege: [
+      ein('links', 'Diverse Internetlinks', () => window.open('https://www.ris.bka.gv.at/', '_blank'), false, 'Rechtsinformationssystem des Bundes (Vergaberecht)'),
+      ein('docx', 'Externe Textverarbeitung', () => exp('docx'), false, 'LV als Word-Datei öffnen'),
+      ein('xlsx', 'Externe Tabellenkalkulation', () => exp('xlsx'), false, 'LV als Excel-Datei öffnen'),
+      ...(!istLb ? [ein('gaeb', 'GAEB-Datenträger (DA 83)', () => exp('x83'))] : []),
+    ] },
     ...(!istLb ? [{ id: 'kalkulieren', titel: 'Kalkulieren', symbol: '∑', eintraege: [
       ein('kalkulation', 'Kalkulation', zeige('kalkulation'), ansicht === 'kalkulation'),
       ein('unternehmer', 'Angebot und Nachunternehmer', unternehmer('angebot'), unAktiv('angebot') || unAktiv('nu'), 'Angebotsbearbeitung, Nachunternehmer-Anfragen'),
@@ -523,21 +561,17 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       ein('sollist', 'Soll-Ist und Leistungsbewertung', unternehmer('controlling'), unAktiv('controlling')),
       ein('bas', 'Stundenkontrolle (BAS)', unternehmer('bas'), unAktiv('bas'), 'BAS-Vergleich und Stundennachkalkulation'),
     ] }] : []),
-    { id: 'verwalten', titel: 'Verwalten', symbol: '⚙', eintraege: [
-      quick('verwalten'),
-      ein('uebersicht', 'Projektverwaltung', () => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); }, false, 'Zurück zur Projekt- und LV-Übersicht'),
-      ...(istAngebot ? [ein('preise', 'Preise ausgeben (ONLV)', () => setOnlvExport(true), false, 'Angebots-LV mit Preisen als ÖNORM-A-2063-Datenträger')] : []),
-      ein('onlv', istLb ? 'Leistungsbuch erstellen (ONLB)' : 'A2063 LV erstellen (ONLV)', () => (istLb ? exp('onlb') : setOnlvExport(true))),
-      ...(istAngebot && lv.abrechnung?.rechnungen.length ? [ein('onre', 'A2063 AR/RE erstellen (ONRE)', drucken('onre'))] : []),
-      ...(!istLb ? [ein('werkzeuge', 'Werkzeuge', zeige('werkzeuge'), ansicht === 'werkzeuge', 'Zusammenführen, Umrechnen, Listen, Teil-LV')] : []),
-    ] },
-    { id: 'verknuepfen', titel: 'Verknüpfen', symbol: '↗', eintraege: [
-      ein('xlsx', 'Externe Tabellenkalkulation', () => exp('xlsx'), false, 'LV als Excel-Datei öffnen'),
-      ein('docx', 'Externe Textverarbeitung', () => exp('docx'), false, 'LV als Word-Datei öffnen'),
-      ...(!istLb ? [ein('gaeb', 'GAEB-Datenträger (DA 83)', () => exp('x83'))] : []),
-    ] },
   ];
   const geh = (id: string) => leiste.flatMap((g) => g.eintraege).find((x) => x.id === id);
+  // Fenstertitel wie im Original: „[Leistungsverzeichnis (EUR)]“, sonst der aktive Eintrag
+  const aktiverEintrag = leiste.flatMap((g) => g.eintraege).find((x) => x.aktiv);
+  const fensterTitel = ansicht === 'tabelle' || ansicht === 'lv' ? `${istLb ? 'Leistungsbuch' : 'Leistungsverzeichnis'} (${lv.kenndaten.waehrung ?? 'EUR'})`
+    : aktiverEintrag ? (aktiverEintrag.id.startsWith('quick') ? 'Quick Info' : aktiverEintrag.text) : 'Leistungsverzeichnis';
+  if (startEintrag && !startAusgefuehrt.current) {
+    startAusgefuehrt.current = true;
+    const e = geh(startEintrag);
+    if (e) queueMicrotask(e.onClick);
+  }
   const punkt = (id: string, text?: string) => { const x = geh(id); return x ? { text: text ?? x.text, onClick: x.onClick } : null; };
   const lvAktion = ansicht === 'lv' || ansicht === 'tabelle';
   const menues = [
@@ -608,23 +642,40 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       ] },
       istAngebot && { text: 'Rechnung …', onClick: () => setRechnungDruck(true) },
     ] },
-    { titel: 'Extras', punkte: [
-      { text: 'Datenaustausch', unter: [
-        { text: 'A2063 Leistungsbeschreibung einlesen', onClick: einlesenStart },
-        { text: 'A2063 Leistungsbeschreibung exportieren', gesperrt: !istLb, onClick: () => exp('onlb') },
-        { text: 'A2063 Preis von LB-Preisdatenträger einlesen', trenner: true, gesperrt: true },
-        { text: 'A2063 LB-Preisdatenträger exportieren', gesperrt: true },
-        { text: 'A2063 Leistungsverzeichnis einlesen', trenner: true, onClick: einlesenStart },
-        { text: 'A2063 Leistungsverzeichnis exportieren …', gesperrt: istLb, onClick: () => setOnlvExport(true) },
-        { text: 'A2063 Zusatz- bzw. Vertragsanpassungs LV einlesen', gesperrt: true },
-        { text: 'A2063 Abrechnungsdatenträger einlesen', trenner: true, gesperrt: !istAngebot || !schreibrecht, onClick: () => { setAnsicht('abrechnung'); setAbrAnsicht('rechnungen'); setTimeout(() => document.querySelector<HTMLInputElement>('input[accept=".onre,.xml"]')?.click(), 120); } },
-        { text: 'A2063 Abrechnungsdatenträger exportieren', gesperrt: !istAngebot || !lv.abrechnung?.rechnungen.length, onClick: drucken('onre') },
-        !istLb && { text: 'GAEB DA 83 ausgeben', trenner: true, onClick: () => exp('x83') },
-        { text: 'Excel (Tabellenkalkulation)', trenner: true, onClick: () => exp('xlsx') },
-        { text: 'Word (Textverarbeitung)', onClick: () => exp('docx') },
+    { titel: 'Datenaustausch', punkte: [
+      { text: 'A2063 Leistungsbeschreibung einlesen', onClick: einlesenStart },
+      { text: 'A2063 Leistungsbeschreibung exportieren', gesperrt: !istLb, onClick: () => exp('onlb') },
+      { text: 'A2063 Preis von LB-Preisdatenträger einlesen', trenner: true, gesperrt: true },
+      { text: 'A2063 LB-Preisdatenträger exportieren', gesperrt: true },
+      { text: 'A2063 Leistungsverzeichnis einlesen', trenner: true, onClick: einlesenStart },
+      { text: 'A2063 Leistungsverzeichnis exportieren …', gesperrt: istLb, onClick: () => setOnlvExport(true) },
+      { text: 'A2063 Zusatz- bzw. Vertragsanpassungs LV einlesen', gesperrt: true },
+      { text: 'A2063 Abrechnungsdatenträger einlesen', trenner: true, gesperrt: !istAngebot || !schreibrecht, onClick: () => { setAnsicht('abrechnung'); setAbrAnsicht('rechnungen'); setTimeout(() => document.querySelector<HTMLInputElement>('input[accept=".onre,.xml"]')?.click(), 120); } },
+      { text: 'A2063 Abrechnungsdatenträger exportieren', gesperrt: !istAngebot || !lv.abrechnung?.rechnungen.length, onClick: drucken('onre') },
+      { text: 'Weitere Formate', trenner: true, unter: [
+        !istLb && { text: 'GAEB X83 (Angebotsaufforderung)', onClick: () => exp('x83') },
+        !istLb && { text: 'GAEB X81 (Leistungsbeschreibung)', onClick: () => exp('x81') },
+        !istLb && { text: istAngebot ? 'GAEB X84 (Angebotsabgabe)' : 'GAEB X86 (mit Preisen)', onClick: () => exp(istAngebot ? 'x84' : 'x86') },
+        istAngebot && { text: 'GAEB X86 (Auftrag)', onClick: () => exp('x86') },
+        { text: 'Excel (XLSX)', trenner: !istLb, onClick: () => exp('xlsx') },
+        { text: 'PDF Langtext', onClick: () => exp('pdf') },
+        { text: 'PDF Kurztext', onClick: () => exp('pdf', '?kurz=1') },
+        !istLb && { text: 'PDF mit Preisen', onClick: () => exp('pdf', '?preise=1') },
+        { text: 'Word (DOCX)', onClick: () => exp('docx') },
+        !istLb && { text: 'Word mit Preisen', onClick: () => exp('docx', '?preise=1') },
+        !istLb && { text: 'Mengenermittlung (PDF)', onClick: () => exp('ausmass-pdf') },
       ] },
+      istAngebot && schreibrecht && { text: 'Abrechnungsmengen übernehmen', trenner: true, gesperrt: !lv.abrechnung?.aufmassblaetter?.length, onClick: () => abrMengen(false) },
+      istAngebot && schreibrecht && { text: 'Abrechnungsmengen in LV-Mengenberechnung übernehmen', gesperrt: !lv.abrechnung?.aufmassblaetter?.length, onClick: () => abrMengen(true) },
+      !istLb && schreibrecht && { text: 'Als eigenes Leistungsbuch speichern …', trenner: true, onClick: () => void alsLeistungsbuch() },
+    ] },
+    { titel: 'Extras', punkte: [
       !istLb && { text: 'Werkzeuge', trenner: true, onClick: zeige('werkzeuge') },
-      { text: 'Quick-Menü anpassen', trenner: true, onClick: () => document.querySelector<HTMLButtonElement>('.aufgabenleiste .leiste-knopf')?.click() },
+      { text: 'Quick-Menü anpassen', trenner: true, onClick: () => window.dispatchEvent(new CustomEvent('ausschreibung:leiste-anpassen')) },
+    ] },
+    { titel: '?', punkte: [
+      { text: 'Datenträger prüfen', onClick: () => setPruefung(datentraegerPruefen(lv)) },
+      { text: 'Info …', trenner: true, onClick: () => alert(`${PROGRAMMNAME} – Ausschreibung, Vergabe und Abrechnung nach ÖNORM A 2063`) },
     ] },
   ].filter((m): m is Exclude<typeof m, false> => !!m);
 
@@ -661,68 +712,25 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
 
   return (
     <div className="editor">
-      <header className="topbar">
-        <button className="btn small" onClick={() => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); }}>← Übersicht</button>
-        <strong>{lv.kenndaten.lvCode} {lv.kenndaten.lvBezeichnung}</strong>
-        <span className="muted">{lv.kenndaten.vorhaben}</span>
-        <Menuezeile menues={menues} />
-        <span className="spacer" />
-        {anwesend.length > 0 && (
-          <span className="presence" title="Hat dieses LV ebenfalls geöffnet">
-            {[...new Map(anwesend.map((a) => [a.name, a])).values()].map((a) => <span key={a.verbindung} className="chip">{a.name}</span>)}
-          </span>
-        )}
-        {schreibrecht && (
-          <>
-            <button className="btn small" disabled={!vergangen.current.length} onClick={rueckgaengig} title="Rückgängig (Strg+Z)">↶</button>
-            <button className="btn small" disabled={!zukunft.current.length} onClick={wiederherstellen} title="Wiederherstellen (Strg+Y)">↷</button>
-          </>
-        )}
-        {schreibrecht ? (
-          <button className={`btn ${dirty ? 'primary' : ''}`} onClick={speichern} title="Strg+S">{dirty ? 'Speichern*' : 'Gespeichert'}</button>
-        ) : (
-          <span className="badge">nur Lesen</span>
-        )}
-        <div className="dropdown">
-          <button className="btn">Datenaustausch ▾</button>
-          <div className="menu">
-            {!istLb && <button onClick={() => setOnlvExport(true)}>ONLV (ÖNORM A 2063) …</button>}
-            <button onClick={() => exp('onlb')}>ONLB (Leistungsbuch)</button>
-            {!istLb && <>
-              <button onClick={() => exp('x83')}>GAEB X83 (Angebotsaufforderung)</button>
-              <button onClick={() => exp('x81')}>GAEB X81 (Leistungsbeschreibung)</button>
-              <button onClick={() => exp(lv.art === 'angebots-lv' ? 'x84' : 'x86')}>{lv.art === 'angebots-lv' ? 'GAEB X84 (Angebotsabgabe)' : 'GAEB X86 (mit Preisen)'}</button>
-              {lv.art === 'angebots-lv' && <button onClick={() => exp('x86')}>GAEB X86 (Auftrag)</button>}
-            </>}
-            <button onClick={() => exp('xlsx')}>Excel (XLSX)</button>
-            <button onClick={() => exp('pdf')}>PDF Langtext</button>
-            <button onClick={() => exp('pdf', '?kurz=1')}>PDF Kurztext</button>
-            {!istLb && <button onClick={() => exp('pdf', '?preise=1')}>PDF mit Preisen</button>}
-            <button onClick={() => exp('docx')}>Word (DOCX)</button>
-            {!istLb && <button onClick={() => exp('docx', '?preise=1')}>Word mit Preisen</button>}
-            {!istLb && <button onClick={() => exp('ausmass-pdf')}>Mengenermittlung (PDF)</button>}
-            {istAngebot && schreibrecht && <>
-              <hr />
-              <button disabled={!lv.abrechnung?.aufmassblaetter?.length} onClick={() => abrMengen(false)}>Abrechnungsmengen übernehmen</button>
-              <button disabled={!lv.abrechnung?.aufmassblaetter?.length} onClick={() => abrMengen(true)}>Abrechnungsmengen in LV-Mengenberechnung übernehmen</button>
-              <hr />
-            </>}
-            {!istLb && schreibrecht && (
-              <button onClick={async () => {
-                const kennung = prompt('Kennung des neuen Leistungsbuchs (1–6 Zeichen, z.B. SKB)');
-                if (!kennung) return;
-                const bezeichnung = prompt('Bezeichnung', `Eigene Texte ${kennung.toUpperCase()}`);
-                if (!bezeichnung) return;
-                try {
-                  if (dirty) await speichern();
-                  await api.alsLeistungsbuch(lv.id, { kennung, bezeichnung });
-                  setMeldung({ text: `Leistungsbuch LB-${kennung.toUpperCase()} angelegt (Startseite → Leistungsbücher).` });
-                } catch (e) {
-                  setMeldung({ text: (e as Error).message, fehler: true });
-                }
-              }}>Als eigenes Leistungsbuch speichern …</button>
-            )}
-          </div>
+      <header className="programmkopf">
+        <Titelzeile fenster={fensterTitel}>
+          <span className="titel-lv">{lv.kenndaten.lvCode} {lv.kenndaten.lvBezeichnung}{lv.kenndaten.vorhaben ? ` · ${lv.kenndaten.vorhaben}` : ''}</span>
+        </Titelzeile>
+        <div className="menueleiste">
+          <span className="menue-logo" aria-hidden>▦</span>
+          <Menuezeile menues={menues} />
+          <span className="spacer" />
+          {anwesend.length > 0 && (
+            <span className="presence" title="Hat dieses LV ebenfalls geöffnet">
+              {[...new Map(anwesend.map((a) => [a.name, a])).values()].map((a) => <span key={a.verbindung} className="chip">{a.name}</span>)}
+            </span>
+          )}
+          {schreibrecht ? (
+            <button className={`btn small${dirty ? ' primary' : ''}`} onClick={speichern} title="Strg+S">{dirty ? 'Speichern*' : 'Gespeichert'}</button>
+          ) : (
+            <span className="badge">nur Lesen</span>
+          )}
+          <button className="btn small" onClick={() => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); }} title="Zur Projektverwaltung">Schließen</button>
         </div>
       </header>
       <div className="mit-leiste">

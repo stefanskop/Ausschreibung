@@ -1,4 +1,4 @@
-import { Aufgabenleiste, Menuezeile } from './Aufgabenleiste';
+import { Aufgabenleiste, Menuezeile, Titelzeile, type LeistenEintrag } from './Aufgabenleiste';
 import { MobilAufmass } from './MobilAufmass';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type AuthStatus, type Benutzer, type LvSummary, type Mandant, type Projekt, type ProjektDaten } from './api';
@@ -20,7 +20,7 @@ export const darfBearbeiten = (b: Benutzer | null) => !b || b.rolle !== 'leser';
 
 export type ProjektModulSeite = 'kosten' | 'bautagebuch' | 'partner' | 'konto';
 export const PROJEKT_MODUL_TITEL: Record<ProjektModulSeite, string> = { kosten: 'Kosten & Budget', bautagebuch: 'Bautagebuch', partner: 'Projektpartner', konto: 'Projektkonto' };
-type Seite = { typ: 'start'; tab: 'lv' | 'lb' } | { typ: 'lv'; id: string } | { typ: 'mobil'; id: string } | { typ: 'benutzer' } | { typ: 'schnittstellen' } | { typ: 'stammdaten' } | { typ: 'angebotsbuch' } | { typ: 'haftbriefe' } | { typ: 'projekt'; projektId: string; modul: ProjektModulSeite };
+type Seite = { typ: 'start'; tab: 'lv' | 'lb' } | { typ: 'lv'; id: string; start?: string } | { typ: 'mobil'; id: string } | { typ: 'benutzer' } | { typ: 'schnittstellen' } | { typ: 'stammdaten' } | { typ: 'angebotsbuch' } | { typ: 'haftbriefe' } | { typ: 'projekt'; projektId: string; modul: ProjektModulSeite };
 
 function seiteAusUrl(): Seite {
   const q = new URLSearchParams(location.search);
@@ -59,6 +59,8 @@ export function App() {
   const [festesProjekt, setFestesProjekt] = useState<string | null>(() => (EINGEBETTET ? sessionStorage.getItem('ausschreibung.pmProjekt') : null));
   const [offenesPmProjekt, setOffenesPmProjekt] = useState<PmProjekt | null>(pmProjektAusUrl);
   const [pmFehler, setPmFehler] = useState<string | null>(null);
+  /** In der Projektverwaltung markiertes LV: Ziel der Befehle in Ausschreiben/Abrechnen */
+  const [auswahl, setAuswahl] = useState<LvSummary | null>(null);
 
   const laden = () => api.status().then(setStatus).catch(() => setStatus({ anmeldungAktiv: false, einrichtungNoetig: false, benutzer: null }));
   useEffect(() => { laden(); }, []);
@@ -124,15 +126,27 @@ export function App() {
       {seite.typ === 'mobil' ? (
         <MobilAufmass id={seite.id} onDesktop={() => setSeite({ typ: 'lv', id: seite.id })} />
       ) : seite.typ === 'lv' ? (
-        <LvEditor key={seite.id} id={seite.id} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} onOpen={(id) => setSeite({ typ: 'lv', id })} />
+        <LvEditor key={seite.id} id={seite.id} startEintrag={seite.start} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} onOpen={(id) => setSeite({ typ: 'lv', id })} />
       ) : (
         <div className={`start${EINGEBETTET ? ' eingebettet' : ''}`}>
-          <header className={`topbar${EINGEBETTET ? ' eingebettet-leiste' : ''}`}>
-            {!EINGEBETTET && <strong>Ausschreibung</strong>}
+          <header className="programmkopf">
+          {!EINGEBETTET && (
+            <Titelzeile fenster={FENSTER_TITEL[seite.typ === 'start' ? seite.tab : seite.typ === 'projekt' ? 'projekt' : seite.typ] ?? 'Projektverwaltung'}>
+              {pmFehler && <span className="error small">{pmFehler}</span>}
+              {status.anmeldungAktiv && benutzer && (
+                <>
+                  <span>{benutzer.name} · {ROLLEN_TEXT[benutzer.rolle]}</span>
+                  <button className="btn small" onClick={async () => { await api.abmelden(); laden(); }}>Abmelden</button>
+                </>
+              )}
+            </Titelzeile>
+          )}
+          <div className={`menueleiste${EINGEBETTET ? ' eingebettet-leiste' : ''}`}>
+            <span className="menue-logo" aria-hidden>▦</span>
             <Menuezeile menues={[
               { titel: 'Projekt', punkte: [
                 darfBearbeiten(benutzer) && { text: 'Neues Projekt', onClick: () => { setSeite({ typ: 'start', tab: 'lv' }); startAktion('neues-projekt'); } },
-                { text: 'Öffnen', onClick: () => setSeite({ typ: 'start', tab: 'lv' }) },
+                { text: 'Öffnen', gesperrt: !auswahl, onClick: () => auswahl && setSeite({ typ: 'lv', id: auswahl.id }) },
                 { text: 'Projektverwaltung', trenner: true, onClick: () => setSeite({ typ: 'start', tab: 'lv' }) },
                 { text: 'Leistungsbücher', onClick: () => setSeite({ typ: 'start', tab: 'lb' }) },
               ] },
@@ -152,40 +166,20 @@ export function App() {
                 benutzer?.rolle === 'admin' && status.anmeldungAktiv && { text: 'Benutzer', onClick: () => setSeite({ typ: 'benutzer' }) },
                 !EINGEBETTET && { text: 'Schnittstellen', onClick: () => setSeite({ typ: 'schnittstellen' }) },
               ] },
+              { titel: '?', punkte: [
+                { text: 'Info …', onClick: () => alert('Ausschreibung – Ausschreibung, Vergabe und Abrechnung nach ÖNORM A 2063') },
+              ] },
             ]} />
             <span className="spacer" />
-            {pmFehler && <span className="error small">{pmFehler}</span>}
-            {status.anmeldungAktiv && benutzer && !EINGEBETTET && (
-              <>
-                <span className="muted">{benutzer.name} · {ROLLEN_TEXT[benutzer.rolle]}</span>
-                <button className="btn small" onClick={async () => { await api.abmelden(); laden(); }}>Abmelden</button>
-              </>
-            )}
+            {EINGEBETTET && pmFehler && <span className="error small">{pmFehler}</span>}
+          </div>
           </header>
           <div className="mit-leiste">
-          <Aufgabenleiste schluessel="start" gruppen={[
-            { id: 'projekte', titel: 'Projekte bearbeiten', symbol: '▦', eintraege: [
-              { id: 'lv', text: 'Projektverwaltung', titel: 'Projekte und Leistungsverzeichnisse', aktiv: seite.typ === 'start' && seite.tab === 'lv', onClick: () => setSeite({ typ: 'start', tab: 'lv' }) },
-              ...(darfBearbeiten(benutzer) ? [
-                { id: 'neues-projekt', text: 'Neues Projekt anlegen', onClick: () => { setSeite({ typ: 'start', tab: 'lv' }); startAktion('neues-projekt'); } },
-                { id: 'neues-lv', text: 'LV erstellen', onClick: () => { setSeite({ typ: 'start', tab: 'lv' }); startAktion('neues-lv'); } },
-                { id: 'einlesen', text: 'LV einlesen (ONLV, GAEB, Excel)', onClick: () => { setSeite({ typ: 'start', tab: 'lv' }); startAktion('einlesen'); } },
-                { id: 'lb-einlesen', text: 'A2063 LB einlesen', titel: 'Standardisierte Leistungsbeschreibung (ONLB) einlesen', onClick: () => { setSeite({ typ: 'start', tab: 'lb' }); startAktion('einlesen'); } },
-              ] : []),
-              { id: 'lb', text: 'Leistungsbücher', aktiv: seite.typ === 'start' && seite.tab === 'lb', onClick: () => setSeite({ typ: 'start', tab: 'lb' }) },
-            ] },
-            ...(seite.typ === 'projekt' ? [{ id: 'projekt', titel: 'Projekt', symbol: '◧', eintraege: (Object.keys(PROJEKT_MODUL_TITEL) as ProjektModulSeite[]).map((m) => (
-              { id: m, text: PROJEKT_MODUL_TITEL[m], aktiv: seite.modul === m, onClick: () => setSeite({ ...seite, modul: m }) })) }] : []),
-            { id: 'auswerten', titel: 'Auswerten', symbol: '∑', eintraege: [
-              { id: 'angebotsbuch', text: 'Angebotsbuch', aktiv: seite.typ === 'angebotsbuch', onClick: () => setSeite({ typ: 'angebotsbuch' }) },
-              { id: 'haftbriefe', text: 'Haftbriefe', aktiv: seite.typ === 'haftbriefe', onClick: () => setSeite({ typ: 'haftbriefe' }) },
-            ] },
-            { id: 'verwalten', titel: 'Verwalten', symbol: '⚙', eintraege: [
-              { id: 'stammdaten', text: 'Stammdaten', aktiv: seite.typ === 'stammdaten', onClick: () => setSeite({ typ: 'stammdaten' }) },
-              ...(benutzer?.rolle === 'admin' && status.anmeldungAktiv ? [{ id: 'benutzer', text: 'Benutzer', aktiv: seite.typ === 'benutzer', onClick: () => setSeite({ typ: 'benutzer' }) }] : []),
-              ...(!EINGEBETTET ? [{ id: 'schnittstellen', text: 'Schnittstellen', aktiv: seite.typ === 'schnittstellen', onClick: () => setSeite({ typ: 'schnittstellen' }) }] : []),
-            ] },
-          ]} />
+          <Aufgabenleiste schluessel="start" gruppen={startLeiste({
+            seite, auswahl, benutzer, anmeldungAktiv: status.anmeldungAktiv,
+            setSeite: (s) => setSeite(s as Seite),
+            abmelden: status.anmeldungAktiv ? async () => { await api.abmelden(); laden(); } : undefined,
+          })} />
           <div className="leiste-inhalt">
           {seite.typ === 'benutzer' ? (
             <Benutzerverwaltung />
@@ -205,7 +199,7 @@ export function App() {
               {seite.modul === 'bautagebuch' && <BautagebuchSeite key={seite.projektId} projektId={seite.projektId} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} />}
             </>
           ) : (
-            <Startseite key={`${seite.tab}-${festesProjekt ?? ''}`} tab={seite.tab} festesProjekt={festesProjekt ?? undefined} onOpen={(id) => setSeite({ typ: 'lv', id })} onModul={(projektId, modul) => setSeite({ typ: 'projekt', projektId, modul })} />
+            <Startseite key={`${seite.tab}-${festesProjekt ?? ''}`} tab={seite.tab} auswahl={auswahl?.id} onAuswahl={setAuswahl} festesProjekt={festesProjekt ?? undefined} onOpen={(id) => setSeite({ typ: 'lv', id })} onModul={(projektId, modul) => setSeite({ typ: 'projekt', projektId, modul })} />
           )}
           </div>
           </div>
@@ -213,6 +207,86 @@ export function App() {
       )}
     </BenutzerContext.Provider>
   );
+}
+
+const FENSTER_TITEL: Record<string, string> = {
+  lv: 'Projektverwaltung', lb: 'Leistungsbücher', benutzer: 'Benutzerverwaltung', schnittstellen: 'Schnittstellen', stammdaten: 'Stammdaten',
+  angebotsbuch: 'Angebotsbuch', haftbriefe: 'Haftbriefe', projekt: 'Projekt', mobil: 'Aufmaß mobil',
+};
+
+/**
+ * Aufgabenleiste der Projektverwaltung: dieselben Gruppen und Einträge wie im geöffneten Projekt
+ * (Ausschreiben, Abrechnen, Verwalten, Verknüpfen). Befehle, die ein Projekt brauchen, öffnen das
+ * markierte LV gleich in der gewählten Ansicht.
+ */
+function startLeiste({ seite, auswahl, benutzer, anmeldungAktiv, setSeite, abmelden }: {
+  seite: Seite; auswahl: LvSummary | null; benutzer: Benutzer | null; anmeldungAktiv: boolean;
+  setSeite: (s: Seite) => void; abmelden?: () => void;
+}) {
+  const darf = darfBearbeiten(benutzer);
+  const ohne = 'Zuerst in der Projektverwaltung ein Leistungsverzeichnis markieren';
+  const lvEin = (id: string, text: string, start: string, art?: LvSummary['art'], titel?: string): LeistenEintrag => ({
+    id, text, gesperrt: !auswahl || (!!art && auswahl.art !== art),
+    titel: !auswahl ? ohne : art && auswahl.art !== art ? `Nur bei ${art === 'angebots-lv' ? 'Angebots-LV (Abrechnung)' : 'Ausschreibungs-LV'}` : titel,
+    onClick: () => auswahl && setSeite({ typ: 'lv', id: auswahl.id, start }),
+  });
+  const ein = (id: string, text: string, onClick: () => void, aktiv = false, titel?: string, gesperrt = false): LeistenEintrag => ({ id, text, onClick, aktiv, titel, gesperrt });
+  const nichtUnterstuetzt = (id: string, text: string) => ein(id, text, () => {}, false, 'Altformat ÖNORM B 2063 wird nicht unterstützt (ersetzt durch A 2063)', true);
+  const start = (a: StartAktion, tab: 'lv' | 'lb' = 'lv') => () => { setSeite({ typ: 'start', tab }); startAktion(a); };
+  const istStart = seite.typ === 'start';
+  return [
+    { id: 'ausschreiben', titel: 'Ausschreiben', symbol: '▤', eintraege: [
+      lvEin('quick-ausschreiben', 'Quick Info', 'quick-ausschreiben'),
+      lvEin('projektdaten', 'Allgemeine Projektdaten', 'projektdaten'),
+      lvEin('ausschreibung', 'Ausschreibung', 'ausschreibung'),
+      lvEin('tabelle', 'LV bearbeiten', 'tabelle'),
+      lvEin('prognose', 'Prognosemenge erfassen', 'prognose'),
+      lvEin('drucken', 'LV drucken', 'drucken'),
+      lvEin('preisvergleich', 'Preisvergleich bearbeiten', 'preisvergleich', 'ausschreibungs-lv'),
+      lvEin('preisspiegel', 'Preisvergleich drucken', 'preisspiegel', 'ausschreibungs-lv'),
+      lvEin('ps-grund', 'Grundeinstellungen Preisvergleich', 'ps-grund', 'ausschreibungs-lv'),
+    ] },
+    { id: 'abrechnen', titel: 'Abrechnen', symbol: '▮', eintraege: [
+      lvEin('quick-abrechnen', 'Quick Info', 'quick-abrechnen', 'angebots-lv'),
+      lvEin('verzeichnis', 'Aufmaßblattverzeichnis', 'verzeichnis', 'angebots-lv'),
+      lvEin('blaetter', 'AMBL bearbeiten', 'blaetter', 'angebots-lv'),
+      lvEin('korrigieren', 'AMBL korrigieren', 'korrigieren', 'angebots-lv'),
+      lvEin('ambl-druck', 'AMBL drucken', 'ambl-druck', 'angebots-lv'),
+      lvEin('summenblatt', 'Summenblatt drucken', 'summenblatt', 'angebots-lv'),
+      lvEin('rechnung-druck', 'Rechnung drucken', 'rechnung-druck', 'angebots-lv'),
+    ] },
+    { id: 'verwalten', titel: 'Verwalten', symbol: 'T', eintraege: [
+      lvEin('quick-verwalten', 'Quick Info', 'quick-verwalten'),
+      ein('lv', 'Projektverwaltung', () => setSeite({ typ: 'start', tab: 'lv' }), istStart && seite.tab === 'lv', 'Projekte und Leistungsverzeichnisse'),
+      lvEin('oeffnen', 'Projekt öffnen', 'tabelle'),
+      nichtUnterstuetzt('b2063-lv', 'B2063 LV einlesen'),
+      nichtUnterstuetzt('b2063-preise', 'B2063 Preise ausgeben'),
+      nichtUnterstuetzt('b2063-dt', 'B2063 Datenträger erstellen'),
+      ein('exit', 'Programmende Exit', () => { if (abmelden) { if (confirm('Abmelden und Programm beenden?')) abmelden(); } else window.close(); }, false, abmelden ? 'Abmelden' : 'Fenster schließen'),
+      ...(darf ? [
+        ein('lb-einlesen', 'A2063 LB einlesen', start('einlesen', 'lb'), false, 'Standardisierte Leistungsbeschreibung (ONLB) einlesen'),
+        ein('einlesen', 'A2063 LV einlesen', start('einlesen'), false, 'ONLV einlesen; GAEB und Excel werden ebenfalls erkannt'),
+      ] : []),
+      lvEin('onlv', 'A2063 LV erstellen', 'onlv'),
+      lvEin('onre', 'A2063 AR/RE erstellen', 'onre', 'angebots-lv'),
+      ...(darf ? [
+        ein('neues-projekt', 'Neues Projekt anlegen', start('neues-projekt')),
+        ein('neues-lv', 'Neues LV anlegen', start('neues-lv')),
+      ] : []),
+      ein('lb', 'Leistungsbücher', () => setSeite({ typ: 'start', tab: 'lb' }), istStart && seite.tab === 'lb'),
+      ein('angebotsbuch', 'Angebotsbuch', () => setSeite({ typ: 'angebotsbuch' }), seite.typ === 'angebotsbuch'),
+      ein('haftbriefe', 'Haftbriefe', () => setSeite({ typ: 'haftbriefe' }), seite.typ === 'haftbriefe'),
+      ein('stammdaten', 'Stammdaten', () => setSeite({ typ: 'stammdaten' }), seite.typ === 'stammdaten'),
+      ...(benutzer?.rolle === 'admin' && anmeldungAktiv ? [ein('benutzer', 'Benutzer', () => setSeite({ typ: 'benutzer' }), seite.typ === 'benutzer')] : []),
+      ...(!EINGEBETTET ? [ein('schnittstellen', 'Schnittstellen', () => setSeite({ typ: 'schnittstellen' }), seite.typ === 'schnittstellen')] : []),
+      ...(seite.typ === 'projekt' ? (Object.keys(PROJEKT_MODUL_TITEL) as ProjektModulSeite[]).map((m) => ein(m, PROJEKT_MODUL_TITEL[m], () => setSeite({ ...seite, modul: m }), seite.modul === m)) : []),
+    ] },
+    { id: 'verknuepfen', titel: 'Verknüpfen', symbol: '↱', eintraege: [
+      ein('links', 'Diverse Internetlinks', () => window.open('https://www.ris.bka.gv.at/', '_blank'), false, 'Rechtsinformationssystem des Bundes (Vergaberecht)'),
+      ein('docx', 'Externe Textverarbeitung', () => auswahl && window.open(api.exportUrl(auswahl.id, 'docx'), '_blank'), false, auswahl ? 'LV als Word-Datei öffnen' : ohne, !auswahl),
+      ein('xlsx', 'Externe Tabellenkalkulation', () => auswahl && window.open(api.exportUrl(auswahl.id, 'xlsx'), '_blank'), false, auswahl ? 'LV als Excel-Datei öffnen' : ohne, !auswahl),
+    ] },
+  ];
 }
 
 export const ROLLEN_TEXT = { admin: 'Administrator', bearbeiter: 'Bearbeiter', leser: 'Leser' } as const;
@@ -223,7 +297,7 @@ type StartAktion = 'neues-projekt' | 'einlesen' | 'neues-lv';
 /** Startseiten-Befehl auslösen; wartet kurz, falls die Startseite erst angezeigt wird */
 const startAktion = (a: StartAktion) => setTimeout(() => window.dispatchEvent(new CustomEvent('ausschreibung:start', { detail: a })), 60);
 
-function Startseite({ tab, festesProjekt, onOpen, onModul }: { tab: 'lv' | 'lb'; festesProjekt?: string; onOpen: (id: string) => void; onModul: (projektId: string, modul: ProjektModulSeite) => void }) {
+function Startseite({ tab, festesProjekt, auswahl, onAuswahl, onOpen, onModul }: { tab: 'lv' | 'lb'; festesProjekt?: string; auswahl?: string; onAuswahl: (l: LvSummary | null) => void; onOpen: (id: string) => void; onModul: (projektId: string, modul: ProjektModulSeite) => void }) {
   const benutzer = useBenutzer();
   const [lvs, setLvs] = useState<LvSummary[] | null>(null);
   const [projekte, setProjekte] = useState<Projekt[]>([]);
@@ -254,7 +328,11 @@ function Startseite({ tab, festesProjekt, onOpen, onModul }: { tab: 'lv' | 'lb';
   }).catch(() => {});
   const reload = () =>
     api.list(lb ? 'leistungsbuch' : undefined, lb || !filter ? undefined : filter === '-' ? '' : filter)
-      .then(setLvs).catch((e) => setFehler(e.message));
+      .then((l) => {
+        setLvs(l);
+        // wie im Original ist immer ein Projekt markiert: zuletzt markiertes behalten, sonst das erste
+        if (!lb) onAuswahl(l.find((x) => x.id === auswahl) ?? l[0] ?? null);
+      }).catch((e) => setFehler(e.message));
   useEffect(() => { ladeProjekte(); }, []);
   useEffect(() => { reload(); }, [tab, filter]);
 
@@ -309,7 +387,7 @@ function Startseite({ tab, festesProjekt, onOpen, onModul }: { tab: 'lv' | 'lb';
         </thead>
         <tbody>
           {lvs?.map((l) => (
-            <tr key={l.id} className="clickable" onDoubleClick={() => onOpen(l.id)}>
+            <tr key={l.id} className={`clickable${!lb && auswahl === l.id ? ' sel' : ''}`} onClick={() => !lb && onAuswahl(l)} onDoubleClick={() => onOpen(l.id)}>
               <td>{l.lvCode}</td>
               <td>{l.vorhaben}</td>
               <td>{l.lvBezeichnung}</td>
