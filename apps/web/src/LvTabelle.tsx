@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  addPosition, findPosition, formatDecimal, lvTabelle, normalizeDecimal, zusammenstellung,
-  type Leistungsverzeichnis, type LvTabellenZeile, type Position,
+  addPosition, findPosition, formatDecimal, lvSortieren, lvTabelle, normalizeDecimal, SAMMEL_SPALTEN, spaltenwerteSetzen, zusammenstellung,
+  type Leistungsverzeichnis, type LvTabellenZeile, type Position, type SammelSpalte,
 } from '@ausschreibung/core';
 
 /**
@@ -54,6 +54,8 @@ export function LvTabelle(p: Props) {
   const [suche, setSuche] = useState('');
   const [nurPreise, setNurPreise] = useState(false);
   const [nurMengen, setNurMengen] = useState(false);
+  const [sammel, setSammel] = useState(false);
+  const [hinweis, setHinweis] = useState('');
   const box = useRef<HTMLDivElement>(null);
   const sucheRef = useRef<HTMLInputElement>(null);
   const ro = !schreibrecht;
@@ -75,6 +77,7 @@ export function LvTabelle(p: Props) {
   }, [posId]);
 
   const setSpalten = (s: Record<Spaltengruppe, boolean>) => { setSpaltenState(s); localStorage.setItem('ausschreibung.lvtabelle.spalten', JSON.stringify(s)); };
+  const lgVon = (i: number) => { for (let j = i; j >= 0; j--) if (zeilen[j]!.art === 'lg') return zeilen[j]!.id; return undefined; };
   const ulgVon = (i: number) => { for (let j = i; j >= 0; j--) if (zeilen[j]!.art === 'ulg') return zeilen[j]!.id; return undefined; };
   const gehe = (i: number, melden = true) => {
     const n = Math.max(0, Math.min(zeilen.length - 1, i));
@@ -125,11 +128,28 @@ export function LvTabelle(p: Props) {
     else if (e.key === 'Home' && e.ctrlKey) { e.preventDefault(); gehe(0); }
     else if (e.key === 'End' && e.ctrlKey) { e.preventDefault(); gehe(zeilen.length - 1); }
     else if (e.key === 'F9') { e.preventDefault(); p.onDetail(); }
+    else if (e.key === 'F4' && ziel.tagName === 'INPUT' && (ziel as HTMLInputElement).type !== 'checkbox' && ziel.dataset.spalte) { e.preventDefault(); wertVonOben(ziel as HTMLInputElement); }
+    else if (e.key === 'F5' && !ro) { e.preventDefault(); setSammel(true); }
     else if (e.key === 'F2' || e.key === 'F3') { e.preventDefault(); sucheRef.current?.focus(); }
     else if (e.key === 'Insert' && e.altKey && !ro) { e.preventDefault(); neuePosition(); }
     else if (e.key === 'Delete' && e.altKey && !ro) { e.preventDefault(); p.loeschen(); }
     else if (e.key === 'F6') { e.preventDefault(); p.kopieren(); }
     else if (e.key === 'F7' && !ro) { e.preventDefault(); p.einfuegen(); }
+  };
+  /** F4: Wert der gleichen Spalte aus der Zeile darüber übernehmen */
+  const wertVonOben = (input: HTMLInputElement) => {
+    const sp = input.dataset.spalte!;
+    for (let j = aktiv - 1; j >= 0; j--) {
+      const o = zeilen[j]!;
+      if (o.art !== 'pos') continue;
+      const w: Record<string, string | undefined> = {
+        kurztext: o.kurztext, zz: o.zz, v: o.v, menge: d(o.menge, 3), eh: o.einheit, lohn: d(o.lohn), sonstiges: d(o.sonstiges), ep: d(o.ep), lt: o.lt, m: o.m, prognose: d(o.pos?.prognoseMenge, 3),
+      };
+      input.value = w[sp] ?? '';
+      input.blur();
+      setTimeout(() => box.current?.querySelector<HTMLInputElement>(`tr.aktiv [data-spalte="${sp}"]`)?.focus(), 0);
+      return;
+    }
   };
   const fokusGleicheSpalte = (ziel: HTMLElement) => {
     const sp = ziel.dataset.spalte;
@@ -187,6 +207,16 @@ export function LvTabelle(p: Props) {
             ))}
           </div>
         </details>
+        {!ro && !istLb && (
+          <details className="wz-spalten">
+            <summary title="Weitere Befehle">Extras</summary>
+            <div>
+              <button className="link" onClick={(e) => { (e.target as HTMLElement).closest('details')!.open = false; setSammel(true); }}>Spaltenwerte eintragen / löschen … (F5)</button>
+              <button className="link" onClick={(e) => { (e.target as HTMLElement).closest('details')!.open = false; let n = 0; mutate((dd) => { n = lvSortieren(dd); }); setHinweis(n ? 'LV nach Nummern sortiert.' : 'Das LV war bereits sortiert.'); }}>LV sortieren</button>
+            </div>
+          </details>
+        )}
+        {hinweis && <span className="muted small" role="status">{hinweis}</span>}
         {sperre && <span className="muted small">Wird von {sperre} bearbeitet</span>}
       </div>
 
@@ -264,7 +294,49 @@ export function LvTabelle(p: Props) {
         <span className="spacer" />
         {!istLb && <span>LV-Summe netto <strong>{formatDecimal(summen.leistungssumme)} EUR</strong>{summen.nachlassBetrag && Number(summen.nachlassBetrag) ? <> · Nachlass {formatDecimal(summen.nachlassBetrag)} · nach Nachlass <strong>{formatDecimal(summen.gesamtpreisNetto)}</strong></> : null}</span>}
       </footer>
+      {sammel && <SpaltenwerteDialog lgId={lgVon(aktiv)} ulgId={ulgVon(aktiv)} onClose={() => setSammel(false)}
+        anwenden={(sp, wert, bereich) => { let n = 0; mutate((dd) => { n = spaltenwerteSetzen(dd, sp, wert, bereich); }); setHinweis(`${n} Position(en) geändert.`); setSammel(false); }} />}
     </section>
+  );
+}
+
+function SpaltenwerteDialog({ lgId, ulgId, onClose, anwenden }: {
+  lgId?: string; ulgId?: string; onClose: () => void;
+  anwenden: (sp: SammelSpalte, wert: string | undefined, bereich: { lgId?: string; ulgId?: string; markierung?: string }) => void;
+}) {
+  const [spalte, setSpalte] = useState<SammelSpalte>('zz');
+  const [wert, setWert] = useState('');
+  const [bereich, setBereich] = useState<'alle' | 'lg' | 'ulg' | 'markierung'>('alle');
+  const [markierung, setMarkierung] = useState('');
+  const zahlSpalte = spalte === 'prognose' || spalte === 'ep';
+  const b = () => (bereich === 'lg' ? { lgId } : bereich === 'ulg' ? { ulgId } : bereich === 'markierung' ? { markierung: markierung.trim().toUpperCase() } : {});
+  return (
+    <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal" role="dialog" aria-label="Spaltenwerte">
+        <header><strong>Spaltenwerte eintragen / löschen</strong></header>
+        <div className="pad formgrid">
+          <label>Spalte<select value={spalte} onChange={(e) => setSpalte(e.target.value as SammelSpalte)}>
+            {(Object.keys(SAMMEL_SPALTEN) as SammelSpalte[]).map((k) => <option key={k} value={k}>{SAMMEL_SPALTEN[k]}</option>)}
+          </select></label>
+          <label>Wert{spalte === 'ue' ? <select value={wert} onChange={(e) => setWert(e.target.value)}><option value="">–</option><option value="X">X</option></select>
+            : <input value={wert} onChange={(e) => setWert(e.target.value)} className={zahlSpalte ? 'num' : ''} />}</label>
+          <label>Bereich<select value={bereich} onChange={(e) => setBereich(e.target.value as typeof bereich)}>
+            <option value="alle">Gesamtes LV</option>
+            {lgId && <option value="lg">Aktuelle Leistungsgruppe</option>}
+            {ulgId && <option value="ulg">Aktuelle Unterleistungsgruppe</option>}
+            <option value="markierung">Positionen mit Markierung …</option>
+          </select></label>
+          {bereich === 'markierung' && <label>Markierung<input value={markierung} maxLength={1} onChange={(e) => setMarkierung(e.target.value)} /></label>}
+        </div>
+        <footer className="pad row">
+          <span className="muted small">Texte ohne Menge bleiben unverändert.</span>
+          <span className="spacer" />
+          <button className="btn" onClick={onClose}>Abbrechen</button>
+          <button className="btn danger" onClick={() => anwenden(spalte, undefined, b())}>Werte löschen</button>
+          <button className="btn primary" disabled={!wert.trim()} onClick={() => anwenden(spalte, zahlSpalte ? zahl(wert) : wert, b())}>Eintragen</button>
+        </footer>
+      </div>
+    </div>
   );
 }
 

@@ -76,3 +76,53 @@ export function lvTabelle(lv: Leistungsverzeichnis): LvTabellenZeile[] {
   }
   return out;
 }
+
+/** Spalten, deren Werte sich gesammelt eintragen oder löschen lassen („Spaltenwerte eintragen“ / F5) */
+export type SammelSpalte = 'zz' | 'lt' | 'm' | 'ue' | 'v' | 'prognose' | 'ep';
+export const SAMMEL_SPALTEN: Record<SammelSpalte, string> = {
+  zz: 'ZZ (Zuordnungskennzeichen)', lt: 'LT (Leistungsteil)', m: 'M (Markierung)', ue: 'Ü (Übertrag)',
+  v: 'V (Variante)', prognose: 'Prognosemenge', ep: 'Einheitspreis',
+};
+
+export interface SammelBereich {
+  /** nur Positionen dieser LG bzw. ULG (IDs) */
+  lgId?: string;
+  ulgId?: string;
+  /** nur Positionen mit dieser Markierung */
+  markierung?: string;
+  /** nur diese Positionen */
+  ids?: string[];
+}
+
+/**
+ * Trägt einen Wert in eine Spalte aller Positionen des Bereichs ein; leerer Wert löscht.
+ * Texte ohne Menge werden übersprungen. Rückgabe: Anzahl geänderter Positionen.
+ */
+export function spaltenwerteSetzen(lv: Leistungsverzeichnis, spalte: SammelSpalte, wert: string | undefined, bereich: SammelBereich = {}): number {
+  const w = wert?.trim() || undefined;
+  let n = 0;
+  for (const lg of lv.leistungsgruppen) {
+    if (bereich.lgId && lg.id !== bereich.lgId) continue;
+    for (const ulg of lg.ulgs) {
+      if (bereich.ulgId && ulg.id !== bereich.ulgId) continue;
+      for (const gt of ulg.grundtexte) for (const p of gt.positionen) {
+        if (p.einheit === undefined) continue;
+        if (bereich.markierung && p.markierung !== bereich.markierung) continue;
+        if (bereich.ids && !bereich.ids.includes(p.id)) continue;
+        const vorher = JSON.stringify(p);
+        switch (spalte) {
+          case 'zz': p.zz = w?.toUpperCase().slice(0, 2); break;
+          case 'lt': p.leistungsteil = w; break;
+          case 'm': { const m = w?.toUpperCase().slice(0, 1); p.markierung = m && /^[A-Z0-9]$/.test(m) ? m : undefined; break; }
+          case 'ue': p.uebertrag = w ? true : undefined; break;
+          case 'v': p.variantennummer = w?.slice(0, 1); break;
+          case 'prognose': p.prognoseMenge = w; break;
+          case 'ep': p.einheitspreis = w; break;
+        }
+        for (const k of ['zz', 'leistungsteil', 'markierung', 'uebertrag', 'variantennummer', 'prognoseMenge', 'einheitspreis'] as const) if (p[k] === undefined) delete p[k];
+        if (JSON.stringify(p) !== vorher) n++;
+      }
+    }
+  }
+  return n;
+}

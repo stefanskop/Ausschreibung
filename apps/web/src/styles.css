@@ -536,3 +536,4 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .warn-text { color: var(--danger); font-weight: 600; }
 .aufgabenleiste button.quick { color: var(--danger); font-weight: 700; }
 .lvt .prognose { background: #fff7d6; }
+.wz-spalten button.link { text-align: left; padding: 3px 0; }
