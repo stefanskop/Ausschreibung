@@ -550,3 +550,14 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .blatt-tabelle td.lvt-nr { color: var(--muted); text-align: right; font-size: 11px; background: var(--bg); }
 .menue-punkt { position: relative; }
 .menue-liste.unter { left: 100%; top: -5px; }
+
+/* Dialog LV drucken */
+.druck-dialog { width: min(860px, 96vw); height: auto; max-height: 94vh; }
+.druck-spalten input.w5 { width: 5em; }
+.druck-kopf { display: grid; grid-template-columns: 1fr; gap: 6px; max-width: 560px; }
+.druck-kopf label { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 8px; }
+.druck-spalten { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.druck-spalten fieldset { border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px 10px; display: grid; gap: 6px; align-content: start; }
+.druck-spalten fieldset:last-child { grid-column: 1; }
+.druck-spalten fieldset > label:not(.inline) { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 8px; }
+.druck-lgs { display: grid; gap: 2px; max-height: 160px; overflow: auto; margin-top: 4px; }

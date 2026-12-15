@@ -11,6 +11,9 @@ import { positionsnummer } from '../model.js';
 import { positionsbetrag, zaehltZurSumme, zusammenstellung } from '../calc.js';
 import { formatDecimal } from '../util/decimal.js';
 import { BETEILIGTE, beteiligterKurz, beteiligterLesen } from '../beteiligte.js';
+import { ausmassAuswerten } from '../mengenermittlung.js';
+import { lvUmgebung } from '../ausmass-lv.js';
+import { variantenzusammenstellung } from '../positionsarten.js';
 
 const require = createRequire(import.meta.url);
 
@@ -22,6 +25,26 @@ export interface PdfExportOptions {
   /** Preise drucken (sonst leere Preisfelder für Bieter) */
   mitPreisen?: boolean;
   titel?: string;
+  /** Mengenbasis: LV-Menge (Standard) oder Prognosemenge */
+  mengenbasis?: 'lv' | 'prognose';
+  /** Druckumfang: ganzes LV mit/ohne Zusammenstellung, nur Zusammenstellung; optional nur bestimmte LG */
+  umfang?: 'mit-zusammenstellung' | 'ohne-zusammenstellung' | 'nur-zusammenstellung';
+  lgs?: string[];
+  /** Deckblatt mit Projektdaten (Standard: ja) */
+  deckblatt?: boolean;
+  /** Inhaltsverzeichnis (Standard: ja) */
+  inhaltsverzeichnis?: boolean;
+  /** Nummer der ersten Seite */
+  ersteSeite?: number;
+  /** Leer-LV: ohne Mengen und Preise */
+  leer?: boolean;
+  /** Mengenberechnung (Rechenansätze) unter der Position */
+  mengenberechnung?: boolean;
+  /** Zusammenstellung der Varianten (Wahlpositionen) anhängen */
+  varianten?: boolean;
+  /** Seitenumbruch vor jeder Leistungsgruppe bzw. Unterleistungsgruppe */
+  umbruchLg?: boolean;
+  umbruchUlg?: boolean;
 }
 
 let fontsLoaded = false;
@@ -48,12 +71,18 @@ const PZ_TEXT: Record<string, string> = {
 
 export function buildPdfDefinition(lv: Leistungsverzeichnis, opts: PdfExportOptions = {}) {
   const langtext = opts.langtext ?? true;
+  const umfang = opts.umfang ?? 'mit-zusammenstellung';
+  const preise = (opts.mitPreisen ?? false) && !opts.leer;
+  opts = { ...opts, mitPreisen: preise };
+  const lgAuswahl = opts.lgs?.length ? new Set(opts.lgs) : undefined;
+  const umg = opts.mengenberechnung ? lvUmgebung(lv) : undefined;
+  const ersteSeite = Math.max(1, opts.ersteSeite ?? 1);
   const k = lv.kenndaten;
   const kopf = `${k.vorhaben ?? ''} – ${[k.lvCode, k.lvBezeichnung].filter(Boolean).join(' ')}`;
   const content: Content[] = [];
 
   // Deckblatt
-  content.push(
+  if (opts.deckblatt !== false) content.push(
     { text: opts.titel ?? 'AUSSCHREIBUNG / ANGEBOT', style: 'titel' },
     {
       table: {
@@ -90,20 +119,23 @@ export function buildPdfDefinition(lv: Leistungsverzeichnis, opts: PdfExportOpti
   );
 
   // Inhaltsverzeichnis
+  const lgs = lv.leistungsgruppen.filter((lg) => !lgAuswahl || lgAuswahl.has(lg.nr));
+  if (opts.inhaltsverzeichnis !== false && umfang !== 'nur-zusammenstellung') {
   content.push({ text: 'Inhalt', style: 'h1' });
   const toc: Content[] = [];
-  for (const lg of lv.leistungsgruppen) {
+  for (const lg of lgs) {
     toc.push({ text: `${lg.nr}  ${lg.ueberschrift ?? ''}`, bold: true, margin: [0, 4, 0, 0] });
     for (const ulg of lg.ulgs) toc.push({ text: `${lg.nr}${ulg.nr}  ${ulg.ueberschrift ?? ''}`, margin: [15, 0, 0, 0] });
   }
   content.push({ stack: toc, fontSize: 9 }, { text: '', pageBreak: 'after' });
+  }
 
   // Leistungsverzeichnis
-  for (const lg of lv.leistungsgruppen) {
-    content.push({ text: `${lg.nr}  ${lg.ueberschrift ?? ''}`, style: 'h1', headlineLevel: 1 });
+  for (const [li, lg] of (umfang === 'nur-zusammenstellung' ? [] : lgs).entries()) {
+    content.push({ text: `${lg.nr}  ${lg.ueberschrift ?? ''}`, style: 'h1', headlineLevel: 1, ...(opts.umbruchLg && li > 0 ? { pageBreak: 'before' } : {}) });
     if (langtext && lg.vorbemerkung?.length) content.push(richToPdf(lg.vorbemerkung, { fontSize: 8.5 }));
-    for (const ulg of lg.ulgs) {
-      content.push({ text: `${lg.nr}${ulg.nr}  ${ulg.ueberschrift ?? ''}`, style: 'h2', headlineLevel: 2 });
+    for (const [ui, ulg] of lg.ulgs.entries()) {
+      content.push({ text: `${lg.nr}${ulg.nr}  ${ulg.ueberschrift ?? ''}`, style: 'h2', headlineLevel: 2, ...(opts.umbruchUlg && ui > 0 ? { pageBreak: 'before' } : {}) });
       if (langtext && ulg.vorbemerkung?.length) content.push(richToPdf(ulg.vorbemerkung, { fontSize: 8.5 }));
       for (const gt of ulg.grundtexte) {
         if (langtext && gt.grundtext?.langtext?.length) {
@@ -122,8 +154,21 @@ export function buildPdfDefinition(lv: Leistungsverzeichnis, opts: PdfExportOpti
           const stichwort = pos.stichwort ?? [pos.stichwortKurz, pos.stichwortLuecke].filter(Boolean).join(' ');
           const body: Content[] = [{ text: [{ text: stichwort, bold: true }, art ? { text: `  (${art})`, italics: true } : ''] }];
           if (langtext && pos.langtext?.length) body.push(richToPdf(pos.langtext));
-          if (pos.einheit !== undefined) body.push(preiszeile(pos.menge, pos.einheit, opts.mitPreisen ? pos.einheitspreis : undefined,
-            opts.mitPreisen ? positionsbetrag(pos) : undefined, !zaehltZurSumme(pos)));
+          if (opts.mengenberechnung && umg && pos.mengenermittlung?.length) {
+            const a = ausmassAuswerten(pos.mengenermittlung, umg);
+            body.push({
+              table: { widths: ['*', 'auto', 60], body: pos.mengenermittlung.map((z) => {
+                const w = a.zeilen[z.id];
+                return [{ text: z.text ?? '', color: '#4b5563' }, { text: z.formel, font: 'Roboto' }, { text: w?.fehler ? 'Fehler' : z.hilfe ? `(${formatDecimal(w?.wert, 3)})` : formatDecimal(w?.wert, 3), alignment: 'right' }];
+              }) },
+              layout: 'noBorders', fontSize: 8, margin: [0, 2, 0, 0],
+            });
+          }
+          if (pos.einheit !== undefined) {
+            const menge = opts.leer ? undefined : opts.mengenbasis === 'prognose' ? pos.prognoseMenge ?? pos.menge : pos.menge;
+            const pp = opts.mitPreisen ? (opts.mengenbasis === 'prognose' ? positionsbetrag({ ...pos, menge }) : positionsbetrag(pos)) : undefined;
+            body.push(preiszeile(menge, pos.einheit, opts.mitPreisen ? pos.einheitspreis : undefined, pp, !zaehltZurSumme(pos), opts.leer));
+          }
           content.push({
             columns: [
               { text: [nr, kz ? { text: `\n${kz}`, fontSize: 7, color: '#6b7280' } : ''], width: 60 },
@@ -138,7 +183,8 @@ export function buildPdfDefinition(lv: Leistungsverzeichnis, opts: PdfExportOpti
   }
 
   // Zusammenstellung
-  content.push({ text: 'Zusammenstellung', style: 'h1', pageBreak: 'before' });
+  if (umfang !== 'ohne-zusammenstellung') {
+  content.push({ text: 'Zusammenstellung', style: 'h1', ...(content.length ? { pageBreak: 'before' } : {}) });
   const zs = zusammenstellung(lv);
   content.push({
     table: {
@@ -152,17 +198,30 @@ export function buildPdfDefinition(lv: Leistungsverzeichnis, opts: PdfExportOpti
     layout: 'lightHorizontalLines',
   });
   content.push({ table: { widths: ['*', 140], body: angebotssummeRows(lv, opts.mitPreisen ?? false) }, layout: 'lightHorizontalLines', margin: [0, 15, 0, 0] });
+  }
+  if (opts.varianten) {
+    const vs = variantenzusammenstellung(lv);
+    content.push({ text: 'Zusammenstellung der Varianten', style: 'h1', pageBreak: 'before' });
+    if (!vs.length) content.push({ text: 'Keine Wahlpositionen vorhanden.', color: '#6b7280' });
+    else content.push({
+      table: { headerRows: 1, widths: [40, 30, '*', 90, 90], body: [
+        ['ZZ', 'Var.', 'Wahlpositionen', { text: 'Leistungssumme', alignment: 'right' }, { text: 'Differenz', alignment: 'right' }].map((t) => (typeof t === 'string' ? { text: t, bold: true } : { ...t, bold: true })),
+        ...vs.map((v) => [v.zz, v.variantennummer, v.positionen.join(', '), { text: opts.mitPreisen ? formatDecimal(v.leistungssumme) : '', alignment: 'right' }, { text: opts.mitPreisen ? formatDecimal(v.differenz) : '', alignment: 'right' }]),
+      ] },
+      layout: 'lightHorizontalLines',
+    });
+  }
 
   return {
     pageSize: 'A4',
     pageMargins: [50, 60, 40, 50],
     info: { title: kopf, creator: 'Ausschreibung' },
     header: (current: number) =>
-      current === 1 ? '' : { text: kopf, fontSize: 8, margin: [50, 25, 40, 0], color: '#4b5563' },
+      current === 1 && opts.deckblatt !== false ? '' : { text: kopf, fontSize: 8, margin: [50, 25, 40, 0], color: '#4b5563' },
     footer: (current: number, total: number) => ({
       columns: [
-        { text: `Leistungsverzeichnis / ${k.waehrung ?? 'EUR'}`, fontSize: 8 },
-        { text: `Seite ${current} von ${total}`, alignment: 'right', fontSize: 8 },
+        { text: `${opts.titel ?? 'Leistungsverzeichnis'} / ${k.waehrung ?? 'EUR'}`, fontSize: 8 },
+        { text: `Seite ${current + ersteSeite - 1} von ${total + ersteSeite - 1}`, alignment: 'right', fontSize: 8 },
       ],
       margin: [50, 15, 40, 0],
     }),
@@ -188,10 +247,10 @@ function angebotssummeRows(lv: Leistungsverzeichnis, mitPreisen: boolean) {
   ];
 }
 
-function preiszeile(menge: string | undefined, eh: string, ep: string | undefined, gb: string | undefined, eventual: boolean): Content {
+function preiszeile(menge: string | undefined, eh: string, ep: string | undefined, gb: string | undefined, eventual: boolean, leer = false): Content {
   return {
     columns: [
-      { text: `${formatDecimal(menge)} ${eh}`, width: 90 },
+      { text: leer ? `.......... ${eh}` : `${formatDecimal(menge)} ${eh}`, width: 90 },
       { text: `EP: ${ep !== undefined ? formatDecimal(ep) : '..............'}`, width: '*', alignment: 'right' },
       { text: `PP: ${eventual ? '*****' : gb !== undefined ? formatDecimal(gb) : '..............'}`, width: 120, alignment: 'right' },
     ],

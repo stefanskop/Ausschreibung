@@ -1264,7 +1264,20 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
         case 'xlsx':
           return send(await exportXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx');
         case 'pdf':
-          return send(await exportPdf((req.query as Record<string, string>).sprache === '2' ? lvInZweitsprache(lv) : lv, { mitPreisen: req.query.preise === '1', langtext: req.query.kurz !== '1' }), 'application/pdf', 'pdf');
+        {
+          const q = req.query as Record<string, string | undefined>;
+          const umfang = q.umfang === 'ohne-zusammenstellung' || q.umfang === 'nur-zusammenstellung' ? q.umfang : undefined;
+          return send(await exportPdf(q.sprache === '2' ? lvInZweitsprache(lv) : lv, {
+            mitPreisen: q.preise === '1', langtext: q.kurz !== '1',
+            titel: q.titel?.trim().slice(0, 120) || undefined,
+            mengenbasis: q.mengen === 'prognose' ? 'prognose' : undefined,
+            umfang, lgs: q.lgs ? q.lgs.split(',').filter(Boolean) : undefined,
+            deckblatt: q.deckblatt !== '0', inhaltsverzeichnis: q.inhalt !== '0',
+            ersteSeite: q.seite ? Number(q.seite) || 1 : undefined,
+            leer: q.leer === '1', mengenberechnung: q.mengenberechnung === '1', varianten: q.varianten === '1',
+            umbruchLg: q.umbruchLg === '1', umbruchUlg: q.umbruchUlg === '1',
+          }), 'application/pdf', 'pdf');
+        }
         case 'docx':
           return send(await exportDocx(lv, { mitPreisen: req.query.preise === '1', langtext: req.query.kurz !== '1' }), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx');
         case 'teil-onlv': {
