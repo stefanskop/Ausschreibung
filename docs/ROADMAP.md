@@ -114,6 +114,14 @@ Einheit, Eventualposition).
 ### Abgleich mit dem vollständigen Funktionsumfang (Programmdokumentation, Dezember 2026)
 Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion und Ablauf, nicht nach Text oder Oberfläche.
 
+### Stundenkontrolle nach Bauarbeitsschlüssel ✅
+- **BAS je Position** in der Kalkulation (Spalte BAS, „BAS eintragen …“ für alle angezeigten Positionen), BAS-Tabelle mit Tätigkeiten
+- **Ist-Stunden** je BAS mit Datum, Leistungszeitraum und Bauteil; Erfassung im Programm oder als CSV (BAS; Datum; Stunden; LZ; Bauteil; Text); Monatsübersicht
+- **BAS-Vergleich** Soll/Ist mit Delta und „?“ für Schlüssel nur mit Soll oder nur mit Ist; Filter bis Leistungszeitraum und je Bauteil
+- **Stundennachkalkulation** je Position: Ist-Stunden je BAS im Verhältnis der Soll-Stunden verteilt, Stunden ohne Soll auf alle Positionen umgelegt,
+  nachkalkulierter Aufwandswert, Hochrechnung auf LV- oder Prognosemenge
+- Ausgaben: Kontierungsliste und BAS-Vergleich (PDF), drei zusätzliche Blätter im Controlling-Excel
+
 ### Bedienaufbau nach Arbeitsbereichen ✅
 - **Aufgabenleiste** links mit Gruppen Ausschreiben, Vergeben, Kalkulieren, Abrechnen, Verwalten (im LV) bzw. Projekte,
   Auswerten, Verwalten (Startseite); Gruppen einklappbar, Einträge über „Anpassen“ ausblendbar, Leiste auf Symbolspalte reduzierbar
@@ -305,4 +313,4 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - **K3-Vorgaben** (Bruttomittellohn): Standardwerte sind Beispiele und müssen gegen den aktuellen KV geprüft werden.
 - **Noch nicht umgesetzt**: Gerätefaktoren nach ÖBGL,
   mobile Aufmaßerfassung, Schnittstelle 123erfasst, EFB-Blätter (deutsches Vergaberecht), eigene Textverarbeitung
-  (Dokumente kommen aus dem PM-Programm), Bauarbeitsschlüssel (BAS) im Controlling.
+  (Dokumente kommen aus dem PM-Programm), BAS-Stunden direkt im Bautagebuch erfassen.

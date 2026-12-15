@@ -439,7 +439,7 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .leiste-gruppe ul { list-style: none; margin: 0; padding: 4px 0; }
 .leiste-gruppe li { display: flex; align-items: center; gap: 4px; padding: 0 6px; }
 .leiste-gruppe li button { flex: 1; text-align: left; border: none; background: none; font: inherit; padding: 4px 6px 4px 14px; border-radius: 4px; cursor: pointer; position: relative; color: var(--text); }
-.leiste-gruppe li button::before { content: '›'; position: absolute; left: 4px; color: var(--muted); }
+.leiste-pfeil { position: absolute; left: 4px; color: var(--muted); }
 .leiste-gruppe li button:hover:not(:disabled) { background: var(--accent-bg); }
 .leiste-gruppe li button.aktiv { color: var(--accent); font-weight: 600; background: var(--accent-bg); }
 .leiste-gruppe li button:disabled { color: #9ca3af; cursor: default; }
@@ -455,3 +455,4 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .menue-liste button:disabled { color: #9ca3af; cursor: default; }
 .menue-liste button.mit-trenner { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; }
 .start { display: flex; flex-direction: column; height: 100vh; }
+.bas-feld { width: 52px; font: inherit; padding: 2px 4px; border: 1px solid var(--line); border-radius: 4px; }

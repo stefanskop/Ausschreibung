@@ -59,7 +59,7 @@ import { Planung } from './Planung';
 import { Vergabe } from './Vergabe';
 import { Abrechnung, type AbrechnungAnsicht } from './Abrechnung';
 import { Werkzeuge } from './Werkzeuge';
-import { Unternehmer } from './Unternehmer';
+import { Unternehmer, type UnternehmerTeil } from './Unternehmer';
 import { Kalkulation } from './Kalkulation';
 import { Bim } from './Bim';
 import { AusmassEditor, VariablenEditor } from './Ausmass';
@@ -107,6 +107,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const anker = useRef<string | null>(null);
   const [ansicht, setAnsicht] = useState<'lv' | 'kenndaten' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer' | 'planung'>('lv');
   const [abrAnsicht, setAbrAnsicht] = useState<AbrechnungAnsicht | undefined>();
+  const [unTeil, setUnTeil] = useState<UnternehmerTeil | undefined>();
   const [preise, setPreise] = useState<Record<string, Preisstatistik> | null>(null);
   const [suche, setSuche] = useState('');
   const [projekte, setProjekte] = useState<Projekt[]>([]);
@@ -432,6 +433,8 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   // Aufgabenleiste und Menüzeile: nach Arbeitsbereichen (Ausschreiben, Vergeben, Kalkulieren, Abrechnen, Verwalten)
   type Ansicht = typeof ansicht;
   const zeige = (a: Ansicht, abr?: AbrechnungAnsicht) => () => { setAnsicht(a); if (abr) setAbrAnsicht(abr); };
+  const unternehmer = (t: UnternehmerTeil) => () => { setAnsicht('unternehmer'); setUnTeil(t); };
+  const unAktiv = (t: UnternehmerTeil) => ansicht === 'unternehmer' && (unTeil ?? 'angebot') === t;
   const istAusschreibung = lv.art === 'ausschreibungs-lv', istAngebot = lv.art === 'angebots-lv';
   const drucken = (f: Parameters<typeof api.exportUrl>[1], q = '') => () => {
     if (dirty) setMeldung({ text: 'Hinweis: Druck verwendet den zuletzt gespeicherten Stand.', fehler: true });
@@ -453,7 +456,8 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
     ] }] : []),
     ...(!istLb ? [{ id: 'kalkulieren', titel: 'Kalkulieren', symbol: '∑', eintraege: [
       ein('kalkulation', 'Kalkulation', zeige('kalkulation'), ansicht === 'kalkulation'),
-      ein('unternehmer', 'Angebot, NU, Stundenvorgabe', zeige('unternehmer'), ansicht === 'unternehmer', 'Angebotsbearbeitung, Nachunternehmer, Stundenvorgabe, Soll-Ist'),
+      ein('unternehmer', 'Angebot und Nachunternehmer', unternehmer('angebot'), unAktiv('angebot') || unAktiv('nu'), 'Angebotsbearbeitung, Nachunternehmer-Anfragen'),
+      ein('stundenvorgabe', 'Stundenvorgabe', unternehmer('stunden'), unAktiv('stunden')),
       ein('planung', 'Leistungs- und Mittelplanung', zeige('planung'), ansicht === 'planung'),
       ein('bim', 'BIM-Mengen', zeige('bim'), ansicht === 'bim'),
     ] }] : []),
@@ -465,6 +469,10 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       ein('einstellungen', 'Rechnungsangaben, Haftbriefe', zeige('abrechnung', 'einstellungen'), ansicht === 'abrechnung' && abrAnsicht === 'einstellungen'),
       ein('ambl-druck', 'Aufmaßblätter drucken', drucken('aufmassblaetter-pdf')),
       ein('summenblatt', 'Summenblatt drucken', drucken('summenblatt-pdf')),
+    ] }] : []),
+    ...(!istLb ? [{ id: 'controlling', titel: 'Controlling', symbol: '%', eintraege: [
+      ein('sollist', 'Soll-Ist und Leistungsbewertung', unternehmer('controlling'), unAktiv('controlling')),
+      ein('bas', 'Stundenkontrolle (BAS)', unternehmer('bas'), unAktiv('bas'), 'BAS-Vergleich und Stundennachkalkulation'),
     ] }] : []),
     { id: 'verwalten', titel: 'Verwalten', symbol: '⚙', eintraege: [
       ...(!istLb ? [ein('werkzeuge', 'Werkzeuge', zeige('werkzeuge'), ansicht === 'werkzeuge', 'Zusammenführen, Umrechnen, Listen, Teil-LV')] : []),
@@ -487,7 +495,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       { text: 'Einfügen', kurz: 'Strg+V', gesperrt: ansicht !== 'lv' || !schreibrecht || !ablageVorhanden, onClick: aktionEinfuegen },
       { text: 'Löschen', kurz: 'Entf', gesperrt: ansicht !== 'lv' || !schreibrecht || !anzahlMarkiert, onClick: aktionLoeschen },
     ] },
-    { titel: 'Ansicht', punkte: leiste.flatMap((g) => g.eintraege.filter((x) => ['projektdaten', 'lv', 'zusammenstellung', 'preisvergleich', 'kalkulation', 'unternehmer', 'planung', 'bim', 'rechnungen', 'blaetter', 'vergleich', 'tarif', 'einstellungen', 'werkzeuge'].includes(x.id))
+    { titel: 'Ansicht', punkte: leiste.flatMap((g) => g.eintraege.filter((x) => ['projektdaten', 'lv', 'zusammenstellung', 'preisvergleich', 'kalkulation', 'unternehmer', 'stundenvorgabe', 'sollist', 'bas', 'planung', 'bim', 'rechnungen', 'blaetter', 'vergleich', 'tarif', 'einstellungen', 'werkzeuge'].includes(x.id))
       .map((x, i) => ({ text: x.text, onClick: x.onClick, trenner: i === 0 && g.id !== 'ausschreiben' }))) },
     { titel: 'Drucken', punkte: [
       { text: 'Langtext (PDF)', onClick: () => exp('pdf') },
@@ -658,7 +666,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
         <Planung lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} />
       )}
       {ansicht === 'unternehmer' && (
-        <Unternehmer lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} />
+        <Unternehmer lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} teil={unTeil} onTeil={setUnTeil} />
       )}
       {ansicht === 'werkzeuge' && (
         <Werkzeuge lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} springen={springen} />

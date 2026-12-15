@@ -10,6 +10,7 @@ import {
   ANGEBOTS_STATUS, angebotsStatistik, controllingAuswerten, KOSTEN_ARTEN, NU_STATUS, nuPreisspiegel, stundenvorgabe, stundenvorgabeBlaetter, deckungsbeitraege, leistungsbewertung,
   type AngebotsbuchEintrag, type KostenArt,
 } from '../unternehmer.js';
+import { basVergleich, stundennachkalkulation } from '../stundenkontrolle.js';
 
 const n = (v?: string) => (v === undefined || v === '' ? null : Number(v));
 const titel = (lv: Leistungsverzeichnis) => [lv.kenndaten.vorhaben, [lv.kenndaten.lvCode, lv.kenndaten.lvBezeichnung].filter(Boolean).join(' ')].filter(Boolean).join(' – ');
@@ -114,6 +115,7 @@ export async function exportControllingXlsx(lv: Leistungsverzeichnis): Promise<B
   wl.columns = [{ width: 30 }, { width: 16 }, { width: 16 }];
   wl.getColumn(2).numFmt = '#,##0.00';
   wl.getColumn(3).numFmt = '#,##0.00';
+  stundenBlaetter(wb, lv);
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
@@ -230,4 +232,34 @@ export async function exportDeckungsbeitragXlsx(lv: Leistungsverzeichnis): Promi
   for (const c of [4, 5]) ws.getColumn(c).numFmt = '#,##0.000';
   for (let c = 6; c <= 13; c++) ws.getColumn(c).numFmt = '#,##0.00';
   return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+/** Stundenkontrolle: BAS-Vergleich, Stundennachkalkulation und erfasste Ist-Stunden */
+function stundenBlaetter(wb: ExcelJS.Workbook, lv: Leistungsverzeichnis) {
+  const c = lv.controlling;
+  const zugeordnet = Object.values(lv.kalkulation?.positionen ?? {}).some((p) => p.bas);
+  if (!c?.basStunden?.length && !c?.basTabelle?.length && !zugeordnet) return;
+  const v = basVergleich(lv);
+  const wv = wb.addWorksheet('BAS-Vergleich', { views: [{ state: 'frozen', ySplit: 2 }] });
+  wv.addRow([`BAS-Vergleich: ${titel(lv)}`]).font = { bold: true, size: 13 };
+  fett(wv.addRow(['BAS', 'Bezeichnung', 'Soll-Stunden', 'Ist-Stunden', 'Delta', 'Delta %', 'Positionen']));
+  for (const z of v.zeilen) wv.addRow([z.nr, z.bezeichnung, n(z.sollStunden), n(z.istStunden), n(z.delta), z.deltaProzent === '?' ? '?' : n(z.deltaProzent), z.positionen.join(', ')]);
+  fett(wv.addRow(['', 'Summe', n(v.summe.soll), n(v.summe.ist), n(v.summe.delta)]));
+  wv.columns = [{ width: 8 }, { width: 34 }, { width: 13 }, { width: 13 }, { width: 11 }, { width: 10 }, { width: 50 }];
+  for (const i of [3, 4, 5, 6]) wv.getColumn(i).numFmt = '#,##0.00';
+  const nk = stundennachkalkulation(lv);
+  const wn = wb.addWorksheet('Stundennachkalkulation', { views: [{ state: 'frozen', ySplit: 2 }] });
+  wn.addRow([`Stundennachkalkulation: ${titel(lv)}${nk.nichtZugeordnet !== '0.00' ? ` · ${formatDecimal(nk.nichtZugeordnet, 2)} h ohne Soll verteilt` : ''}`]).font = { bold: true, size: 13 };
+  fett(wn.addRow(['Pos.-Nr.', 'Kurztext', 'EH', 'BAS', 'Leistungsmenge', 'Aufwandswert Soll', 'Soll-Stunden', 'Ist-Stunden', 'Aufwandswert Ist', 'Abweichung %', 'Prognosemenge', 'Soll gesamt', 'Prognose Stunden']));
+  for (const z of nk.zeilen) wn.addRow([z.key, z.stichwort, z.einheit, z.bas, n(z.menge), n(z.sollAw), n(z.sollStunden), n(z.istStunden), n(z.istAw), n(z.abweichungProzent), n(z.prognoseMenge), n(z.sollGesamt), n(z.prognoseStunden)]);
+  fett(wn.addRow(['', 'Summe', '', '', null, null, n(nk.summe.soll), n(nk.summe.ist), null, n(nk.summe.abweichungProzent), null, n(nk.summe.sollGesamt), n(nk.summe.prognose)]));
+  wn.columns = [{ width: 11 }, { width: 36 }, { width: 6 }, { width: 7 }, ...Array(9).fill({ width: 13 })];
+  for (const i of [5, 11]) wn.getColumn(i).numFmt = '#,##0.000';
+  for (const i of [6, 9]) wn.getColumn(i).numFmt = '#,##0.0000';
+  for (const i of [7, 8, 10, 12, 13]) wn.getColumn(i).numFmt = '#,##0.00';
+  const ws = wb.addWorksheet('BAS-Stunden');
+  fett(ws.addRow(['Datum', 'BAS', 'LZ', 'Bauteil', 'Stunden', 'Text']));
+  for (const s of c?.basStunden ?? []) ws.addRow([s.datum, s.bas, s.lz, s.bauteil, n(s.stunden), s.text]);
+  ws.columns = [{ width: 11 }, { width: 7 }, { width: 5 }, { width: 10 }, { width: 10 }, { width: 40 }];
+  ws.getColumn(5).numFmt = '#,##0.00';
 }

@@ -5,6 +5,7 @@ import {
   type Angebotsdaten, type AngebotsStatus, type Controlling, type IstBuchung, type Leistungsbewertungsdaten, type KostenArt, type Leistungsverzeichnis, type Lieferant, type NuAnfrage, type NuAnfrageStatus,
 } from '@ausschreibung/core';
 import { api, stammdaten } from './api';
+import { Stundenkontrolle } from './Stundenkontrolle';
 
 interface Props {
   lv: Leistungsverzeichnis;
@@ -13,15 +14,18 @@ interface Props {
   meldung: (text: string, fehler?: boolean) => void;
 }
 
-type Teil = 'angebot' | 'nu' | 'stunden' | 'controlling';
-const TEILE: Record<Teil, string> = { angebot: 'Angebot', nu: 'Nachunternehmer', stunden: 'Stundenvorgabe', controlling: 'Soll-Ist' };
+export type UnternehmerTeil = 'angebot' | 'nu' | 'stunden' | 'controlling' | 'bas';
+type Teil = UnternehmerTeil;
+const TEILE: Record<Teil, string> = { angebot: 'Angebot', nu: 'Nachunternehmer', stunden: 'Stundenvorgabe', controlling: 'Soll-Ist', bas: 'Stundenkontrolle (BAS)' };
 const dez = (v: string | undefined, d = 2) => (v === undefined || v === '' ? '' : formatDecimal(v, d));
 const zahl = (v: string) => normalizeDecimal(v.trim().replace(/\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
 const heute = () => new Date().toISOString().slice(0, 10);
 
 /** Unternehmerseite eines LV: Angebotsdaten, Nachunternehmer-Anfragen, Stundenvorgabe, Soll-Ist-Vergleich */
-export function Unternehmer(p: Props) {
-  const [teil, setTeil] = useState<Teil>('angebot');
+export function Unternehmer({ teil: teilAussen, onTeil, ...p }: Props & { teil?: Teil; onTeil?: (t: Teil) => void }) {
+  const [teilInnen, setTeilInnen] = useState<Teil>('angebot');
+  const teil = teilAussen ?? teilInnen;
+  const setTeil = (t: Teil) => { setTeilInnen(t); onTeil?.(t); };
   return (
     <main className="pad unternehmer">
       <nav className="projekt-tabs">
@@ -31,6 +35,7 @@ export function Unternehmer(p: Props) {
       {teil === 'nu' && <Nachunternehmer {...p} />}
       {teil === 'stunden' && <Stunden {...p} />}
       {teil === 'controlling' && <SollIst {...p} />}
+      {teil === 'bas' && <Stundenkontrolle {...p} />}
     </main>
   );
 }
