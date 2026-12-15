@@ -114,6 +114,12 @@ Einheit, Eventualposition).
 ### Abgleich mit dem vollständigen Funktionsumfang (Programmdokumentation, Dezember 2026)
 Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion und Ablauf, nicht nach Text oder Oberfläche.
 
+### Bedienaufbau nach Arbeitsbereichen ✅
+- **Aufgabenleiste** links mit Gruppen Ausschreiben, Vergeben, Kalkulieren, Abrechnen, Verwalten (im LV) bzw. Projekte,
+  Auswerten, Verwalten (Startseite); Gruppen einklappbar, Einträge über „Anpassen“ ausblendbar, Leiste auf Symbolspalte reduzierbar
+- **Menüzeile** Projekt, Bearbeiten, Ansicht, Drucken und Datenaustausch statt Reitern; Abrechnungs-Unteransichten direkt anwählbar
+- Aufbau und Abläufe orientieren sich an gängigen AVA-Programmen; Gestaltung, Symbole und Texte sind eigenständig
+
 ### Phase 9 – Vergabe vertiefen ✅
 - **Bestbieterermittlung**: Zuschlagskriterien mit Gewicht (Summe 100 %), Preispunkte linear oder nach Abstand zum Billigstpreis,
   Punktevergabe je Bieter, Reihung (Gleichstand → niedrigerer Preis), im Vergabevermerk und als Vorschlag

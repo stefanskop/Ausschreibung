@@ -33,20 +33,26 @@ interface Props {
   schreibrecht: boolean;
   mutate: (fn: (d: Leistungsverzeichnis) => void) => boolean;
   meldung: (text: string, fehler?: boolean) => void;
+  /** Unteransicht von außen steuern (Aufgabenleiste) */
+  ansicht?: AbrechnungAnsicht;
+  onAnsicht?: (a: AbrechnungAnsicht) => void;
 }
+export type AbrechnungAnsicht = 'rechnungen' | 'blaetter' | 'vergleich' | 'tarif' | 'einstellungen';
 
 const STATUS: Record<Rechnung['status'], string> = { entwurf: 'Entwurf', eingereicht: 'Eingereicht', geprueft: 'Geprüft' };
 const dez = (v: string | undefined, d = 2) => (v === undefined || v === '' ? '' : formatDecimal(v, d));
 const zahlFeld = (v: string) => normalizeDecimal(v.replace(/\./g, '').replace(',', '.')) ;
 
-export function Abrechnung({ lv, schreibrecht, mutate, meldung }: Props) {
+export function Abrechnung({ lv, schreibrecht, mutate, meldung, ansicht: ansichtAussen, onAnsicht }: Props) {
   const a = lv.abrechnung ?? leereAbrechnung();
   const stand = useMemo(() => abrechnungsstand(lv), [lv]);
   const sortiert = [...a.rechnungen].sort((x, y) => x.nr - y.nr);
   const [rechnungId, setRechnungId] = useState<string | null>(sortiert.at(-1)?.id ?? null);
   const [ausmassPos, setAusmassPos] = useState<string | null>(null);
   const [nurBelegt, setNurBelegt] = useState(false);
-  const [ansicht, setAnsicht] = useState<'rechnungen' | 'blaetter' | 'vergleich' | 'tarif' | 'einstellungen'>(lv.kontrahenten?.rechnungen.length && !lv.abrechnung?.rechnungen.length ? 'tarif' : 'rechnungen');
+  const [ansichtInnen, setAnsichtInnen] = useState<AbrechnungAnsicht>(lv.kontrahenten?.rechnungen.length && !lv.abrechnung?.rechnungen.length ? 'tarif' : 'rechnungen');
+  const ansicht = ansichtAussen ?? ansichtInnen;
+  const setAnsicht = (a: AbrechnungAnsicht) => { setAnsichtInnen(a); onAnsicht?.(a); };
   const [blattPosition, setBlattPosition] = useState<string | undefined>();
   const hatBlaetter = !!a.aufmassblaetter?.length;
   const warnungen = useMemo(() => haftbriefWarnungen(lv), [lv]);
