@@ -237,7 +237,10 @@ function Startseite({ tab, festesProjekt, onOpen, onModul }: { tab: 'lv' | 'lb';
       if (s.lv.art === 'leistungsbuch') { if (lb) reload(); else alert('Leistungsbuch importiert. Sie finden es unter „Leistungsbücher“.'); }
       else onOpen(s.lv.id);
     } catch (e) {
-      setFehler((e as Error).message);
+      // Netzwerkfehler („Load failed“, „Failed to fetch“): Verbindung abgebrochen, meist Server neu gestartet
+      setFehler(e instanceof TypeError
+        ? `Die Verbindung zum Server ist beim Einlesen abgebrochen (${e.message}). Bitte erneut versuchen; tritt der Fehler wieder auf, das Protokoll des Containers prüfen (z.B. zu wenig Arbeitsspeicher).`
+        : (e as Error).message);
     } finally {
       setBusy(false);
     }
