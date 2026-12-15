@@ -56,6 +56,64 @@ export interface Betriebsmittel {
   gruppe?: string;
   anmerkung?: string;
   mandantId?: string;
+  /** Gerätekostenansatz nach dem Schema der Baugeräteliste (nur Art Gerät) */
+  geraet?: Geraetedaten;
+}
+
+/**
+ * Gerätekosten nach dem Schema der Österreichischen Baugeräteliste: Vorhaltekosten aus mittlerem Neuwert
+ * mit monatlichen Sätzen für Abschreibung und Verzinsung sowie Reparatur, dazu Betriebskosten.
+ * Die Tabellenwerte (Neuwert, Sätze) trägt der Anwender aus seiner Geräteliste ein.
+ */
+export interface Geraetedaten {
+  /** Nummer in der Geräteliste */
+  listenNr?: string;
+  /** Mittlerer Neuwert in € */
+  neuwert: string;
+  /** Abschreibung und Verzinsung in % des Neuwerts je Monat */
+  avProzent: string;
+  /** Reparaturkosten in % des Neuwerts je Monat */
+  reparaturProzent: string;
+  /** Einsatzstunden je Monat (Standard 170) */
+  stundenJeMonat?: string;
+  /** Ansatz der Sätze in % (z.B. 70 bei älterem Gerät oder Abminderung bei Stillliegen; Standard 100) */
+  ansatzProzent?: string;
+  /** Motorleistung in kW */
+  leistungKw?: string;
+  /** Verbrauch in Liter je kWh und Stunde (z.B. 0,15 für Diesel im Mittel) */
+  verbrauchLiterJeKwh?: string;
+  /** Treibstoff- bzw. Strompreis je Liter/kWh */
+  energiepreis?: string;
+  /** Schmierstoffe und Filter in % der Treibstoffkosten */
+  schmierstoffProzent?: string;
+}
+
+export interface Geraetekosten {
+  abschreibungVerzinsungMonat: string;
+  reparaturMonat: string;
+  vorhaltungMonat: string;
+  vorhaltungStunde: string;
+  betriebStunde: string;
+  /** Kosten je Einsatzstunde (Vorhaltung + Betrieb) */
+  gesamtStunde: string;
+}
+
+/** Monats- und Stundensätze eines Geräts */
+export function geraetekosten(g: Geraetedaten): Geraetekosten {
+  const z = (v: string | undefined, d: number, std = '0') => toScaled(v?.trim() ? v : std, d);
+  const ansatz = z(g.ansatzProzent, 4, '100');
+  const nw = z(g.neuwert, 2);
+  const monat = (prozent: string) => divRound(nw * z(prozent, 4) * ansatz, 10n ** 12n); // Skala 2
+  const av = monat(g.avProzent), rep = monat(g.reparaturProzent);
+  const std = z(g.stundenJeMonat, 2, '170');
+  const vorhaltungStunde = std ? divRound((av + rep) * 100n, std) : 0n; // Skala 2
+  // Treibstoff: kW × l/kWh × Preis; Skalen 3 × 4 × 4 = 11 → 2
+  const treibstoff = divRound(z(g.leistungKw, 3) * z(g.verbrauchLiterJeKwh, 4) * z(g.energiepreis, 4), 10n ** 9n);
+  const betrieb = treibstoff + divRound(treibstoff * z(g.schmierstoffProzent, 4), 10n ** 6n);
+  return {
+    abschreibungVerzinsungMonat: fromScaled(av, 2), reparaturMonat: fromScaled(rep, 2), vorhaltungMonat: fromScaled(av + rep, 2),
+    vorhaltungStunde: fromScaled(vorhaltungStunde, 2), betriebStunde: fromScaled(betrieb, 2), gesamtStunde: fromScaled(vorhaltungStunde + betrieb, 2),
+  };
 }
 
 export interface Beurteilung {

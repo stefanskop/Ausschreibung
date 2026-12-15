@@ -124,6 +124,11 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
 - **Bautagebuch**: Arbeitsstunden je BAS und Bauteil am Tag erfassen; Übernahme in die Stundenkontrolle des LV (genau einmal,
   Leistungszeitraum aus dem Rechnungszeitraum)
 
+### Gerätekosten nach dem Schema der Baugeräteliste ✅
+- Je Gerät (Stammdaten → Betriebsmittel, Art Gerät): mittlerer Neuwert, Abschreibung und Verzinsung sowie Reparatur in %/Monat,
+  Einsatzstunden, Ansatz (Abminderung), Motorleistung, Verbrauch, Energiepreis, Schmierstoffe
+- Ergebnis Vorhalte- und Betriebskosten je Monat und Stunde; Übernahme als Stundensatz in die Kalkulation
+
 ### Mobile Aufmaßerfassung ✅
 - Eigene Handy-Ansicht (`?mobil=<LV>`, Aufgabenleiste → Abrechnen → „Aufmaß mobil erfassen“): Blatt wählen oder anlegen,
   Position mit Kurztext und Einheit, Rechenansatz mit Rechentasten und Ergebnisvorschau, Text, Fotos mit der Kamera
@@ -319,6 +324,6 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - **IFC**: IFC-SPF (.ifc) und IFC-ZIP (.ifczip) werden gelesen; IFC-XML noch nicht.
 - **ebInterface**: nur Version 6.1; 5.0/6.0 bei Bedarf.
 - **K3-Vorgaben** (Bruttomittellohn): Standardwerte sind Beispiele und müssen gegen den aktuellen KV geprüft werden.
-- **Noch nicht umgesetzt**: Gerätefaktoren nach ÖBGL,
-  Schnittstelle 123erfasst (Stunden-CSV wird gelesen; Originalformat fehlt), EFB-Blätter (deutsches Vergaberecht), eigene Textverarbeitung
+- **Baugeräteliste**: das Rechenschema ist umgesetzt; die Tabellenwerte (Neuwert, Sätze) der ÖBGL sind lizenziert und werden je Gerät eingetragen.
+- **Noch nicht umgesetzt**: Schnittstelle 123erfasst (Stunden-CSV wird gelesen; Originalformat fehlt), EFB-Blätter (deutsches Vergaberecht), eigene Textverarbeitung
   (Dokumente kommen aus dem PM-Programm).
