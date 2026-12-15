@@ -160,6 +160,8 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
 - **Rechnung drucken** als Dialog: Rechnung, Gliederung (Positionen oder LV-Gruppen), nur Deckblatt, Rechnungsart, Rechnungsnummer,
   Textzeile, Text für die Endsumme, Nr. der ersten Seite, Zusammenstellung (auf neuer Seite), Preise unterdrücken;
   Ausgabe als PDF, E-Rechnung oder ÖNORM-A2063-Datenträger
+- **Bieterdaten** als Dialog: Bieterliste mit Neuer Bieter/Lösche Bieter; Name, Zusatz, Straße, Postfach, PLZ/Ort, Telefon, Telefax,
+  E-Mail, zwei Ansprechpersonen, Angebotsdatum, Angebotsort, Form der Abgabe, Skonto, Zahlungsziel, Versanddatum, Notizen
 - **Prognosemenge erfassen** als eigene Tabellenansicht; bisherige Baumansicht bleibt als **LV-Explorer**
 - Aufgabenleiste mit **Quick Info** je Bereich (Ausschreiben, Abrechnen, Verwalten) und Bereich **Verknüpfen**
   (externe Tabellenkalkulation/Textverarbeitung, GAEB)

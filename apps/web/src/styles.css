@@ -562,3 +562,16 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .druck-spalten fieldset > label:not(.inline) { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 8px; }
 .druck-lgs { display: grid; gap: 2px; max-height: 160px; overflow: auto; margin-top: 4px; }
 .druck-spalten label.eingerueckt { padding-left: 22px; }
+
+/* Bieterdaten */
+.bieterstamm { width: min(940px, 96vw); height: auto; max-height: 94vh; }
+.bs-grid { display: grid; grid-template-columns: 300px 1fr; gap: 14px; }
+.bs-links { display: grid; gap: 8px; align-content: start; }
+.bs-liste { border: 1px solid var(--line); min-height: 240px; max-height: 420px; overflow: auto; background: #fff; }
+.bs-liste > div { padding: 3px 8px; cursor: pointer; }
+.bs-liste > div.sel { background: var(--accent); color: #fff; }
+.bs-daten { border: 1px solid var(--line); border-radius: 4px; padding: 6px 12px 10px; display: grid; gap: 4px; }
+.bs-daten > label { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 8px; }
+.bs-plz { display: flex; gap: 6px; align-items: center; }
+.bs-plz input:first-child { width: 6em; } .bs-plz input:last-child { flex: 1; }
+.bs-plz input.num { width: 5em; flex: none; }
