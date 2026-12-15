@@ -1,0 +1,116 @@
+import { useState } from 'react';
+
+/**
+ * Aufgabenleiste: senkrechte, nach Arbeitsbereichen gegliederte Befehlsliste am linken Rand.
+ * Gruppen lassen sich einklappen, einzelne Einträge ausblenden („Anpassen“), die ganze Leiste
+ * auf eine schmale Spalte reduzieren. Einstellungen werden im Browser gespeichert.
+ */
+export interface LeistenEintrag {
+  id: string;
+  text: string;
+  titel?: string;
+  aktiv?: boolean;
+  /** ausgegraut, z.B. weil die LV-Art die Funktion nicht kennt */
+  gesperrt?: boolean;
+  onClick: () => void;
+}
+export interface LeistenGruppe {
+  id: string;
+  titel: string;
+  symbol: string;
+  eintraege: LeistenEintrag[];
+}
+
+interface Einstellung { zu: string[]; versteckt: string[]; schmal: boolean }
+
+function lesen(schluessel: string): Einstellung {
+  try {
+    const e = JSON.parse(localStorage.getItem(`ausschreibung.leiste.${schluessel}`) ?? '{}') as Partial<Einstellung>;
+    return { zu: e.zu ?? [], versteckt: e.versteckt ?? [], schmal: !!e.schmal };
+  } catch {
+    return { zu: [], versteckt: [], schmal: false };
+  }
+}
+
+export function Aufgabenleiste({ gruppen, schluessel }: { gruppen: LeistenGruppe[]; schluessel: string }) {
+  const [e, setE] = useState<Einstellung>(() => lesen(schluessel));
+  const [anpassen, setAnpassen] = useState(false);
+  const setzen = (n: Einstellung) => { setE(n); localStorage.setItem(`ausschreibung.leiste.${schluessel}`, JSON.stringify(n)); };
+  const umschalten = (liste: string[], id: string) => (liste.includes(id) ? liste.filter((x) => x !== id) : [...liste, id]);
+
+  if (e.schmal) {
+    return (
+      <nav className="aufgabenleiste schmal" aria-label="Aufgabenleiste">
+        <button className="leiste-knopf" title="Aufgabenleiste ausklappen" onClick={() => setzen({ ...e, schmal: false })}>»</button>
+        {gruppen.map((g) => {
+          const aktiv = g.eintraege.find((x) => x.aktiv);
+          const erster = g.eintraege.find((x) => !x.gesperrt && !e.versteckt.includes(`${g.id}/${x.id}`));
+          return (
+            <button key={g.id} className={`leiste-symbol${aktiv ? ' aktiv' : ''}`} title={`${g.titel}${aktiv ? `: ${aktiv.text}` : ''}`} disabled={!erster} onClick={() => erster?.onClick()}>{g.symbol}</button>
+          );
+        })}
+      </nav>
+    );
+  }
+
+  return (
+    <nav className="aufgabenleiste" aria-label="Aufgabenleiste">
+      <div className="leiste-kopf">
+        <button className="leiste-knopf" title={anpassen ? 'Anpassen beenden' : 'Einträge ein- oder ausblenden'} onClick={() => setAnpassen(!anpassen)}>{anpassen ? 'Fertig' : 'Anpassen'}</button>
+        <span className="spacer" />
+        <button className="leiste-knopf" title="Aufgabenleiste einklappen" onClick={() => setzen({ ...e, schmal: true })}>«</button>
+      </div>
+      {gruppen.map((g) => {
+        const zu = e.zu.includes(g.id);
+        const sichtbar = g.eintraege.filter((x) => anpassen || !e.versteckt.includes(`${g.id}/${x.id}`));
+        return (
+          <section key={g.id} className="leiste-gruppe">
+            <button className="leiste-titel" aria-expanded={!zu} onClick={() => setzen({ ...e, zu: umschalten(e.zu, g.id) })}>
+              <span className="leiste-sym" aria-hidden>{g.symbol}</span>{g.titel}<span className="spacer" /><span aria-hidden>{zu ? '▸' : '▾'}</span>
+            </button>
+            {!zu && (
+              <ul>
+                {sichtbar.map((x) => {
+                  const key = `${g.id}/${x.id}`;
+                  return (
+                    <li key={x.id}>
+                      {anpassen && <input type="checkbox" aria-label={`${x.text} anzeigen`} checked={!e.versteckt.includes(key)} onChange={() => setzen({ ...e, versteckt: umschalten(e.versteckt, key) })} />}
+                      <button className={x.aktiv ? 'aktiv' : ''} disabled={x.gesperrt || anpassen} title={x.titel} onClick={x.onClick}>{x.text}</button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** Klassische Menüzeile mit Aufklappmenüs (Projekt, Bearbeiten, Datenaustausch …) */
+export interface MenuePunkt { text: string; kurz?: string; gesperrt?: boolean; onClick: () => void; trenner?: boolean }
+export function Menuezeile({ menues }: { menues: { titel: string; punkte: (MenuePunkt | null | false | undefined)[] }[] }) {
+  const [offen, setOffen] = useState<string | null>(null);
+  return (
+    <nav className="menuezeile" role="menubar" onMouseLeave={() => setOffen(null)}>
+      {menues.map((m) => (
+        <div key={m.titel} className={`menue${offen === m.titel ? ' offen' : ''}`}>
+          <button role="menuitem" aria-haspopup="true" aria-expanded={offen === m.titel}
+            onClick={() => setOffen(offen === m.titel ? null : m.titel)}
+            onMouseEnter={() => offen && setOffen(m.titel)}>{m.titel}</button>
+          {offen === m.titel && (
+            <div className="menue-liste" role="menu">
+              {m.punkte.filter((p): p is MenuePunkt => !!p).map((p, i) => (
+                <button key={`${p.text}-${i}`} role="menuitem" className={p.trenner ? 'mit-trenner' : ''} disabled={p.gesperrt}
+                  onClick={() => { setOffen(null); p.onClick(); }}>
+                  <span>{p.text}</span>{p.kurz && <span className="muted">{p.kurz}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+    </nav>
+  );
+}

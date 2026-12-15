@@ -1,3 +1,4 @@
+import { Aufgabenleiste, Menuezeile } from './Aufgabenleiste';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type AuthStatus, type Benutzer, type LvSummary, type Mandant, type Projekt, type ProjektDaten } from './api';
 import { LvEditor } from './LvEditor';
@@ -124,19 +125,21 @@ export function App() {
         <div className={`start${EINGEBETTET ? ' eingebettet' : ''}`}>
           <header className={`topbar${EINGEBETTET ? ' eingebettet-leiste' : ''}`}>
             {!EINGEBETTET && <strong>Ausschreibung</strong>}
-            <nav className="tabs">
-              <button className={seite.typ === 'start' && seite.tab === 'lv' ? 'active' : ''} onClick={() => setSeite({ typ: 'start', tab: 'lv' })}>Leistungsverzeichnisse</button>
-              <button className={seite.typ === 'start' && seite.tab === 'lb' ? 'active' : ''} onClick={() => setSeite({ typ: 'start', tab: 'lb' })}>Leistungsbücher</button>
-              <button className={seite.typ === 'angebotsbuch' ? 'active' : ''} onClick={() => setSeite({ typ: 'angebotsbuch' })}>Angebotsbuch</button>
-              <button className={seite.typ === 'haftbriefe' ? 'active' : ''} onClick={() => setSeite({ typ: 'haftbriefe' })}>Haftbriefe</button>
-              <button className={seite.typ === 'stammdaten' ? 'active' : ''} onClick={() => setSeite({ typ: 'stammdaten' })}>Stammdaten</button>
-              {benutzer?.rolle === 'admin' && status.anmeldungAktiv && (
-                <button className={seite.typ === 'benutzer' ? 'active' : ''} onClick={() => setSeite({ typ: 'benutzer' })}>Benutzer</button>
-              )}
-              {!EINGEBETTET && (
-                <button className={seite.typ === 'schnittstellen' ? 'active' : ''} onClick={() => setSeite({ typ: 'schnittstellen' })}>Schnittstellen</button>
-              )}
-            </nav>
+            <Menuezeile menues={[
+              { titel: 'Projekt', punkte: [
+                { text: 'Leistungsverzeichnisse', onClick: () => setSeite({ typ: 'start', tab: 'lv' }) },
+                { text: 'Leistungsbücher', onClick: () => setSeite({ typ: 'start', tab: 'lb' }) },
+              ] },
+              { titel: 'Auswerten', punkte: [
+                { text: 'Angebotsbuch', onClick: () => setSeite({ typ: 'angebotsbuch' }) },
+                { text: 'Haftbriefe', onClick: () => setSeite({ typ: 'haftbriefe' }) },
+              ] },
+              { titel: 'Verwalten', punkte: [
+                { text: 'Stammdaten', onClick: () => setSeite({ typ: 'stammdaten' }) },
+                benutzer?.rolle === 'admin' && status.anmeldungAktiv && { text: 'Benutzer', onClick: () => setSeite({ typ: 'benutzer' }) },
+                !EINGEBETTET && { text: 'Schnittstellen', onClick: () => setSeite({ typ: 'schnittstellen' }) },
+              ] },
+            ]} />
             <span className="spacer" />
             {pmFehler && <span className="error small">{pmFehler}</span>}
             {status.anmeldungAktiv && benutzer && !EINGEBETTET && (
@@ -146,6 +149,25 @@ export function App() {
               </>
             )}
           </header>
+          <div className="mit-leiste">
+          <Aufgabenleiste schluessel="start" gruppen={[
+            { id: 'projekte', titel: 'Projekte', symbol: '▦', eintraege: [
+              { id: 'lv', text: 'Leistungsverzeichnisse', aktiv: seite.typ === 'start' && seite.tab === 'lv', onClick: () => setSeite({ typ: 'start', tab: 'lv' }) },
+              { id: 'lb', text: 'Leistungsbücher', aktiv: seite.typ === 'start' && seite.tab === 'lb', onClick: () => setSeite({ typ: 'start', tab: 'lb' }) },
+            ] },
+            ...(seite.typ === 'projekt' ? [{ id: 'projekt', titel: 'Projekt', symbol: '◧', eintraege: (Object.keys(PROJEKT_MODUL_TITEL) as ProjektModulSeite[]).map((m) => (
+              { id: m, text: PROJEKT_MODUL_TITEL[m], aktiv: seite.modul === m, onClick: () => setSeite({ ...seite, modul: m }) })) }] : []),
+            { id: 'auswerten', titel: 'Auswerten', symbol: '∑', eintraege: [
+              { id: 'angebotsbuch', text: 'Angebotsbuch', aktiv: seite.typ === 'angebotsbuch', onClick: () => setSeite({ typ: 'angebotsbuch' }) },
+              { id: 'haftbriefe', text: 'Haftbriefe', aktiv: seite.typ === 'haftbriefe', onClick: () => setSeite({ typ: 'haftbriefe' }) },
+            ] },
+            { id: 'verwalten', titel: 'Verwalten', symbol: '⚙', eintraege: [
+              { id: 'stammdaten', text: 'Stammdaten', aktiv: seite.typ === 'stammdaten', onClick: () => setSeite({ typ: 'stammdaten' }) },
+              ...(benutzer?.rolle === 'admin' && status.anmeldungAktiv ? [{ id: 'benutzer', text: 'Benutzer', aktiv: seite.typ === 'benutzer', onClick: () => setSeite({ typ: 'benutzer' }) }] : []),
+              ...(!EINGEBETTET ? [{ id: 'schnittstellen', text: 'Schnittstellen', aktiv: seite.typ === 'schnittstellen', onClick: () => setSeite({ typ: 'schnittstellen' }) }] : []),
+            ] },
+          ]} />
+          <div className="leiste-inhalt">
           {seite.typ === 'benutzer' ? (
             <Benutzerverwaltung />
           ) : seite.typ === 'haftbriefe' ? (
@@ -158,11 +180,6 @@ export function App() {
             <Schnittstellen anmeldungAktiv={status.anmeldungAktiv} />
           ) : seite.typ === 'projekt' ? (
             <>
-              <nav className="projekt-tabs">
-                {(Object.keys(PROJEKT_MODUL_TITEL) as ProjektModulSeite[]).map((m) => (
-                  <button key={m} className={seite.modul === m ? 'active' : ''} onClick={() => setSeite({ ...seite, modul: m })}>{PROJEKT_MODUL_TITEL[m]}</button>
-                ))}
-              </nav>
               {seite.modul === 'kosten' && <Kosten projektId={seite.projektId} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} onOpen={(id) => setSeite({ typ: 'lv', id })} />}
               {seite.modul === 'partner' && <PartnerSeite key={seite.projektId} projektId={seite.projektId} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} />}
               {seite.modul === 'konto' && <ProjektkontoSeite key={seite.projektId} projektId={seite.projektId} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} onOpen={(id) => setSeite({ typ: 'lv', id })} />}
@@ -171,6 +188,8 @@ export function App() {
           ) : (
             <Startseite key={`${seite.tab}-${festesProjekt ?? ''}`} tab={seite.tab} festesProjekt={festesProjekt ?? undefined} onOpen={(id) => setSeite({ typ: 'lv', id })} onModul={(projektId, modul) => setSeite({ typ: 'projekt', projektId, modul })} />
           )}
+          </div>
+          </div>
         </div>
       )}
     </BenutzerContext.Provider>

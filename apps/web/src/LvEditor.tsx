@@ -54,9 +54,10 @@ import { RichTextView } from './RichTextView';
 import { RichTextEditor } from './RichTextEditor';
 import { darfBearbeiten, useBenutzer } from './App';
 import { LeistungsbuchDialog } from './LeistungsbuchDialog';
+import { Aufgabenleiste, Menuezeile, type LeistenGruppe } from './Aufgabenleiste';
 import { Planung } from './Planung';
 import { Vergabe } from './Vergabe';
-import { Abrechnung } from './Abrechnung';
+import { Abrechnung, type AbrechnungAnsicht } from './Abrechnung';
 import { Werkzeuge } from './Werkzeuge';
 import { Unternehmer } from './Unternehmer';
 import { Kalkulation } from './Kalkulation';
@@ -105,6 +106,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const [markiert, setMarkiert] = useState<Set<string>>(new Set());
   const anker = useRef<string | null>(null);
   const [ansicht, setAnsicht] = useState<'lv' | 'kenndaten' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer' | 'planung'>('lv');
+  const [abrAnsicht, setAbrAnsicht] = useState<AbrechnungAnsicht | undefined>();
   const [preise, setPreise] = useState<Record<string, Preisstatistik> | null>(null);
   const [suche, setSuche] = useState('');
   const [projekte, setProjekte] = useState<Projekt[]>([]);
@@ -427,25 +429,84 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const anzahlMarkiert = ausgewaehlt().length;
   const ablageVorhanden = !!leseAblage();
 
+  // Aufgabenleiste und Menüzeile: nach Arbeitsbereichen (Ausschreiben, Vergeben, Kalkulieren, Abrechnen, Verwalten)
+  type Ansicht = typeof ansicht;
+  const zeige = (a: Ansicht, abr?: AbrechnungAnsicht) => () => { setAnsicht(a); if (abr) setAbrAnsicht(abr); };
+  const istAusschreibung = lv.art === 'ausschreibungs-lv', istAngebot = lv.art === 'angebots-lv';
+  const drucken = (f: Parameters<typeof api.exportUrl>[1], q = '') => () => {
+    if (dirty) setMeldung({ text: 'Hinweis: Druck verwendet den zuletzt gespeicherten Stand.', fehler: true });
+    window.open(api.exportUrl(lv.id, f, q), '_blank');
+  };
+  const ein = (id: string, text: string, onClick: () => void, aktiv = false, titel?: string) => ({ id, text, onClick, aktiv, titel });
+  const leiste: LeistenGruppe[] = [
+    { id: 'ausschreiben', titel: istLb ? 'Leistungsbuch' : 'Ausschreiben', symbol: '✎', eintraege: [
+      ein('projektdaten', 'Projektdaten', zeige('kenndaten'), ansicht === 'kenndaten'),
+      ein('lv', istLb ? 'Leistungsbuch bearbeiten' : 'LV bearbeiten', zeige('lv'), ansicht === 'lv'),
+      ...(!istLb && schreibrecht ? [ein('vorlage', 'Aus Leistungsbuch oder Vorlage …', () => { setAnsicht('lv'); setLbDialog(true); })] : []),
+      ...(!istLb ? [ein('zusammenstellung', 'Zusammenstellung', zeige('zusammenstellung'), ansicht === 'zusammenstellung')] : []),
+      ein('pruefen', 'Datenträger prüfen', () => setPruefung(datentraegerPruefen(lv)), false, 'Prüfprotokoll nach ÖNORM A 2063'),
+      ein('drucken', istLb ? 'Leistungsbuch drucken' : 'LV drucken', () => exp('pdf')),
+    ] },
+    ...(istAusschreibung ? [{ id: 'vergeben', titel: 'Vergeben', symbol: '⚖', eintraege: [
+      ein('preisvergleich', 'Angebote und Preisspiegel', zeige('vergabe'), ansicht === 'vergabe', 'Bieter, Angebotsöffnung, Preisspiegel, Wertung, Vergabevermerk'),
+      ein('preisspiegel', 'Preisspiegel drucken', drucken('preisspiegel-pdf')),
+    ] }] : []),
+    ...(!istLb ? [{ id: 'kalkulieren', titel: 'Kalkulieren', symbol: '∑', eintraege: [
+      ein('kalkulation', 'Kalkulation', zeige('kalkulation'), ansicht === 'kalkulation'),
+      ein('unternehmer', 'Angebot, NU, Stundenvorgabe', zeige('unternehmer'), ansicht === 'unternehmer', 'Angebotsbearbeitung, Nachunternehmer, Stundenvorgabe, Soll-Ist'),
+      ein('planung', 'Leistungs- und Mittelplanung', zeige('planung'), ansicht === 'planung'),
+      ein('bim', 'BIM-Mengen', zeige('bim'), ansicht === 'bim'),
+    ] }] : []),
+    ...(istAngebot ? [{ id: 'abrechnen', titel: 'Abrechnen', symbol: '▤', eintraege: [
+      ein('rechnungen', 'Rechnungen, Regie, Nachträge', zeige('abrechnung', 'rechnungen'), ansicht === 'abrechnung' && (abrAnsicht ?? 'rechnungen') === 'rechnungen'),
+      ein('blaetter', 'Aufmaßblattverzeichnis', zeige('abrechnung', 'blaetter'), ansicht === 'abrechnung' && abrAnsicht === 'blaetter'),
+      ein('vergleich', 'Mengenvergleich', zeige('abrechnung', 'vergleich'), ansicht === 'abrechnung' && abrAnsicht === 'vergleich'),
+      ein('tarif', 'Tarifrechnungen', zeige('abrechnung', 'tarif'), ansicht === 'abrechnung' && abrAnsicht === 'tarif'),
+      ein('einstellungen', 'Rechnungsangaben, Haftbriefe', zeige('abrechnung', 'einstellungen'), ansicht === 'abrechnung' && abrAnsicht === 'einstellungen'),
+      ein('ambl-druck', 'Aufmaßblätter drucken', drucken('aufmassblaetter-pdf')),
+      ein('summenblatt', 'Summenblatt drucken', drucken('summenblatt-pdf')),
+    ] }] : []),
+    { id: 'verwalten', titel: 'Verwalten', symbol: '⚙', eintraege: [
+      ...(!istLb ? [ein('werkzeuge', 'Werkzeuge', zeige('werkzeuge'), ansicht === 'werkzeuge', 'Zusammenführen, Umrechnen, Listen, Teil-LV')] : []),
+      ein('onlv', istLb ? 'ONLB ausgeben' : 'ONLV ausgeben', () => exp(istLb ? 'onlb' : 'onlv')),
+      ein('xlsx', 'Excel ausgeben', () => exp('xlsx')),
+      ein('uebersicht', 'Zur Projektübersicht', () => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); }),
+    ] },
+  ];
+  const menues = [
+    { titel: 'Projekt', punkte: [
+      { text: 'Speichern', kurz: 'Strg+S', gesperrt: !schreibrecht || !dirty, onClick: () => void speichern() },
+      { text: 'Projektdaten', onClick: zeige('kenndaten') },
+      { text: 'Datenträger prüfen', onClick: () => setPruefung(datentraegerPruefen(lv)) },
+      { text: 'Schließen', trenner: true, onClick: () => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); } },
+    ] },
+    { titel: 'Bearbeiten', punkte: [
+      { text: 'Rückgängig', kurz: 'Strg+Z', gesperrt: !schreibrecht || !vergangen.current.length, onClick: rueckgaengig },
+      { text: 'Wiederherstellen', kurz: 'Strg+Y', gesperrt: !schreibrecht || !zukunft.current.length, onClick: wiederherstellen },
+      { text: 'Kopieren', kurz: 'Strg+C', trenner: true, gesperrt: ansicht !== 'lv' || !anzahlMarkiert, onClick: aktionKopieren },
+      { text: 'Einfügen', kurz: 'Strg+V', gesperrt: ansicht !== 'lv' || !schreibrecht || !ablageVorhanden, onClick: aktionEinfuegen },
+      { text: 'Löschen', kurz: 'Entf', gesperrt: ansicht !== 'lv' || !schreibrecht || !anzahlMarkiert, onClick: aktionLoeschen },
+    ] },
+    { titel: 'Ansicht', punkte: leiste.flatMap((g) => g.eintraege.filter((x) => ['projektdaten', 'lv', 'zusammenstellung', 'preisvergleich', 'kalkulation', 'unternehmer', 'planung', 'bim', 'rechnungen', 'blaetter', 'vergleich', 'tarif', 'einstellungen', 'werkzeuge'].includes(x.id))
+      .map((x, i) => ({ text: x.text, onClick: x.onClick, trenner: i === 0 && g.id !== 'ausschreiben' }))) },
+    { titel: 'Drucken', punkte: [
+      { text: 'Langtext (PDF)', onClick: () => exp('pdf') },
+      { text: 'Kurztext (PDF)', onClick: () => exp('pdf', '?kurz=1') },
+      !istLb && { text: 'Mit Preisen (PDF)', onClick: () => exp('pdf', '?preise=1') },
+      !istLb && { text: 'Mengenermittlung (PDF)', onClick: () => exp('ausmass-pdf') },
+      istAusschreibung && { text: 'Preisspiegel (PDF)', trenner: true, onClick: drucken('preisspiegel-pdf') },
+      istAngebot && { text: 'Aufmaßblätter (PDF)', trenner: true, onClick: drucken('aufmassblaetter-pdf') },
+      istAngebot && { text: 'Summenblatt (PDF)', onClick: drucken('summenblatt-pdf') },
+    ] },
+  ];
+
   return (
     <div className="editor">
       <header className="topbar">
         <button className="btn small" onClick={() => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); }}>← Übersicht</button>
         <strong>{lv.kenndaten.lvCode} {lv.kenndaten.lvBezeichnung}</strong>
         <span className="muted">{lv.kenndaten.vorhaben}</span>
-        <span className="spacer" />
-        <nav className="tabs">
-          <button className={ansicht === 'lv' ? 'active' : ''} onClick={() => setAnsicht('lv')}>{istLb ? 'Leistungsbuch' : 'LV'}</button>
-          <button className={ansicht === 'kenndaten' ? 'active' : ''} onClick={() => setAnsicht('kenndaten')}>Projektdaten</button>
-          {!istLb && <button className={ansicht === 'zusammenstellung' ? 'active' : ''} onClick={() => setAnsicht('zusammenstellung')}>Zusammenstellung</button>}
-          {lv.art === 'ausschreibungs-lv' && <button className={ansicht === 'vergabe' ? 'active' : ''} onClick={() => setAnsicht('vergabe')}>Vergabe</button>}
-          {lv.art !== 'leistungsbuch' && <button className={ansicht === 'kalkulation' ? 'active' : ''} onClick={() => setAnsicht('kalkulation')}>Kalkulation</button>}
-          {lv.art === 'angebots-lv' && <button className={ansicht === 'abrechnung' ? 'active' : ''} onClick={() => setAnsicht('abrechnung')}>Abrechnung</button>}
-          {!istLb && <button className={ansicht === 'bim' ? 'active' : ''} onClick={() => setAnsicht('bim')}>BIM</button>}
-          {!istLb && <button className={ansicht === 'planung' ? 'active' : ''} onClick={() => setAnsicht('planung')} title="Leistungs- und Mittelabflussplanung">Planung</button>}
-          {!istLb && <button className={ansicht === 'unternehmer' ? 'active' : ''} onClick={() => setAnsicht('unternehmer')} title="Angebot, Nachunternehmer, Stundenvorgabe, Soll-Ist">Unternehmer</button>}
-          {!istLb && <button className={ansicht === 'werkzeuge' ? 'active' : ''} onClick={() => setAnsicht('werkzeuge')}>Werkzeuge</button>}
-        </nav>
+        <Menuezeile menues={menues} />
         <span className="spacer" />
         {anwesend.length > 0 && (
           <span className="presence" title="Hat dieses LV ebenfalls geöffnet">
@@ -464,7 +525,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
           <span className="badge">nur Lesen</span>
         )}
         <div className="dropdown">
-          <button className="btn">Export ▾</button>
+          <button className="btn">Datenaustausch ▾</button>
           <div className="menu">
             {!istLb && <button onClick={() => exp('onlv')}>ONLV (ÖNORM A 2063)</button>}
             <button onClick={() => exp('onlb')}>ONLB (Leistungsbuch)</button>
@@ -499,6 +560,9 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
           </div>
         </div>
       </header>
+      <div className="mit-leiste">
+      <Aufgabenleiste schluessel={istLb ? 'lb' : 'lv'} gruppen={leiste} />
+      <div className="leiste-inhalt">
       {meldung && <div className={meldung.fehler ? 'error banner' : 'ok banner'} onClick={() => setMeldung(null)}>{meldung.text}</div>}
       {pruefung && (
         <div className="pruef-panel">
@@ -600,7 +664,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
         <Werkzeuge lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} springen={springen} />
       )}
       {ansicht === 'abrechnung' && (
-        <Abrechnung lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} />
+        <Abrechnung lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} ansicht={abrAnsicht} onAnsicht={setAbrAnsicht} />
       )}
       {ansicht === 'zusammenstellung' && (
         <main className="pad">
@@ -770,6 +834,8 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
           </aside>
         </div>
       )}
+      </div>
+      </div>
     </div>
   );
 }
