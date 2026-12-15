@@ -124,6 +124,12 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
 - **Bautagebuch**: Arbeitsstunden je BAS und Bauteil am Tag erfassen; Übernahme in die Stundenkontrolle des LV (genau einmal,
   Leistungszeitraum aus dem Rechnungszeitraum)
 
+### Mobile Aufmaßerfassung ✅
+- Eigene Handy-Ansicht (`?mobil=<LV>`, Aufgabenleiste → Abrechnen → „Aufmaß mobil erfassen“): Blatt wählen oder anlegen,
+  Position mit Kurztext und Einheit, Rechenansatz mit Rechentasten und Ergebnisvorschau, Text, Fotos mit der Kamera
+- Erfassung wird auf dem Gerät gespeichert und funktioniert ohne Netz; beim Senden (oder automatisch, sobald wieder online)
+  werden die Änderungen auf den aktuellen Serverstand angewendet, gleichzeitige Änderungen am Arbeitsplatz bleiben erhalten
+
 ### Bedienaufbau nach Arbeitsbereichen ✅
 - **Aufgabenleiste** links mit Gruppen Ausschreiben, Vergeben, Kalkulieren, Abrechnen, Verwalten (im LV) bzw. Projekte,
   Auswerten, Verwalten (Startseite); Gruppen einklappbar, Einträge über „Anpassen“ ausblendbar, Leiste auf Symbolspalte reduzierbar
@@ -314,5 +320,5 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - **ebInterface**: nur Version 6.1; 5.0/6.0 bei Bedarf.
 - **K3-Vorgaben** (Bruttomittellohn): Standardwerte sind Beispiele und müssen gegen den aktuellen KV geprüft werden.
 - **Noch nicht umgesetzt**: Gerätefaktoren nach ÖBGL,
-  mobile Aufmaßerfassung, Schnittstelle 123erfasst, EFB-Blätter (deutsches Vergaberecht), eigene Textverarbeitung
+  Schnittstelle 123erfasst (Stunden-CSV wird gelesen; Originalformat fehlt), EFB-Blätter (deutsches Vergaberecht), eigene Textverarbeitung
   (Dokumente kommen aus dem PM-Programm).

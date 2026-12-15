@@ -26,7 +26,8 @@ interface Einstellung { zu: string[]; versteckt: string[]; schmal: boolean }
 function lesen(schluessel: string): Einstellung {
   try {
     const e = JSON.parse(localStorage.getItem(`ausschreibung.leiste.${schluessel}`) ?? '{}') as Partial<Einstellung>;
-    return { zu: e.zu ?? [], versteckt: e.versteckt ?? [], schmal: !!e.schmal };
+    // auf schmalen Bildschirmen startet die Leiste eingeklappt
+    return { zu: e.zu ?? [], versteckt: e.versteckt ?? [], schmal: e.schmal ?? window.innerWidth < 760 };
   } catch {
     return { zu: [], versteckt: [], schmal: false };
   }

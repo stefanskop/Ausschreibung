@@ -1,4 +1,5 @@
 import { Aufgabenleiste, Menuezeile } from './Aufgabenleiste';
+import { MobilAufmass } from './MobilAufmass';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type AuthStatus, type Benutzer, type LvSummary, type Mandant, type Projekt, type ProjektDaten } from './api';
 import { LvEditor } from './LvEditor';
@@ -19,10 +20,11 @@ export const darfBearbeiten = (b: Benutzer | null) => !b || b.rolle !== 'leser';
 
 export type ProjektModulSeite = 'kosten' | 'bautagebuch' | 'partner' | 'konto';
 export const PROJEKT_MODUL_TITEL: Record<ProjektModulSeite, string> = { kosten: 'Kosten & Budget', bautagebuch: 'Bautagebuch', partner: 'Projektpartner', konto: 'Projektkonto' };
-type Seite = { typ: 'start'; tab: 'lv' | 'lb' } | { typ: 'lv'; id: string } | { typ: 'benutzer' } | { typ: 'schnittstellen' } | { typ: 'stammdaten' } | { typ: 'angebotsbuch' } | { typ: 'haftbriefe' } | { typ: 'projekt'; projektId: string; modul: ProjektModulSeite };
+type Seite = { typ: 'start'; tab: 'lv' | 'lb' } | { typ: 'lv'; id: string } | { typ: 'mobil'; id: string } | { typ: 'benutzer' } | { typ: 'schnittstellen' } | { typ: 'stammdaten' } | { typ: 'angebotsbuch' } | { typ: 'haftbriefe' } | { typ: 'projekt'; projektId: string; modul: ProjektModulSeite };
 
 function seiteAusUrl(): Seite {
   const q = new URLSearchParams(location.search);
+  if (q.get('mobil')) return { typ: 'mobil', id: q.get('mobil')! };
   if (q.get('lv')) return { typ: 'lv', id: q.get('lv')! };
   if (q.get('seite') === 'benutzer') return { typ: 'benutzer' };
   if (q.get('seite') === 'schnittstellen') return { typ: 'schnittstellen' };
@@ -63,7 +65,7 @@ export function App() {
 
   const setSeite = (s: Seite) => {
     setSeiteState(s);
-    const q = s.typ === 'lv' ? `?lv=${s.id}` : s.typ === 'projekt' ? `?projekt=${s.projektId}&modul=${s.modul}` : s.typ === 'benutzer' ? '?seite=benutzer' : s.typ === 'schnittstellen' ? '?seite=schnittstellen' : s.typ === 'stammdaten' ? '?seite=stammdaten' : s.typ === 'angebotsbuch' ? '?seite=angebotsbuch' : s.typ === 'haftbriefe' ? '?seite=haftbriefe' : s.tab === 'lb' ? '?seite=lb' : location.pathname;
+    const q = s.typ === 'lv' ? `?lv=${s.id}` : s.typ === 'mobil' ? `?mobil=${s.id}` : s.typ === 'projekt' ? `?projekt=${s.projektId}&modul=${s.modul}` : s.typ === 'benutzer' ? '?seite=benutzer' : s.typ === 'schnittstellen' ? '?seite=schnittstellen' : s.typ === 'stammdaten' ? '?seite=stammdaten' : s.typ === 'angebotsbuch' ? '?seite=angebotsbuch' : s.typ === 'haftbriefe' ? '?seite=haftbriefe' : s.tab === 'lb' ? '?seite=lb' : location.pathname;
     history.replaceState(null, '', q);
   };
 
@@ -119,7 +121,9 @@ export function App() {
 
   return (
     <BenutzerContext.Provider value={status.anmeldungAktiv ? benutzer : null}>
-      {seite.typ === 'lv' ? (
+      {seite.typ === 'mobil' ? (
+        <MobilAufmass id={seite.id} onDesktop={() => setSeite({ typ: 'lv', id: seite.id })} />
+      ) : seite.typ === 'lv' ? (
         <LvEditor key={seite.id} id={seite.id} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} onOpen={(id) => setSeite({ typ: 'lv', id })} />
       ) : (
         <div className={`start${EINGEBETTET ? ' eingebettet' : ''}`}>

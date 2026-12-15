@@ -21,3 +21,24 @@ describe('Skizzen zeichnen', () => {
     expect(svg).toContain('>10,00</text>');
   });
 });
+
+describe('mobile Aufmaßerfassung', () => {
+  it('wendet gesammelte Operationen idempotent auf den Serverstand an', async () => {
+    const { aufmassOperationenAnwenden, neuesAufmassblatt, createLv } = await import('../src/index.js');
+    const lv = createLv();
+    neuesAufmassblatt(lv, { bezeichnung: 'vorhanden' }); // Blatt 0001 entstand inzwischen am Server
+    const ops = [
+      { typ: 'blatt' as const, blatt: { id: 'm1', bezeichnung: 'Fundamente', bauteil: 'EG' } },
+      { typ: 'zeile' as const, blattId: 'm1', zeile: { id: 'z1', position: '011202B', formel: '3' } },
+      { typ: 'zeile' as const, blattId: 'm1', zeile: { id: 'z2', position: '011202B', formel: '2*2' } },
+      { typ: 'zeile-loeschen' as const, blattId: 'm1', zeileId: 'z1' },
+      { typ: 'zeile' as const, blattId: 'weg', zeile: { id: 'z3', position: '011202B', formel: '1' } },
+    ];
+    expect(aufmassOperationenAnwenden(lv, ops)).toEqual({ angewendet: 4, uebersprungen: ['Blatt weg gibt es nicht mehr'] });
+    aufmassOperationenAnwenden(lv, ops.slice(0, 3)); // erneut senden: keine Doppelung (z1 kommt wieder, war gelöscht)
+    const b = lv.abrechnung!.aufmassblaetter!.find((x) => x.id === 'm1')!;
+    expect(b.nr).toBe('0002');
+    expect(b.zeilen.map((z) => z.id)).toEqual(['z2', 'z1']);
+    expect(lv.abrechnung!.aufmassblaetter).toHaveLength(2);
+  });
+});
