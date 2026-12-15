@@ -25,6 +25,14 @@ export interface UmrechnenOptionen {
   lgs?: string[];
   /** Neue Währung (bei Faktor = Wechselkurs) */
   waehrung?: string;
+  /** Positionsbereich von/bis (Positionsschlüssel bzw. Anfang davon, z.B. „0112“) */
+  von?: string;
+  bis?: string;
+  /** Nur bei „prozent“: getrennte Prozentsätze je Preisanteil (Positionen mit Lohn/Sonstiges) */
+  lohnProzent?: string;
+  sonstigesProzent?: string;
+  /** Eintrag ins Umrechnungsprotokoll des LV (Standard ja) */
+  protokollieren?: boolean;
 }
 
 export interface UmrechnenProtokoll {
@@ -41,12 +49,16 @@ const SKALA = 8;
 /** Rechnet die Einheitspreise (und Preisanteile) um; ändert das LV und liefert ein Protokoll */
 export function preiseUmrechnen(lv: Leistungsverzeichnis, o: UmrechnenOptionen): UmrechnenProtokoll {
   const stellen = o.stellen ?? 2;
-  const im = [...allePositionen(lv)].filter((k) => k.pos.einheitspreis !== undefined && k.pos.einheit !== undefined && (!o.lgs?.length || o.lgs.includes(k.lg.nr)));
+  const von = o.von?.trim(), bis = o.bis?.trim();
+  const imBereich = (key: string) => (!von || key >= von) && (!bis || key.slice(0, bis.length) <= bis);
+  const im = [...allePositionen(lv)].filter((k) => k.pos.einheitspreis !== undefined && k.pos.einheit !== undefined && (!o.lgs?.length || o.lgs.includes(k.lg.nr))
+    && imBereich(positionsSchluessel(k.nr, k.pos.mfv)));
+  const getrennt = o.art === 'prozent' && (o.lohnProzent !== undefined || o.sonstigesProzent !== undefined);
   const summe = (ps = im) => ps.reduce((s, k) => s + (zaehltZurSumme(k.pos) ? toScaled(positionsbetrag(k.pos) ?? '0', 2) : 0n), 0n);
   const summeAlt = summe();
   let faktor: bigint; // skaliert mit 10^SKALA
   const eins = 10n ** BigInt(SKALA);
-  if (o.art === 'prozent') faktor = eins + divRound(toScaled(o.wert, SKALA), 100n);
+  if (o.art === 'prozent') faktor = eins + divRound(toScaled(o.wert || '0', SKALA), 100n);
   else if (o.art === 'faktor') faktor = toScaled(o.wert, SKALA);
   else {
     if (summeAlt === 0n) throw new Error('Die Summe der umzurechnenden Positionen ist 0.');
@@ -55,9 +67,19 @@ export function preiseUmrechnen(lv: Leistungsverzeichnis, o: UmrechnenOptionen):
   if (faktor <= 0n) throw new Error('Der Umrechnungsfaktor muss größer als 0 sein.');
   const um = (v: string | undefined) => (v === undefined ? undefined : fromScaled(divRound(toScaled(v, stellen) * faktor, eins), stellen));
   const zeilen: UmrechnenProtokoll['zeilen'] = [];
+  const prozentFaktor = (p?: string) => (p === undefined ? faktor : eins + divRound(toScaled(p, SKALA), 100n));
+  const umMit = (v: string | undefined, f: bigint) => (v === undefined ? undefined : fromScaled(divRound(toScaled(v, stellen) * f, eins), stellen));
   for (const k of im) {
     const alt = normalizeDecimal(k.pos.einheitspreis)!;
     const altGb = positionsbetrag(k.pos);
+    if (getrennt && k.pos.preisanteilLohn !== undefined && k.pos.preisanteilSonstiges !== undefined) {
+      k.pos.preisanteilLohn = umMit(k.pos.preisanteilLohn, prozentFaktor(o.lohnProzent));
+      k.pos.preisanteilSonstiges = umMit(k.pos.preisanteilSonstiges, prozentFaktor(o.sonstigesProzent));
+      k.pos.einheitspreis = fromScaled(toScaled(k.pos.preisanteilLohn!, stellen) + toScaled(k.pos.preisanteilSonstiges!, stellen), stellen);
+      k.pos.pospreis = undefined;
+      zeilen.push({ key: positionsSchluessel(k.nr, k.pos.mfv), stichwort: stichwortVon(k.pos), menge: normalizeDecimal(k.pos.menge), alt, neu: k.pos.einheitspreis, altGb, neuGb: positionsbetrag(k.pos) });
+      continue;
+    }
     k.pos.einheitspreis = um(k.pos.einheitspreis);
     k.pos.preisanteilLohn = um(k.pos.preisanteilLohn);
     k.pos.preisanteilSonstiges = um(k.pos.preisanteilSonstiges);
@@ -68,8 +90,22 @@ export function preiseUmrechnen(lv: Leistungsverzeichnis, o: UmrechnenOptionen):
     k.pos.pospreis = undefined;
     zeilen.push({ key: positionsSchluessel(k.nr, k.pos.mfv), stichwort: stichwortVon(k.pos), menge: normalizeDecimal(k.pos.menge), alt, neu: k.pos.einheitspreis!, altGb, neuGb: positionsbetrag(k.pos) });
   }
+  const waehrungAlt = lv.kenndaten.waehrung ?? 'EUR';
   if (o.waehrung) lv.kenndaten.waehrung = o.waehrung;
   const summeNeu = summe();
+  if (o.protokollieren !== false && zeilen.length) {
+    const teile = [
+      o.art === 'prozent' ? (getrennt ? [o.lohnProzent !== undefined && `Lohn ${o.lohnProzent} %`, o.sonstigesProzent !== undefined && `Sonstiges ${o.sonstigesProzent} %`, `ohne Anteile ${o.wert || '0'} %`].filter(Boolean).join(', ') : `${o.wert} %`)
+        : o.art === 'zielsumme' ? `Betrag umlegen auf ${o.wert}` : `Faktor ${o.wert}${o.waehrung ? ` (${waehrungAlt} → ${o.waehrung})` : ''}`,
+      o.lgs?.length ? `LG ${o.lgs.join(', ')}` : '',
+      von || bis ? `Positionen ${von ?? ''}–${bis ?? ''}` : '',
+    ].filter(Boolean);
+    (lv.umrechnungen ??= []).push({
+      id: newId('um'), datum: new Date().toISOString(), art: o.art, beschreibung: teile.join(' · ').replace(/(\d)\.(\d)/g, '$1,$2'), faktor: fromScaled(faktor, SKALA),
+      anzahl: zeilen.length, summeAlt: fromScaled(summeAlt, 2), summeNeu: fromScaled(summeNeu, 2),
+      ...(o.waehrung ? { waehrungAlt, waehrungNeu: o.waehrung } : {}),
+    });
+  }
   return {
     faktor: fromScaled(faktor, SKALA), zeilen, summeAlt: fromScaled(summeAlt, 2), summeNeu: fromScaled(summeNeu, 2),
     ...(o.art === 'zielsumme' ? { rundungsdifferenz: fromScaled(summeNeu - toScaled(o.wert, 2), 2) } : {}),
