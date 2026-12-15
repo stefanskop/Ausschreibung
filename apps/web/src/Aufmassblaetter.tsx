@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   allePositionen, bautagebuchMengenOffen, bautagebuchMengenUebernehmen, blattAuswerten, formatDecimal, FORMELKATALOG, katalogAnsatz, korrekturprotokoll, leereAbrechnung, mengenvergleich,
   neueBlattZeile, neuesAufmassblatt, newId, normalizeDecimal, positionsSchluessel, summenblatt, ungepruefteZeilen,
-  type Aufmassblatt, type AufmassblattZeile, type Bautagebuch, type OffeneBautagebuchMenge, type BlattStatus, type Leistungsverzeichnis,
+  type Aufmassblatt, type AufmassblattZeile, type Bautagebuch, type OffeneBautagebuchMenge, type BlattStatus, type Leistungsverzeichnis, type Zeichnung,
 } from '@ausschreibung/core';
 import { api } from './api';
+import { SkizzenEditor, zeichnungPng } from './SkizzenEditor';
 
 interface Props {
   lv: Leistungsverzeichnis;
@@ -180,6 +181,21 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
       }
     }
   };
+  const [zeichnen, setZeichnen] = useState<{ id?: string } | null>(null);
+  const zeichnungSpeichern = async (z: Zeichnung, titel: string) => {
+    const id = zeichnen?.id;
+    setZeichnen(null);
+    try {
+      const bild = await zeichnungPng(z);
+      aendern((b) => {
+        const vorhanden = id ? b.skizzen?.find((x) => x.id === id) : undefined;
+        if (vorhanden) Object.assign(vorhanden, { titel, bild, zeichnung: z });
+        else (b.skizzen ??= []).push({ id: newId('sk'), titel, bild, zeichnung: z });
+      });
+    } catch (e) {
+      meldung((e as Error).message, true);
+    }
+  };
   const unbekannt = (p: string) => !positionen.has(p);
 
   return (
@@ -302,6 +318,7 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
       <div className="skizzen">
         <div className="row center"><strong>Skizzen</strong>
           {!ro && <label className="btn small">Bild hinzufügen<input type="file" accept="image/*" multiple hidden onChange={(e) => { void skizzeHinzu(e.target.files); e.target.value = ''; }} /></label>}
+          {!ro && <button className="btn small" onClick={() => setZeichnen({})}>Skizze zeichnen</button>}
         </div>
         <div className="skizzen-liste">
           {(blatt.skizzen ?? []).map((s) => (
@@ -309,13 +326,18 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
               <a href={s.bild} target="_blank" rel="noreferrer"><img src={s.bild} alt={s.titel ?? 'Skizze'} /></a>
               <figcaption>
                 <input disabled={ro} defaultValue={s.titel ?? ''} placeholder="Titel" onBlur={(e) => aendern((b) => { const t = b.skizzen?.find((x) => x.id === s.id); if (t) t.titel = e.target.value.trim() || undefined; })} />
+                {!ro && s.zeichnung && <button className="btn tiny" title="Zeichnung bearbeiten" onClick={() => setZeichnen({ id: s.id })}>✎</button>}
                 {!ro && <button className="btn tiny danger" onClick={() => aendern((b) => { b.skizzen = b.skizzen?.filter((x) => x.id !== s.id); })}>×</button>}
               </figcaption>
             </figure>
           ))}
-          {!blatt.skizzen?.length && <span className="muted small">Keine Skizzen. Fotos und Pläne werden verkleinert im Blatt gespeichert und im PDF mitgedruckt.</span>}
+          {!blatt.skizzen?.length && <span className="muted small">Keine Skizzen. Fotos, Pläne und gezeichnete Skizzen werden im Blatt gespeichert und im PDF mitgedruckt.</span>}
         </div>
       </div>
+      {zeichnen && (() => {
+        const s = zeichnen.id ? blatt.skizzen?.find((x) => x.id === zeichnen.id) : undefined;
+        return <SkizzenEditor titel={s?.titel} zeichnung={s?.zeichnung} onClose={() => setZeichnen(null)} onSpeichern={(z, t) => void zeichnungSpeichern(z, t)} />;
+      })()}
     </div>
   );
 }

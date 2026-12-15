@@ -40,7 +40,7 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 - **Aufmaßblätter** mit Kopf (Bauteil, Leistungs- und Abrechnungszeitraum, Abgrenzung), Verzeichnis nach Bauteil, Zeitraum und Status
 - **Prüfung** mit Korrekturansatz, Streichen und Prüfvermerk je Zeile; Original bleibt sichtbar (PDF: durchgestrichen und rot)
 - **Summenblatt**, Mengenübernahme in die Rechnung mit Prüfpfad zum Blatt, **Mengenvergleich** mit Schwellenwert, Korrekturprotokoll
-- **Formelkatalog** (Flächen, Körper, Längen, Erdbau) und **Skizzen/Fotos** im Blatt
+- **Formelkatalog** (Flächen, Körper, Längen, Erdbau) und **Skizzen/Fotos** und gezeichnete Skizzen im Blatt
 
 **Phase 9 (Vergabe vertiefen)**
 

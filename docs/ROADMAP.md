@@ -130,7 +130,7 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
 - **Summenblatt** je Abrechnungszeitraum (PDF, Excel mit allen Zeilen und Korrekturprotokoll)
 - **Mengen aus Aufmaßblättern** in die Rechnung übernehmen (eingereicht und geprüft), **Prüfpfad** von der Rechnungsmenge zu den Blättern
 - **Mengenvergleich** Auftrag – Prognose – Aufmaß – abgerechnet mit Schwellenwert und Mehr-/Minderkosten (Excel)
-- **Formelkatalog** (19 Formeln für Flächen, Körper, Längen und Erdbau) und **Skizzen/Fotos** (verkleinert gespeichert, im PDF gedruckt)
+- **Formelkatalog** (19 Formeln für Flächen, Körper, Längen und Erdbau) und **Skizzen/Fotos** (verkleinert gespeichert, im PDF gedruckt) und **Skizzen-Zeichenwerkzeug** (Linie, Polygon, Rechteck, Kreis, Bemaßung, Text; Maßstab mit Längen-, Flächen- und Umfangsanzeige; nachträglich bearbeitbar)
 - Übernahme aus dem Bautagebuch entfällt: das Bautagebuch führt keine Mengen je Position
 
 ### Phase 11 – Rechnung ✅
@@ -297,6 +297,6 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - **IFC**: IFC-SPF (.ifc) und IFC-ZIP (.ifczip) werden gelesen; IFC-XML noch nicht.
 - **ebInterface**: nur Version 6.1; 5.0/6.0 bei Bedarf.
 - **K3-Vorgaben** (Bruttomittellohn): Standardwerte sind Beispiele und müssen gegen den aktuellen KV geprüft werden.
-- **Noch nicht umgesetzt**: Gerätefaktoren nach ÖBGL, Zeichenwerkzeug für Skizzen (derzeit Bilder/Fotos),
+- **Noch nicht umgesetzt**: Gerätefaktoren nach ÖBGL,
   mobile Aufmaßerfassung, Schnittstelle 123erfasst, EFB-Blätter (deutsches Vergaberecht), eigene Textverarbeitung
   (Dokumente kommen aus dem PM-Programm), Bauarbeitsschlüssel (BAS) im Controlling.

@@ -36,8 +36,32 @@ export interface AufmassblattZeile extends AusmassZeile {
 export interface Skizze {
   id: string;
   titel?: string;
-  /** Bild als Data-URL (JPEG/PNG) */
+  /** Bild als Data-URL (JPEG/PNG); bei gezeichneten Skizzen die gerenderte Zeichnung */
   bild: string;
+  /** Gezeichnete Skizze (bleibt bearbeitbar) */
+  zeichnung?: Zeichnung;
+}
+
+export type ZeichenTyp = 'linie' | 'polylinie' | 'rechteck' | 'kreis' | 'text' | 'masz';
+
+export interface ZeichenObjekt {
+  id: string;
+  typ: ZeichenTyp;
+  /** Punkte in Zeichnungseinheiten (Pixel); Rechteck/Kreis: zwei Eckpunkte des umschließenden Rechtecks */
+  punkte: [number, number][];
+  farbe?: string;
+  fuellung?: string;
+  staerke?: number;
+  /** Text bzw. Beschriftung der Bemaßung (sonst die Länge im Maßstab) */
+  text?: string;
+}
+
+export interface Zeichnung {
+  breite: number;
+  hoehe: number;
+  /** Meter je 100 Zeichnungseinheiten (für die Bemaßung), Standard 1 */
+  massstab?: number;
+  objekte: ZeichenObjekt[];
 }
 
 export type BlattStatus = 'offen' | 'eingereicht' | 'geprueft';
