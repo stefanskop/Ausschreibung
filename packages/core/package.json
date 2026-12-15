@@ -32,11 +32,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@xmldom/xmldom": "^0.9.12",
     "docx": "^9.16.2",
     "earcut": "^3.2.4",
     "exceljs": "^4.4.0",
-    "pdfmake": "^0.3.16"
+    "pdfmake": "^0.3.16",
+    "saxes": "^5.0.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

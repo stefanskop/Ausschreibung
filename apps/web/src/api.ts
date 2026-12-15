@@ -193,7 +193,7 @@ export const api = {
   get: (id: string) => fetch(`/api/lvs/${id}`).then(json<StoredLv>),
   create: (data: { lvCode?: string; vorhaben?: string; lvBezeichnung?: string; projektId?: string }) => post('/api/lvs', data).then(json<StoredLv>),
   importFile: (file: File, projekt?: string) =>
-    fetch(`/api/lvs/import?dateiname=${encodeURIComponent(file.name)}${projekt ? `&projekt=${encodeURIComponent(projekt)}` : ''}`, {
+    fetch(`/api/lvs/import?antwort=kurz&dateiname=${encodeURIComponent(file.name)}${projekt ? `&projekt=${encodeURIComponent(projekt)}` : ''}`, {
       method: 'POST',
       headers: { 'content-type': 'application/octet-stream' },
       body: file,

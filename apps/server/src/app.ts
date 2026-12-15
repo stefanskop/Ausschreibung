@@ -830,7 +830,7 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     return reply.code(201).send(await repo.save(lv, undefined, bearbeiter(req)));
   });
 
-  app.post<{ Querystring: { dateiname?: string; projekt?: string; externeId?: string }; Body: Buffer }>('/api/lvs/import', async (req, reply) => {
+  app.post<{ Querystring: { dateiname?: string; projekt?: string; externeId?: string; antwort?: string }; Body: Buffer }>('/api/lvs/import', async (req, reply) => {
     if (!erlaubt(req, reply, 'bearbeiter')) return;
     const dateiname = req.query.dateiname ?? 'import.onlv';
     if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ fehler: 'Datei als application/octet-stream senden' });
@@ -840,6 +840,8 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
       if (req.query.externeId?.trim()) lv.externeId = req.query.externeId.trim();
       await zuordnen(req, lv, req.query.projekt);
       const stored = await repo.save(lv, undefined, bearbeiter(req));
+      // „antwort=kurz“: nur Kopfdaten zurück – große Leistungsbücher (10 MB+) nicht noch einmal als JSON übertragen
+      if (req.query.antwort === 'kurz') return reply.code(201).send({ ...stored, lv: { id: lv.id, art: lv.art, kenndaten: lv.kenndaten }, statistik: statistik(lv) });
       return reply.code(201).send({ ...stored, statistik: statistik(lv) });
     } catch (e) {
       if (e instanceof FormatNichtUnterstuetzt) return reply.code(415).send({ fehler: e.message, format: e.format });

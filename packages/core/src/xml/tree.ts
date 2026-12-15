@@ -5,7 +5,7 @@
  * Präfix "on:". Wir arbeiten intern nur mit lokalen Namen und merken uns
  * Namespace/Präfix für den Export.
  */
-import { DOMParser } from '@xmldom/xmldom';
+import { SaxesParser, type SaxesAttributeNS } from 'saxes';
 
 export interface XmlElement {
   name: string;
@@ -39,58 +39,60 @@ export interface ParsedXml {
   rootDeclarations: Record<string, string>;
 }
 
+/**
+ * Streamender Parser (SAX): baut den Baum direkt auf, ohne vorher ein komplettes DOM anzulegen.
+ * Spart bei großen Leistungsbüchern (z.B. LB-HB, ~10 MB) ein Vielfaches an Arbeitsspeicher.
+ */
 export function parseXml(text: string): ParsedXml {
   // BOM entfernen
   if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
-  const errors: string[] = [];
-  const doc = new DOMParser({
-    onError: (level, msg) => {
-      if (level !== 'warning') errors.push(msg);
-    },
-  }).parseFromString(text, 'text/xml');
-  if (errors.length) throw new Error(`Ungültiges XML: ${errors[0]}`);
-  const rootNode = doc.documentElement;
-  if (!rootNode) throw new Error('Ungültiges XML: kein Wurzelelement');
-
+  const parser = new SaxesParser({ xmlns: true });
+  interface Offen { el: XmlElement; roh: XmlChild[] }
+  const stapel: Offen[] = [];
+  let root: XmlElement | undefined;
+  let namespace = '';
   const rootDeclarations: Record<string, string> = {};
-  for (let i = 0; i < rootNode.attributes.length; i++) {
-    const a = rootNode.attributes.item(i)!;
-    rootDeclarations[a.name] = a.value;
-  }
-  return {
-    root: convert(rootNode as unknown as Element),
-    namespace: rootNode.namespaceURI ?? '',
-    rootDeclarations,
-  };
-}
-
-function convert(el: Element): XmlElement {
-  const name = el.localName ?? el.nodeName;
-  const attrs: Record<string, string> = {};
-  for (let i = 0; i < el.attributes.length; i++) {
-    const a = el.attributes.item(i)!;
-    if (a.name === 'xmlns' || a.name.startsWith('xmlns:') || a.name.startsWith('xsi:')) continue;
-    attrs[a.localName ?? a.name] = a.value;
-  }
-  const elementNames: string[] = [];
-  for (let n = el.firstChild; n; n = n.nextSibling) if (n.nodeType === 1) elementNames.push((n as Element).localName ?? n.nodeName);
-  const mixed = isMixed(name, elementNames);
-  const children: XmlChild[] = [];
-  for (let n = el.firstChild; n; n = n.nextSibling) {
-    if (n.nodeType === 1) children.push(convert(n as Element));
-    else if (n.nodeType === 3 || n.nodeType === 4) {
-      const v = n.nodeValue ?? '';
-      if (!mixed && v.trim() === '') continue;
-      const last = children[children.length - 1];
-      if (typeof last === 'string') children[children.length - 1] = last + v;
-      else children.push(v);
+  let fehler: string | undefined;
+  parser.on('error', (e) => { if (!fehler) fehler = e.message; });
+  parser.on('opentag', (tag) => {
+    const attrs: Record<string, string> = {};
+    for (const a of Object.values(tag.attributes) as SaxesAttributeNS[]) {
+      if (!stapel.length) rootDeclarations[a.name] = a.value;
+      if (a.name === 'xmlns' || a.name.startsWith('xmlns:') || a.name.startsWith('xsi:')) continue;
+      attrs[a.local || a.name] = a.value;
     }
+    const el: XmlElement = { name: tag.local || tag.name, attrs, children: [] };
+    if (!stapel.length) { root = el; namespace = tag.uri ?? ''; }
+    else stapel[stapel.length - 1]!.roh.push(el);
+    stapel.push({ el, roh: [] });
+  });
+  const textNeu = (t: string) => { const o = stapel[stapel.length - 1]; if (o) o.roh.push(t); };
+  parser.on("text", textNeu);
+  parser.on("cdata", textNeu);
+  parser.on('closetag', () => {
+    const { el, roh } = stapel.pop()!;
+    const namen: string[] = [];
+    for (const c of roh) if (typeof c !== 'string') namen.push(c.name);
+    const mixed = isMixed(el.name, namen);
+    const children = el.children;
+    let vorher: 'text' | 'el' | undefined;
+    for (const c of roh) {
+      if (typeof c !== 'string') { children.push(c); vorher = 'el'; continue; }
+      if (!mixed && c.trim() === '') continue;
+      if (vorher === 'text') children[children.length - 1] += c;
+      else children.push(c);
+      vorher = 'text';
+    }
+    if (!mixed && children.length === 1 && typeof children[0] === 'string') children[0] = children[0].replace(/\r\n/g, '\n');
+  });
+  try {
+    parser.write(text).close();
+  } catch (e) {
+    fehler ??= (e as Error).message;
   }
-  // Nicht-gemischte Elemente mit Text: Zeilenumbrüche/Einrückung um den Text entfernen
-  if (!mixed && children.length === 1 && typeof children[0] === 'string') {
-    children[0] = children[0].replace(/\r\n/g, '\n');
-  }
-  return { name, attrs, children };
+  if (fehler) throw new Error(`Ungültiges XML: ${fehler}`);
+  if (!root) throw new Error('Ungültiges XML: kein Wurzelelement');
+  return { root, namespace, rootDeclarations };
 }
 
 // ---------------------------------------------------------------------------
