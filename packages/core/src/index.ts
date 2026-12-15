@@ -38,6 +38,7 @@ export * from './austausch.js';
 export * from './stammdaten.js';
 export * from './onre.js';
 export * from './unternehmer.js';
+export * from './stundenkontrolle.js';
 export * from './termine.js';
 export * from './ausschreibungslisten.js';
 export * from './kontrahenten.js';

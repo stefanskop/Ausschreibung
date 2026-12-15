@@ -178,6 +178,14 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
         <div className="row center">
           <h4 style={{ margin: 0 }}>K7 – Preisermittlung je Position</h4>
           <label className="inline"><input type="checkbox" checked={nurKalkuliert} onChange={(e) => setNurKalkuliert(e.target.checked)} /> nur kalkulierte</label>
+          {schreibrecht && (
+            <button className="btn small" title="Bauarbeitsschlüssel für alle angezeigten Positionen eintragen" onClick={() => {
+              const bas = prompt(`BAS für ${liste.length} angezeigte Positionen (leer = Zuordnung entfernen)`);
+              if (bas === null) return;
+              mutate((d) => { d.kalkulation ??= leereKalkulation(); for (const x of liste) { const q = (d.kalkulation.positionen[x.pos.id] ??= { komponenten: [] }); q.bas = bas.trim() || undefined; } });
+              meldung(`BAS ${bas.trim() || '(leer)'} bei ${liste.length} Positionen eingetragen.`);
+            }}>BAS eintragen …</button>
+          )}
           <span className="spacer" />
           <span className="muted small">Summe kalkuliert: {formatDecimal(summeKalk.toFixed(2))} €</span>
           {schreibrecht && !mitPa && (
@@ -195,7 +203,7 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
           <table className="grid kalk-tabelle">
             <thead>
               <tr>
-                <th>Pos.-Nr.</th><th>Kurztext</th><th>EH</th><th className="num">Menge</th><th className="num">Std/EH</th>
+                <th>Pos.-Nr.</th><th>Kurztext</th><th>EH</th><th className="num">Menge</th><th className="num">Std/EH</th><th title="Bauarbeitsschlüssel für die Stundenkontrolle">BAS</th>
                 <th className="num">Lohn</th><th className="num">Sonstiges</th><th className="num">EP kalkuliert</th>{umg && <th className="num" title="Einheitspreis nach Umlagen">EP nach Umlage</th>}<th className="num">EP im LV</th>
               </tr>
             </thead>
@@ -211,6 +219,10 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
                     <td className="num">{formatDecimal(x.pos.menge)}</td>
                     <td className="num" onClick={(ev) => ev.stopPropagation()}>
                       <Zahl disabled={!schreibrecht} wert={p?.aufwandswert} placeholder="–" onChange={(v) => posAendern(x.pos.id, (q) => { q.aufwandswert = v; })} />
+                    </td>
+                    <td onClick={(ev) => ev.stopPropagation()}>
+                      <input className="bas-feld" disabled={!schreibrecht} defaultValue={p?.bas ?? ''} key={p?.bas ?? ''} placeholder="–" aria-label={`BAS ${positionsSchluessel(x.nr, x.pos.mfv)}`}
+                        onBlur={(ev) => { const v = ev.target.value.trim() || undefined; if (v !== p?.bas) posAendern(x.pos.id, (q) => { q.bas = v; }); }} />
                     </td>
                     <td className="num">{e ? formatDecimal(e.lohn) : ''}</td>
                     <td className="num">{e ? formatDecimal(e.sonstiges) : ''}{p?.komponenten.length ? <span className="muted small"> ({p.komponenten.length})</span> : null}</td>

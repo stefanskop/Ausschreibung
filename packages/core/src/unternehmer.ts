@@ -265,6 +265,31 @@ export interface Controlling {
   stichtag?: string;
   /** Leistungsbewertung zum Stichtag (Bauerlös für die Buchhaltung) */
   bewertung?: Leistungsbewertungsdaten;
+  /** Bauarbeitsschlüssel-Tabelle (Tätigkeiten für die Stundenkontierung) */
+  basTabelle?: BasSchluessel[];
+  /** Erfasste Ist-Stunden je BAS (Stundenberichte) */
+  basStunden?: BasStunden[];
+}
+
+export interface BasSchluessel {
+  /** Nummer 0–9999; 0 = nicht zugeordnet */
+  nr: string;
+  bezeichnung: string;
+  anmerkung?: string;
+}
+
+export interface BasStunden {
+  id: string;
+  bas: string;
+  /** Datum (ISO) oder Monat (JJJJ-MM) */
+  datum?: string;
+  /** Leistungszeitraum (Rechnungsnummer) */
+  lz?: number;
+  bauteil?: string;
+  stunden: string;
+  text?: string;
+  /** Herkunft, z.B. „btb:<Eintrag>:<Zeile>“ bei Übernahme aus dem Bautagebuch */
+  herkunft?: string;
 }
 
 export interface Leistungsbewertungsdaten {

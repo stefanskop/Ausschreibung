@@ -83,6 +83,8 @@ export interface Komponente {
 export interface PositionsKalkulation {
   /** Aufwandswert in Stunden je Einheit */
   aufwandswert?: string;
+  /** Bauarbeitsschlüssel (BAS) für die Stundenkontrolle; leer = nicht zugeordnet */
+  bas?: string;
   komponenten: Komponente[];
   anmerkung?: string;
 }
