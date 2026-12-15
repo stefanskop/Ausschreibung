@@ -154,6 +154,9 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
   Blattnavigation (erstes/vorheriges/n von N/nächstes/letztes), Zeilennummern, Pos-Nummer und Ansatzformel
 - **Menüzeile** Projekt, Bearbeiten, Anzeigen, Rechnen, Drucken, Extras mit Untermenüs (z.B. Bearbeiten › Leistungsverzeichnis,
   Drucken › Preisvergleich, Extras › Datenaustausch)
+- **LV drucken** als Dialog: Drucktitel, Mengenbasis (LV/Prognose), Druckumfang (mit/ohne/nur Zusammenstellung, LG-Auswahl),
+  Druckmaske (mit/ohne Preise), Deckblatt, Lang-/Kurztext, Sprache, Nr. der ersten Seite, Leer-LV, Mengenberechnung,
+  Variantenzusammenstellung, Inhaltsverzeichnis, Seitenumbruch je LG/ULG
 - **Prognosemenge erfassen** als eigene Tabellenansicht; bisherige Baumansicht bleibt als **LV-Explorer**
 - Aufgabenleiste mit **Quick Info** je Bereich (Ausschreiben, Abrechnen, Verwalten) und Bereich **Verknüpfen**
   (externe Tabellenkalkulation/Textverarbeitung, GAEB)
