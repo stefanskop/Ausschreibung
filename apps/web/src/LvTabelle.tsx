@@ -77,8 +77,8 @@ export function LvTabelle(p: Props) {
   }, [posId]);
 
   const setSpalten = (s: Record<Spaltengruppe, boolean>) => { setSpaltenState(s); localStorage.setItem('ausschreibung.lvtabelle.spalten', JSON.stringify(s)); };
-  const lgVon = (i: number) => { for (let j = i; j >= 0; j--) if (zeilen[j]!.art === 'lg') return zeilen[j]!.id; return undefined; };
-  const ulgVon = (i: number) => { for (let j = i; j >= 0; j--) if (zeilen[j]!.art === 'ulg') return zeilen[j]!.id; return undefined; };
+  const lgVon = (i: number) => { for (let j = i; j >= 0; j--) if (zeilen[j]?.art === 'lg') return zeilen[j]!.id; return undefined; };
+  const ulgVon = (i: number) => { for (let j = i; j >= 0; j--) if (zeilen[j]?.art === 'ulg') return zeilen[j]!.id; return undefined; };
   const gehe = (i: number, melden = true) => {
     const n = Math.max(0, Math.min(zeilen.length - 1, i));
     setAktiv(n);

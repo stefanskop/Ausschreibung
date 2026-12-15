@@ -48,6 +48,8 @@ import {
   epAufteilen,
   epAusAnteilen,
   hatPreisanteile,
+  type LbAuswahl,
+  type UebernahmeOptionen,
 } from '@ausschreibung/core';
 import { api, ApiError, VERBINDUNG, type LvEvent, type Projekt } from './api';
 import { RichTextView } from './RichTextView';
@@ -60,6 +62,7 @@ import { QuickInfo, type QuickInfoBereich } from './QuickInfo';
 import { LvDruckDialog } from './LvDruckDialog';
 import { RechnungDruckDialog } from './RechnungDruckDialog';
 import { PreisspiegelDruckDialog } from './PreisspiegelDruckDialog';
+import { Ausschreibung, VorlageGenerierenDialog } from './Ausschreibung';
 import { LvUmrechnenDialog, UmrechnungsprotokollDialog } from './LvUmrechnenDialog';
 import { Planung } from './Planung';
 import { Vergabe } from './Vergabe';
@@ -111,13 +114,14 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const [pruefung, setPruefung] = useState<DatentraegerBericht | null>(null);
   const [markiert, setMarkiert] = useState<Set<string>>(new Set());
   const anker = useRef<string | null>(null);
-  const [ansicht, setAnsicht] = useState<'quickinfo' | 'tabelle' | 'lv' | 'kenndaten' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer' | 'planung'>('tabelle');
+  const [ansicht, setAnsicht] = useState<'quickinfo' | 'tabelle' | 'lv' | 'ausschreibung' | 'kenndaten' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer' | 'planung'>('tabelle');
   const [qiBereich, setQiBereich] = useState<QuickInfoBereich>('ausschreiben');
   const [prognoseModus, setPrognoseModus] = useState(false);
   const [rechnungDruck, setRechnungDruck] = useState(false);
   const [psDruck, setPsDruck] = useState(false);
   const [umrechnen, setUmrechnen] = useState<null | 'prozent' | 'waehrung'>(null);
   const [umProtokoll, setUmProtokoll] = useState(false);
+  const [generieren, setGenerieren] = useState<null | 'stoffgruppen' | 'einheitspreise'>(null);
   const [druckDialog, setDruckDialog] = useState<null | { preise?: boolean; kurz?: boolean; mengenberechnung?: boolean }>(null);
   const [detailAn, setDetailAn] = useState(() => localStorage.getItem('ausschreibung.lvtabelle.detail') === '1');
   const [abrAnsicht, setAbrAnsicht] = useState<AbrechnungAnsicht | undefined>();
@@ -454,6 +458,14 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
     if (dirty) setMeldung({ text: 'Hinweis: Druck verwendet den zuletzt gespeicherten Stand.', fehler: true });
     window.open(api.exportUrl(lv.id, f, q), '_blank');
   };
+  const vorlageUebernehmen = async (lbId: string, auswahl: LbAuswahl[], optionen: UebernahmeOptionen) => {
+    let v = version;
+    if (dirty) { const s = await api.save(lv, version); v = s.version; }
+    const r = await api.uebernahme(lv.id, lbId, auswahl, v, optionen);
+    setLv(r.lv); setVersion(r.version); setDirty(false);
+    const mitMengen = optionen.mengen || optionen.mengenermittlung || Object.keys(optionen.mengenJePosition ?? {}).length;
+    setMeldung({ text: `${r.ergebnis.neuePositionen.length} Position(en) übernommen${r.ergebnis.bereitsVorhanden.length ? `, ${r.ergebnis.bereitsVorhanden.length} waren bereits vorhanden` : ''}${mitMengen ? '.' : '. Bitte Mengen eintragen.'}` });
+  };
   const ein = (id: string, text: string, onClick: () => void, aktiv = false, titel?: string) => ({ id, text, onClick, aktiv, titel });
   const quick = (b: QuickInfoBereich) => ein(`quick-${b}`, 'Quick Info', () => { setAnsicht('quickinfo'); setQiBereich(b); }, ansicht === 'quickinfo' && qiBereich === b, 'Kennzahlen und Stand auf einen Blick');
   const letzteRechnung = lv.abrechnung?.rechnungen.reduce((m, r) => Math.max(m, r.nr), 0) ?? 0;
@@ -461,11 +473,10 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
     { id: 'ausschreiben', titel: istLb ? 'Leistungsbuch' : 'Ausschreiben', symbol: '✎', eintraege: [
       quick('ausschreiben'),
       ein('projektdaten', 'Allgemeine Projektdaten', zeige('kenndaten'), ansicht === 'kenndaten'),
-      ...(istAusschreibung ? [ein('ausschreibung', 'Ausschreibung', zeige('vergabe'), false, 'Bieter, Angebotsfrist, Angebotsöffnung')] : []),
+      ...(!istLb ? [ein('ausschreibung', 'Ausschreibung', zeige('ausschreibung'), ansicht === 'ausschreibung', 'Positionen aus Leistungsbüchern und Vorlageprojekten übernehmen')] : []),
       ein('tabelle', istLb ? 'Leistungsbuch bearbeiten' : 'LV bearbeiten', () => { setAnsicht('tabelle'); setPrognoseModus(false); }, ansicht === 'tabelle' && !prognoseModus, 'Tabellenansicht mit allen Spalten (F9: Positionsdetail)'),
       ein('lv', 'LV-Explorer', zeige('lv'), ansicht === 'lv', 'Gliederungsbaum, Positionsliste und Detail nebeneinander'),
       ...(!istLb ? [ein('prognose', 'Prognosemenge erfassen', () => { setAnsicht('tabelle'); setPrognoseModus(true); }, ansicht === 'tabelle' && prognoseModus, 'Erwartete Mengen für Preisspiegel und Kostenprognose')] : []),
-      ...(!istLb && schreibrecht ? [ein('vorlage', 'Aus Leistungsbuch oder Vorlage …', () => { setAnsicht('lv'); setLbDialog(true); })] : []),
       ...(!istLb ? [ein('zusammenstellung', 'Zusammenstellung', zeige('zusammenstellung'), ansicht === 'zusammenstellung')] : []),
       ein('drucken', istLb ? 'Leistungsbuch drucken' : 'LV drucken', () => setDruckDialog({})),
       ...(istAusschreibung ? [
@@ -522,9 +533,16 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
     ] },
     { titel: 'Bearbeiten', punkte: [
       { text: 'Allgemeine Projektdaten', onClick: zeige('kenndaten') },
-      istAusschreibung && { text: 'Ausschreibung', trenner: true, unter: [punkt('ausschreibung', 'Bieter und Angebotsöffnung'), { text: 'Fehlerprotokoll', onClick: () => setPruefung(datentraegerPruefen(lv)) }] },
-      { text: istLb ? 'Leistungsbuch' : 'Leistungsverzeichnis', trenner: !istAusschreibung, unter: [
-        punkt('tabelle'), punkt('lv'), punkt('prognose'), punkt('vorlage'), punkt('zusammenstellung'),
+      !istLb && { text: 'Ausschreibung', trenner: true, unter: [
+        punkt('ausschreibung'),
+        { text: 'Fehlerprotokoll', onClick: () => setPruefung(datentraegerPruefen(lv)) },
+        { text: 'HG/OG Nummern ändern', gesperrt: true },
+        { text: 'Langtexte generieren', trenner: true, gesperrt: true },
+        { text: 'Stoffgruppen generieren', gesperrt: !schreibrecht, onClick: () => setGenerieren('stoffgruppen') },
+        { text: 'Einheitspreise generieren', gesperrt: !schreibrecht, onClick: () => setGenerieren('einheitspreise') },
+      ] },
+      { text: istLb ? 'Leistungsbuch' : 'Leistungsverzeichnis', trenner: istLb, unter: [
+        punkt('tabelle'), punkt('lv'), punkt('prognose'), punkt('zusammenstellung'),
         { text: 'Rückgängig', kurz: 'Strg+Z', trenner: true, gesperrt: !schreibrecht || !vergangen.current.length, onClick: rueckgaengig },
         { text: 'Wiederherstellen', kurz: 'Strg+Y', gesperrt: !schreibrecht || !zukunft.current.length, onClick: wiederherstellen },
         { text: 'Kopieren', kurz: 'Strg+C', trenner: true, gesperrt: !lvAktion || !anzahlMarkiert, onClick: aktionKopieren },
@@ -698,6 +716,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
           }}>Änderungen zusammenführen</button>
         </div>
       )}
+      {generieren && <VorlageGenerierenDialog lv={lv} art={generieren} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onClose={() => setGenerieren(null)} />}
       {umrechnen && <LvUmrechnenDialog lv={lv} art={umrechnen} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onClose={() => setUmrechnen(null)} />}
       {umProtokoll && <UmrechnungsprotokollDialog lv={lv} schreibrecht={schreibrecht} mutate={mutate} onClose={() => setUmProtokoll(false)} />}
       {psDruck && <PreisspiegelDruckDialog lv={lv} dirty={dirty} onClose={() => setPsDruck(false)} />}
@@ -707,14 +726,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
         <LeistungsbuchDialog
           lv={lv}
           onClose={() => setLbDialog(false)}
-          onUebernehmen={async (lbId, auswahl, optionen) => {
-            let v = version;
-            if (dirty) { const s = await api.save(lv, version); v = s.version; }
-            const r = await api.uebernahme(lv.id, lbId, auswahl, v, optionen);
-            setLv(r.lv); setVersion(r.version); setDirty(false);
-            setMeldung({ text: `${r.ergebnis.neuePositionen.length} Position(en) übernommen${r.ergebnis.bereitsVorhanden.length ? `, ${r.ergebnis.bereitsVorhanden.length} waren bereits vorhanden` : ''}${optionen.mengen || optionen.mengenermittlung ? '.' : '. Bitte Mengen eintragen.'}` });
-            setLbDialog(false);
-          }}
+          onUebernehmen={async (lbId, auswahl, optionen) => { await vorlageUebernehmen(lbId, auswahl, optionen); setLbDialog(false); }}
         />
       )}
       {gruppeDialog && (
@@ -777,6 +789,9 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       )}
       {ansicht === 'unternehmer' && (
         <Unternehmer lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} teil={unTeil} onTeil={setUnTeil} />
+      )}
+      {ansicht === 'ausschreibung' && (
+        <Ausschreibung lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onUebernehmen={vorlageUebernehmen} />
       )}
       {ansicht === 'werkzeuge' && (
         <Werkzeuge lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} springen={springen} />

@@ -168,6 +168,10 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
 - **Leistungsverzeichnis umrechnen** (Rechnen-Menü): Prozent-/Pauschalumrechnung (gesamt, getrennt nach Lohn/Sonstiges,
   Betrag umlegen) und Währungsumrechnung mit Bereich (LV, LGs, Positionen von/bis), Rundung und Vorschau;
   **LV Umrechnungsprotokoll** unter Anzeigen
+- **Ausschreibung** (Register Vorlage / Positionen / Optionen): Positionen aus Leistungsbüchern und Vorlageprojekten
+  markieren (P), Mengen direkt erfassen, Übernahmeoptionen (Kalkulation, Preise, Menge, Mengenberechnung, Langtexte,
+  Stoffgruppen, Lückeninhalte, wesentliche Positionen), LV zusammenfügen; Bearbeiten › Ausschreibung mit
+  Fehlerprotokoll, Stoffgruppen generieren und Einheitspreise generieren
 - **Prognosemenge erfassen** als eigene Tabellenansicht; bisherige Baumansicht bleibt als **LV-Explorer**
 - Aufgabenleiste mit **Quick Info** je Bereich (Ausschreiben, Abrechnen, Verwalten) und Bereich **Verknüpfen**
   (externe Tabellenkalkulation/Textverarbeitung, GAEB)

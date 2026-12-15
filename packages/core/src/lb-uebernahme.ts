@@ -5,7 +5,8 @@
  * Vorbemerkungen aus dem Leistungsbuch angelegt; die Positionsnummern bleiben
  * erhalten (Standardpositionen dürfen nicht umnummeriert werden).
  */
-import { newId, type Grundtextnummer, type Leistungsverzeichnis, type Position } from './model.js';
+import { allePositionen } from './lv-ops.js';
+import { newId, type Grundtextnummer, type Leistungsverzeichnis, type Position, type RichText } from './model.js';
 
 export interface LbAuswahl {
   /** Grundtextnummer-ID im Leistungsbuch */
@@ -33,6 +34,16 @@ export interface UebernahmeOptionen {
   langtexte?: boolean;
   /** Vorbemerkungen neu angelegter Gruppen mitnehmen (Standard: ja) */
   vorbemerkungen?: boolean;
+  /** Kalkulationsansätze der Vorlage mitnehmen (nur aus LVs) */
+  kalkulation?: boolean;
+  /** Stoffgruppen mitnehmen (Standard: ja) */
+  stoffgruppen?: boolean;
+  /** Inhalte der Ausschreiberlücken mitnehmen (Standard: ja) */
+  lueckeninhalte?: boolean;
+  /** Kennzeichnung „wesentliche Position“ mitnehmen (Standard: ja) */
+  wesentliche?: boolean;
+  /** Mengen je Vorlage-Positions-ID (in der Auswahl erfasste LV-Menge; hat Vorrang) */
+  mengenJePosition?: Record<string, string>;
 }
 
 export function uebernehmeAusLeistungsbuch(lv: Leistungsverzeichnis, lb: Leistungsverzeichnis, auswahl: LbAuswahl[], o: UebernahmeOptionen = {}): UebernahmeErgebnis {
@@ -81,7 +92,14 @@ export function uebernehmeAusLeistungsbuch(lv: Leistungsverzeichnis, lb: Leistun
         ergebnis.bereitsVorhanden.push(nr);
         continue;
       }
-      gt.positionen.push(alsLvPosition(p, o, lb.art !== 'leistungsbuch'));
+      const neu = alsLvPosition(p, o, lb.art !== 'leistungsbuch');
+      const m = o.mengenJePosition?.[p.id];
+      if (m !== undefined && neu.einheit !== undefined) { neu.menge = m; delete neu.mengenermittlung; }
+      if (o.kalkulation && lb.art !== 'leistungsbuch' && lb.kalkulation?.positionen[p.id]) {
+        lv.kalkulation ??= structuredClone({ ...lb.kalkulation, positionen: {} });
+        lv.kalkulation.positionen[neu.id] = clone(lb.kalkulation.positionen[p.id])!;
+      }
+      gt.positionen.push(neu);
       ergebnis.neuePositionen.push(nr);
     }
     gt.positionen.sort((x, y) => (x.ftnr ?? '').localeCompare(y.ftnr ?? ''));
@@ -114,6 +132,9 @@ function alsLvPosition(p: Position, o: UebernahmeOptionen = {}, ausLv = false): 
   pos.extra = nurLvElemente(pos.extra);
   pos.extraOuter = nurLvElemente(pos.extraOuter);
   if (o.langtexte === false) pos.langtext = undefined;
+  if (o.stoffgruppen === false) delete pos.stoffgruppe;
+  if (o.wesentliche === false && pos.positionsart === 'wesentlicheposition') pos.positionsart = 'normalposition';
+  if (o.lueckeninhalte === false && pos.langtext) pos.langtext = lueckenLeeren(pos.langtext);
   if (ausLv) {
     if (!o.preise) { delete pos.einheitspreis; delete pos.preisanteilLohn; delete pos.preisanteilSonstiges; delete pos.pospreis; }
     if (!o.mengenermittlung) delete pos.mengenermittlung;
@@ -128,6 +149,41 @@ function alsLvPosition(p: Position, o: UebernahmeOptionen = {}, ausLv = false): 
     pos.nichtAngeboten ??= true;
   }
   return pos;
+}
+
+/** Leert die Inhalte der Ausschreiberlücken (die Lücke selbst bleibt) */
+function lueckenLeeren(t: RichText): RichText {
+  return t.map((n) => (typeof n === 'string' ? n : n.tag === 'al' ? { ...n, children: [] } : { ...n, children: lueckenLeeren(n.children) }));
+}
+
+/**
+ * „Stoffgruppen generieren“ bzw. „Einheitspreise generieren“: übernimmt Stoffgruppe bzw. Einheitspreis
+ * (mit Preisanteilen) aus gleichnummerigen Positionen eines Vorlage-LV.
+ */
+export function ausVorlageGenerieren(
+  lv: Leistungsverzeichnis, vorlage: Leistungsverzeichnis, art: 'stoffgruppen' | 'einheitspreise', o: { ueberschreiben?: boolean } = {},
+): { gesetzt: number; ohneVorlage: number } {
+  const quelle = new Map<string, Position>();
+  for (const k of allePositionen(vorlage)) quelle.set(k.nr, k.pos);
+  let gesetzt = 0, ohneVorlage = 0;
+  for (const k of allePositionen(lv)) {
+    if (k.pos.einheit === undefined) continue;
+    const q = quelle.get(k.nr);
+    if (art === 'stoffgruppen') {
+      if (k.pos.stoffgruppe && !o.ueberschreiben) continue;
+      if (!q?.stoffgruppe) { ohneVorlage++; continue; }
+      k.pos.stoffgruppe = q.stoffgruppe;
+    } else {
+      if (k.pos.einheitspreis !== undefined && !o.ueberschreiben) continue;
+      if (q?.einheitspreis === undefined || q.einheit !== k.pos.einheit) { ohneVorlage++; continue; }
+      k.pos.einheitspreis = q.einheitspreis;
+      k.pos.preisanteilLohn = q.preisanteilLohn;
+      k.pos.preisanteilSonstiges = q.preisanteilSonstiges;
+      k.pos.pospreis = undefined;
+    }
+    gesetzt++;
+  }
+  return { gesetzt, ohneVorlage };
 }
 
 export function findGrundtext(lv: Leistungsverzeichnis, gtId: string) {

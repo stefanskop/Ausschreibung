@@ -1,0 +1,314 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  allePositionen, ausVorlageGenerieren, formatDecimal, kurztextVon, lvEinfuegen, normalizeDecimal, toPlainText,
+  type LbAuswahl, type Leistungsverzeichnis, type UebernahmeOptionen,
+} from '@ausschreibung/core';
+import { api, type LvSummary } from './api';
+
+/**
+ * „Ausschreibung“: Positionen aus Vorlageprojekten (Leistungsbücher oder frühere LVs) markieren, Mengen erfassen
+ * und ins LV übernehmen. Register 1 – Vorlage, 2 – Positionen, 3 – Optionen wie im Ausschreibungsfenster.
+ */
+const zahl = (v: string) => normalizeDecimal(v.trim().replace(/\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
+const lvName = (x: LvSummary) => [x.lvCode, x.lvBezeichnung, x.vorhaben && `(${x.vorhaben})`].filter(Boolean).join(' ') || x.id;
+const erste = (t: string, n = 90) => { const z = t.split(/\r?\n/).map((x) => x.trim()).find(Boolean) ?? ''; return z.length > n ? `${z.slice(0, n - 1)}…` : z; };
+
+const VORLAGEN = 'ausschreibung.vorlagen';
+const OPTIONEN = 'ausschreibung.uebernahmeoptionen';
+interface Optionen {
+  gruppenMarkieren: boolean; kalkulation: boolean; preise: boolean; mengen: boolean; mengenermittlung: boolean; langtexte: boolean;
+  vorbemerkungen: boolean; stoffgruppen: boolean; lueckeninhalte: boolean; wesentliche: boolean;
+}
+const STANDARD: Optionen = { gruppenMarkieren: true, kalkulation: true, preise: true, mengen: true, mengenermittlung: false, langtexte: true, vorbemerkungen: true, stoffgruppen: true, lueckeninhalte: false, wesentliche: false };
+const lies = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? { ...d, ...JSON.parse(v) } : d; } catch { return d; } };
+
+type Zeile =
+  | { art: 'lg' | 'ulg'; id: string; nr: string; text: string; positionen: string[] }
+  | { art: 'gp'; id: string; nr: string; text: string; positionen: string[] }
+  | { art: 'pos'; id: string; nr: string; text: string; gtId: string; einheit?: string; menge?: string };
+
+type Props = {
+  lv: Leistungsverzeichnis;
+  schreibrecht: boolean;
+  mutate: (fn: (d: Leistungsverzeichnis) => void) => boolean;
+  meldung: (text: string, fehler?: boolean) => void;
+  onUebernehmen: (vorlageId: string, auswahl: LbAuswahl[], optionen: UebernahmeOptionen) => Promise<void>;
+};
+
+export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen }: Props) {
+  const [register, setRegister] = useState<1 | 2 | 3>(1);
+  const [alle, setAlle] = useState<LvSummary[]>([]);
+  const [vorlagen, setVorlagen] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(VORLAGEN) ?? '[]'); } catch { return []; } });
+  const [aktivId, setAktivId] = useState<string | null>(null);
+  const [vorlage, setVorlage] = useState<Leistungsverzeichnis | null>(null);
+  const [laedt, setLaedt] = useState(false);
+  const [o, setO] = useState<Optionen>(() => lies(OPTIONEN, STANDARD));
+  const [offen, setOffen] = useState<Set<string>>(new Set());
+  const [markiert, setMarkiert] = useState<Set<string>>(new Set());
+  const [mengen, setMengen] = useState<Record<string, string>>({});
+  const [suche, setSuche] = useState('');
+  const [aktZeile, setAktZeile] = useState(0);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => { api.list().then((l) => setAlle(l.filter((x) => x.id !== lv.id))).catch(() => setAlle([])); }, [lv.id]);
+  useEffect(() => { localStorage.setItem(VORLAGEN, JSON.stringify(vorlagen)); }, [vorlagen]);
+  useEffect(() => { localStorage.setItem(OPTIONEN, JSON.stringify(o)); }, [o]);
+  useEffect(() => { if (!aktivId && vorlagen.length) setAktivId(vorlagen[0]!); }, [vorlagen, aktivId]);
+  useEffect(() => {
+    setVorlage(null); setMarkiert(new Set()); setMengen({}); setOffen(new Set());
+    if (!aktivId) return;
+    setLaedt(true);
+    api.get(aktivId).then((s) => {
+      setVorlage(s.lv);
+      // kleine Vorlagen ganz aufklappen, große (Leistungsbücher) nur bis zur LG
+      if ([...allePositionen(s.lv)].length <= 400) setOffen(new Set(s.lv.leistungsgruppen.flatMap((g) => [g.id, ...g.ulgs.map((u) => u.id)])));
+    }).catch((e) => meldung((e as Error).message, true)).finally(() => setLaedt(false));
+  }, [aktivId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const name = (id: string) => { const x = alle.find((a) => a.id === id); return x ? lvName(x) : id; };
+  const imLv = useMemo(() => new Set([...allePositionen(lv)].map((k) => k.nr)), [lv]);
+
+  /** Alle Zeilen der Vorlage (ohne Auf-/Zuklappen) */
+  const baum = useMemo(() => {
+    const out: (Zeile & { eltern: string[] })[] = [];
+    if (!vorlage) return out;
+    for (const lg of vorlage.leistungsgruppen) {
+      const lgPos: string[] = [];
+      out.push({ art: 'lg', id: lg.id, nr: lg.nr, text: lg.ueberschrift ?? '', positionen: lgPos, eltern: [] });
+      for (const ulg of lg.ulgs) {
+        const ulgPos: string[] = [];
+        out.push({ art: 'ulg', id: ulg.id, nr: `${lg.nr}${ulg.nr}`, text: ulg.ueberschrift ?? '', positionen: ulgPos, eltern: [lg.id] });
+        for (const gt of ulg.grundtexte) {
+          const geteilt = gt.positionen.some((p) => p.typ === 'folgeposition');
+          const gtPos = gt.positionen.map((p) => p.id);
+          lgPos.push(...gtPos); ulgPos.push(...gtPos);
+          if (geteilt) out.push({ art: 'gp', id: gt.id, nr: `${lg.nr}${ulg.nr}${gt.nr}`, text: erste(toPlainText(gt.grundtext?.langtext)), positionen: gtPos, eltern: [lg.id, ulg.id] });
+          for (const p of gt.positionen) out.push({ art: 'pos', id: p.id, nr: `${lg.nr}${ulg.nr}${gt.nr}${p.ftnr ?? ''}`, text: kurztextVon(p), gtId: gt.id, einheit: p.einheit, menge: p.menge, eltern: [lg.id, ulg.id] });
+        }
+      }
+    }
+    return out;
+  }, [vorlage]);
+
+  const zeilen = useMemo(() => {
+    const q = suche.trim().toLowerCase();
+    if (q) {
+      const treffer = baum.filter((z) => z.art === 'pos' && `${z.nr} ${z.text}`.toLowerCase().includes(q));
+      const ids = new Set(treffer.flatMap((z) => z.eltern));
+      return baum.filter((z) => (z.art === 'pos' ? treffer.includes(z) : ids.has(z.id) || (z.art === 'gp' && treffer.some((t) => t.art === 'pos' && t.gtId === z.id)))).slice(0, 3000);
+    }
+    return baum.filter((z) => z.eltern.every((e) => offen.has(e))).slice(0, 3000);
+  }, [baum, offen, suche]);
+
+  const markierenAus = (ids: string[], an: boolean) => setMarkiert((m) => { const n = new Set(m); for (const i of ids) (an ? n.add(i) : n.delete(i)); return n; });
+  const umschalten = (z: Zeile) => {
+    if (!schreibrecht) return;
+    if (z.art === 'pos') markierenAus([z.id], !markiert.has(z.id));
+    else markierenAus(z.positionen, !z.positionen.every((i) => markiert.has(i)));
+  };
+  const gruppenStatus = (z: Zeile) => {
+    if (z.art === 'pos') return markiert.has(z.id) ? 'voll' : '';
+    const n = z.positionen.filter((i) => markiert.has(i)).length;
+    if (!n) return '';
+    if (n === z.positionen.length) return 'voll';
+    return o.gruppenMarkieren ? 'teil' : '';
+  };
+  const klappen = (id: string) => setOffen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const alleAuf = (auf: boolean) => setOffen(auf && vorlage ? new Set(vorlage.leistungsgruppen.flatMap((g) => [g.id, ...g.ulgs.map((u) => u.id)])) : new Set());
+  const springe = (richtung: -1 | 1 | 'erste' | 'letzte') => {
+    const idx = zeilen.map((z, i) => (gruppenStatus(z) === 'voll' && z.art === 'pos' ? i : -1)).filter((i) => i >= 0);
+    if (!idx.length) return;
+    const ziel = richtung === 'erste' ? idx[0]! : richtung === 'letzte' ? idx[idx.length - 1]! : richtung === 1 ? idx.find((i) => i > aktZeile) ?? idx[0]! : [...idx].reverse().find((i) => i < aktZeile) ?? idx[idx.length - 1]!;
+    setAktZeile(ziel);
+    document.querySelector(`.ausschr-tabelle tr[data-zeile="${ziel}"]`)?.scrollIntoView({ block: 'nearest' });
+  };
+
+  const uebernehmen = async () => {
+    if (!vorlage || !aktivId || !markiert.size) return;
+    const jeGt = new Map<string, string[]>();
+    for (const z of baum) if (z.art === 'pos' && markiert.has(z.id)) jeGt.set(z.gtId, [...(jeGt.get(z.gtId) ?? []), z.id]);
+    const mengenJePosition: Record<string, string> = {};
+    for (const [id, m] of Object.entries(mengen)) { const n = zahl(m); if (n !== undefined && markiert.has(id)) mengenJePosition[id] = n; }
+    setBusy(true);
+    try {
+      await onUebernehmen(aktivId, [...jeGt].map(([grundtextId, positionIds]) => ({ grundtextId, positionIds })), {
+        preise: o.preise, mengen: o.mengen, mengenermittlung: o.mengenermittlung, langtexte: o.langtexte, vorbemerkungen: o.vorbemerkungen,
+        kalkulation: o.kalkulation, stoffgruppen: o.stoffgruppen, lueckeninhalte: o.lueckeninhalte, wesentliche: o.wesentliche, mengenJePosition,
+      });
+      setMarkiert(new Set()); setMengen({});
+    } catch (e) { meldung((e as Error).message, true); } finally { setBusy(false); }
+  };
+
+  const zusammenfuegen = () => {
+    if (!vorlage) return;
+    let e: ReturnType<typeof lvEinfuegen> | undefined;
+    if (mutate((d) => { e = lvEinfuegen(d, vorlage, 'zusammenfuehren'); }))
+      meldung(`${e!.positionen} Positionen aus „${name(aktivId!)}“ zusammengefügt${e!.konflikte.length ? `, ${e!.konflikte.length} waren bereits vorhanden` : ''}. Rückgängig mit Strg+Z.`);
+  };
+
+  const haken = (k: keyof Optionen, text: string, eingerueckt = false) => (
+    <label className={`inline${eingerueckt ? ' einrueck' : ''}`}><input type="checkbox" checked={o[k]} onChange={(e) => setO({ ...o, [k]: e.target.checked })} /> {text}</label>
+  );
+
+  return (
+    <main className="ausschreibung">
+      <div className="ausschr-werkzeug">
+        <button className="btn small primary" disabled={!schreibrecht || !markiert.size || busy} onClick={() => void uebernehmen()} title="Markierte Positionen ins LV übernehmen">
+          Positionen übernehmen{markiert.size ? ` (${markiert.size})` : ''}
+        </button>
+        <input className="ausschr-suche" value={suche} onChange={(e) => { setSuche(e.target.value); setRegister(2); }} placeholder="Suchen: Nummer oder Text" aria-label="Positionen suchen" />
+        <span className="trenner" />
+        <button className="btn tiny" title="Erste markierte" onClick={() => springe('erste')}>⏮</button>
+        <button className="btn tiny" title="Vorige markierte" onClick={() => springe(-1)}>◀</button>
+        <span className="muted small">{zeilen.length ? `${Math.min(aktZeile + 1, zeilen.length)}/${zeilen.length}` : ''}</span>
+        <button className="btn tiny" title="Nächste markierte" onClick={() => springe(1)}>▶</button>
+        <button className="btn tiny" title="Letzte markierte" onClick={() => springe('letzte')}>⏭</button>
+        <span className="trenner" />
+        <button className="btn tiny" title="Alle Gruppen aufklappen" onClick={() => alleAuf(true)}>⊞</button>
+        <button className="btn tiny" title="Alle Gruppen zuklappen" onClick={() => alleAuf(false)}>⊟</button>
+        <button className="btn tiny" title="Markierungen aufheben" disabled={!markiert.size} onClick={() => { setMarkiert(new Set()); setMengen({}); }}>Markierung aufheben</button>
+      </div>
+      <div className="ausschr-register">
+        {([1, 2, 3] as const).map((r) => (
+          <button key={r} className={register === r ? 'aktiv' : ''} onClick={() => setRegister(r)}><u>{r}</u> - {['Vorlage', 'Positionen', 'Optionen'][r - 1]}</button>
+        ))}
+        {aktivId && <span className="ausschr-vorlage">Vorlageprojekt : {name(aktivId)}</span>}
+      </div>
+
+      {register === 1 && (
+        <div className="ausschr-inhalt">
+          <div className="lvt-box">
+            <table className="lvt">
+              <thead><tr><th className="lvt-nr" /><th>Projekt</th><th>Art</th><th /></tr></thead>
+              <tbody>
+                {vorlagen.map((id, i) => (
+                  <tr key={id} className={id === aktivId ? 'aktiv-schwarz' : ''} onClick={() => setAktivId(id)} onDoubleClick={() => { setAktivId(id); setRegister(2); }}>
+                    <td className="lvt-nr">{i + 1}</td>
+                    <td>{name(id)}</td>
+                    <td>{alle.find((a) => a.id === id)?.art === 'leistungsbuch' ? 'Leistungsbuch' : 'LV'}</td>
+                    <td className="mitte"><button className="btn tiny" title="Aus der Liste entfernen" onClick={(e) => { e.stopPropagation(); setVorlagen(vorlagen.filter((x) => x !== id)); if (aktivId === id) setAktivId(null); }}>✕</button></td>
+                  </tr>
+                ))}
+                <tr>
+                  <td className="lvt-nr">{vorlagen.length + 1}</td>
+                  <td colSpan={3}>
+                    <select value="" aria-label="Vorlageprojekt hinzufügen" onChange={(e) => { const id = e.target.value; if (!id) return; setVorlagen([...vorlagen.filter((x) => x !== id), id]); setAktivId(id); }}>
+                      <option value="">– Vorlageprojekt hinzufügen –</option>
+                      <optgroup label="Leistungsbücher">{alle.filter((a) => a.art === 'leistungsbuch').map((a) => <option key={a.id} value={a.id}>{lvName(a)}</option>)}</optgroup>
+                      <optgroup label="Leistungsverzeichnisse">{alle.filter((a) => a.art !== 'leistungsbuch').map((a) => <option key={a.id} value={a.id}>{lvName(a)}</option>)}</optgroup>
+                    </select>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div className="ausschr-fuss">
+            <button className="btn" disabled={!schreibrecht || !vorlage} onClick={zusammenfuegen} title="Gesamtes Vorlageprojekt in dieses LV einfügen (gleiche Gruppen zusammenführen)"><u>L</u>V Zusammenfügen</button>
+            {laedt && <span className="muted small">Vorlage wird geladen …</span>}
+          </div>
+        </div>
+      )}
+
+      {register === 2 && (
+        <div className="ausschr-inhalt">
+          {!aktivId ? <p className="pad muted">Bitte zuerst im Register „1 - Vorlage“ ein Vorlageprojekt wählen.</p>
+            : laedt || !vorlage ? <p className="pad muted">Vorlage wird geladen …</p> : (
+            <div className="lvt-box" tabIndex={0}>
+              <table className="lvt ausschr-tabelle">
+                <thead><tr><th className="lvt-nr" /><th className="mitte">+/-</th><th className="lvt-posnr">Pos.Nr.</th><th>Kurztext</th><th className="lvt-gr">GR</th><th className="mitte">P</th><th className="num">LV-Menge</th><th>EH</th></tr></thead>
+                <tbody>
+                  {zeilen.map((z, i) => {
+                    const st = gruppenStatus(z);
+                    const vorhanden = z.art === 'pos' && imLv.has(z.nr);
+                    return (
+                      <tr key={z.id} data-zeile={i} className={`lvt-${z.art === 'ulg' ? 'ulg' : z.art}${i === aktZeile ? ' aktiv' : ''}${vorhanden ? ' ausser' : ''}`} onClick={() => setAktZeile(i)} title={vorhanden ? 'Bereits im LV' : undefined}>
+                        <td className="lvt-nr">{i + 1}</td>
+                        <td className="mitte">{(z.art === 'lg' || z.art === 'ulg') && !suche && <button className="klapp" onClick={(e) => { e.stopPropagation(); klappen(z.id); }}>{offen.has(z.id) ? '-' : '+'}</button>}</td>
+                        <td className="lvt-posnr mono">{z.nr}</td>
+                        <td className="lvt-kurz">{z.text}</td>
+                        <td className="lvt-gr">{z.art === 'lg' ? 'LG' : z.art === 'ulg' ? 'UG' : z.art === 'gp' ? 'GP' : '--'}</td>
+                        <td className={`ausschr-p ${st}`} onClick={(e) => { e.stopPropagation(); setAktZeile(i); umschalten(z); }} role="checkbox" aria-checked={st === 'voll'} aria-label={`${z.nr} markieren`} />
+                        <td className="num">
+                          {z.art === 'pos' && z.einheit !== undefined && (
+                            <input className="ausschr-menge" value={mengen[z.id] ?? (o.mengen && z.menge && Number(z.menge) ? formatDecimal(z.menge, 3) : '')} disabled={!schreibrecht}
+                              aria-label={`LV-Menge ${z.nr}`}
+                              onChange={(e) => { setMengen({ ...mengen, [z.id]: e.target.value }); if (zahl(e.target.value) && Number(zahl(e.target.value))) markierenAus([z.id], true); }} />
+                          )}
+                        </td>
+                        <td>{z.art === 'pos' ? z.einheit : ''}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {zeilen.length >= 3000 && <p className="muted small pad">Es werden die ersten 3000 Zeilen gezeigt. Bitte Gruppen zuklappen oder die Suche verwenden.</p>}
+            </div>
+          )}
+        </div>
+      )}
+
+      {register === 3 && (
+        <div className="ausschr-inhalt pad ausschr-optionen">
+          <fieldset>
+            <legend>Übernahmeoptionen</legend>
+            <div className="zwei-spalten">
+              <div>
+                {haken('gruppenMarkieren', 'Darüberliegende Gruppen automatisch markieren')}
+                {haken('kalkulation', 'Kalkulationsansätze')}
+                {haken('preise', 'Preise')}
+                {haken('mengen', 'LV-Menge')}
+                {haken('mengenermittlung', 'LV-Mengenberechnung')}
+                {haken('langtexte', 'Langtexte')}
+                {haken('vorbemerkungen', 'Vorbemerkungen neuer Gruppen', true)}
+              </div>
+              <div>
+                {haken('stoffgruppen', 'Stoffgruppen')}
+                {haken('lueckeninhalte', 'Lückeninhalte')}
+                {haken('wesentliche', 'Markierungen der wesentlichen Positionen')}
+              </div>
+            </div>
+          </fieldset>
+          <p className="muted small">Preise, Mengen, Kalkulation und Lückeninhalte werden nur aus Leistungsverzeichnissen übernommen; Leistungsbücher enthalten diese Angaben nicht. In der Spalte „LV-Menge“ erfasste Mengen haben Vorrang.</p>
+        </div>
+      )}
+    </main>
+  );
+}
+
+/** „Stoffgruppen generieren“ bzw. „Einheitspreise generieren“ aus einem Vorlage-LV */
+export function VorlageGenerierenDialog({ lv, art, mutate, meldung, onClose }: { lv: Leistungsverzeichnis; art: 'stoffgruppen' | 'einheitspreise'; mutate: Props['mutate']; meldung: Props['meldung']; onClose: () => void }) {
+  const [liste, setListe] = useState<LvSummary[]>([]);
+  const [quelle, setQuelle] = useState('');
+  const [ueberschreiben, setUeberschreiben] = useState(false);
+  useEffect(() => { api.list().then((l) => setListe(l.filter((x) => x.id !== lv.id && x.art !== 'leistungsbuch'))).catch(() => setListe([])); }, [lv.id]);
+  const titel = art === 'stoffgruppen' ? 'Stoffgruppen generieren' : 'Einheitspreise generieren';
+  const los = async () => {
+    try {
+      const v = (await api.get(quelle)).lv;
+      let r: ReturnType<typeof ausVorlageGenerieren> | undefined;
+      if (mutate((d) => { r = ausVorlageGenerieren(d, v, art, { ueberschreiben }); })) {
+        meldung(`${r!.gesetzt} ${art === 'stoffgruppen' ? 'Stoffgruppen' : 'Einheitspreise'} übernommen${r!.ohneVorlage ? `, ${r!.ohneVorlage} Positionen ohne passende Vorlage` : ''}. Rückgängig mit Strg+Z.`);
+        onClose();
+      }
+    } catch (e) { meldung((e as Error).message, true); }
+  };
+  return (
+    <div className="modal-bg" onMouseDown={(ev) => ev.target === ev.currentTarget && onClose()}>
+      <div className="modal druck-dialog klein" role="dialog" aria-label={titel}>
+        <header><strong>{titel}</strong></header>
+        <div className="pad stack">
+          <p className="small muted">{art === 'stoffgruppen' ? 'Übernimmt die Stoffgruppe' : 'Übernimmt Einheitspreis und Preisanteile (bei gleicher Einheit)'} aus gleichnummerigen Positionen des Vorlageprojekts.</p>
+          <label>Vorlageprojekt<select value={quelle} onChange={(e) => setQuelle(e.target.value)}>
+            <option value="">– LV wählen –</option>
+            {liste.map((x) => <option key={x.id} value={x.id}>{lvName(x)}</option>)}
+          </select></label>
+          <label className="inline"><input type="checkbox" checked={ueberschreiben} onChange={(e) => setUeberschreiben(e.target.checked)} /> vorhandene Werte überschreiben</label>
+        </div>
+        <footer className="row end">
+          <button className="btn" onClick={onClose}>Abbrechen</button>
+          <button className="btn primary" disabled={!quelle} onClick={() => void los()}>Generieren</button>
+        </footer>
+      </div>
+    </div>
+  );
+}

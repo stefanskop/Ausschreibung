@@ -581,3 +581,27 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .umrechnen-dialog .lg-auswahl { max-height: 140px; overflow: auto; padding-left: 20px; display: flex; flex-direction: column; }
 .umrechnen-vorschau { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 10px; padding: 8px 10px; background: var(--bg-alt, #f3f5f8); border: 1px solid var(--line); }
 .umrechnen-vorschau .fehler { color: #b00020; }
+
+/* Ausschreibung (Positionen aus Vorlageprojekten) */
+.ausschreibung { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.ausschr-werkzeug { display: flex; gap: 6px; align-items: center; padding: 5px 8px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.ausschr-werkzeug .trenner { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
+.ausschr-suche { width: 220px; }
+.ausschr-register { display: flex; align-items: flex-end; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--line); background: var(--bg); }
+.ausschr-register button { border: 1px solid var(--line); border-bottom: none; background: var(--bg); padding: 4px 10px; font: inherit; cursor: pointer; border-radius: 3px 3px 0 0; }
+.ausschr-register button.aktiv { background: var(--panel); position: relative; top: 1px; font-weight: 600; }
+.ausschr-vorlage { margin-left: auto; font-weight: 700; padding-bottom: 4px; }
+.ausschr-inhalt { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ausschr-fuss { padding: 8px; border-top: 1px solid var(--line); display: flex; gap: 10px; align-items: center; }
+.lvt tr.aktiv-schwarz td { background: #111; color: #fff; }
+.lvt td.ausschr-p { width: 34px; cursor: pointer; border-left: 1px solid var(--line); }
+.lvt td.ausschr-p.voll { background: #1e7ad6; }
+.lvt td.ausschr-p.teil { background: #f28c28; }
+.lvt .klapp { border: none; background: none; font: inherit; cursor: pointer; width: 18px; padding: 0; font-weight: 700; }
+.ausschr-menge { width: 100px; text-align: right; border: none; background: transparent; font: inherit; padding: 1px 3px; }
+.ausschr-menge:focus { background: #fffbe6; outline: 1px solid var(--accent, #2563eb); }
+.ausschr-optionen fieldset { max-width: 720px; }
+.ausschr-optionen .zwei-spalten { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; }
+.ausschr-optionen .zwei-spalten > div { display: flex; flex-direction: column; gap: 6px; }
+.ausschr-optionen .einrueck { padding-left: 22px; }
+.druck-dialog.klein { width: min(480px, 96vw); }
