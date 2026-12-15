@@ -60,6 +60,7 @@ import { QuickInfo, type QuickInfoBereich } from './QuickInfo';
 import { LvDruckDialog } from './LvDruckDialog';
 import { RechnungDruckDialog } from './RechnungDruckDialog';
 import { PreisspiegelDruckDialog } from './PreisspiegelDruckDialog';
+import { LvUmrechnenDialog, UmrechnungsprotokollDialog } from './LvUmrechnenDialog';
 import { Planung } from './Planung';
 import { Vergabe } from './Vergabe';
 import { Abrechnung, type AbrechnungAnsicht } from './Abrechnung';
@@ -115,6 +116,8 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const [prognoseModus, setPrognoseModus] = useState(false);
   const [rechnungDruck, setRechnungDruck] = useState(false);
   const [psDruck, setPsDruck] = useState(false);
+  const [umrechnen, setUmrechnen] = useState<null | 'prozent' | 'waehrung'>(null);
+  const [umProtokoll, setUmProtokoll] = useState(false);
   const [druckDialog, setDruckDialog] = useState<null | { preise?: boolean; kurz?: boolean; mengenberechnung?: boolean }>(null);
   const [detailAn, setDetailAn] = useState(() => localStorage.getItem('ausschreibung.lvtabelle.detail') === '1');
   const [abrAnsicht, setAbrAnsicht] = useState<AbrechnungAnsicht | undefined>();
@@ -536,10 +539,14 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       { text: 'Quick Info', onClick: () => { setAnsicht('quickinfo'); setQiBereich(istAngebot && ansicht === 'abrechnung' ? 'abrechnen' : 'ausschreiben'); } },
       !istLb && { text: 'LV Übersicht', onClick: zeige('zusammenstellung') },
       { text: 'LV Prüfprotokoll', onClick: () => setPruefung(datentraegerPruefen(lv)) },
+      !istLb && { text: 'LV Umrechnungsprotokoll', onClick: () => setUmProtokoll(true) },
       istAngebot && { text: 'Rechnung', trenner: true, onClick: zeige('abrechnung', 'rechnungen') },
     ] },
     !istLb && { titel: 'Rechnen', punkte: [
-      { text: 'Leistungsverzeichnis umrechnen', onClick: zeige('werkzeuge') },
+      { text: 'Leistungsverzeichnis umrechnen', unter: [
+        { text: 'Prozent-/Pauschalumrechnung …', onClick: () => setUmrechnen('prozent') },
+        { text: 'Währungsumrechnung …', onClick: () => setUmrechnen('waehrung') },
+      ] },
       istAngebot && { text: 'Abrechnung', onClick: zeige('abrechnung', 'rechnungen') },
     ] },
     { titel: 'Drucken', punkte: [
@@ -691,6 +698,8 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
           }}>Änderungen zusammenführen</button>
         </div>
       )}
+      {umrechnen && <LvUmrechnenDialog lv={lv} art={umrechnen} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onClose={() => setUmrechnen(null)} />}
+      {umProtokoll && <UmrechnungsprotokollDialog lv={lv} schreibrecht={schreibrecht} mutate={mutate} onClose={() => setUmProtokoll(false)} />}
       {psDruck && <PreisspiegelDruckDialog lv={lv} dirty={dirty} onClose={() => setPsDruck(false)} />}
       {rechnungDruck && <RechnungDruckDialog lv={lv} dirty={dirty} onClose={() => setRechnungDruck(false)} onVerwaltung={zeige('abrechnung', 'rechnungen')} />}
       {druckDialog && <LvDruckDialog lv={lv} voreinstellung={druckDialog} dirty={dirty} onClose={() => setDruckDialog(null)} />}

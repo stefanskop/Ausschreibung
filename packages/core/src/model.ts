@@ -205,6 +205,8 @@ export interface Leistungsverzeichnis {
   kalkulation?: Kalkulation;
   /** LV-weite Variablen für Mengenermittlung und Ausmaß */
   ausmassVariablen?: AusmassVariable[];
+  /** Umrechnungsprotokoll: alle Preisumrechnungen des LV (Prozent, Pauschale, Währung) */
+  umrechnungen?: UmrechnungsEintrag[];
   /** BIM-Modelle (Kurzinfo) und Zuordnungsregeln */
   bim?: LvBim;
   /** Auftrags-LV: ID des Ausschreibungs-LV, aus dem es erstellt wurde */
@@ -238,4 +240,19 @@ let counter = 0;
 export function newId(prefix = 'n'): string {
   counter = (counter + 1) % 1_000_000;
   return `${prefix}${Date.now().toString(36)}${counter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export interface UmrechnungsEintrag {
+  id: string;
+  /** ISO-Zeitpunkt */
+  datum: string;
+  art: 'prozent' | 'zielsumme' | 'faktor';
+  /** Beschreibung, z.B. „−3 % Lohn, +2 % Sonstiges, LG 03“ */
+  beschreibung: string;
+  faktor: string;
+  anzahl: number;
+  summeAlt: string;
+  summeNeu: string;
+  waehrungAlt?: string;
+  waehrungNeu?: string;
 }
