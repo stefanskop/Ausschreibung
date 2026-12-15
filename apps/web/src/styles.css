@@ -605,3 +605,25 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .ausschr-optionen .zwei-spalten > div { display: flex; flex-direction: column; gap: 6px; }
 .ausschr-optionen .einrueck { padding-left: 22px; }
 .druck-dialog.klein { width: min(480px, 96vw); }
+
+/* Prognosemengen erfassen */
+.prognose-erfassen { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.prognose-erfassen .menue-knopf { position: relative; }
+.prognose-erfassen .menue-liste.klein { position: absolute; top: 100%; left: 0; z-index: 30; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 6px 18px rgb(0 0 0 / 15%); display: flex; flex-direction: column; min-width: 260px; padding: 4px 0; }
+.prognose-erfassen .menue-liste.klein button { text-align: left; border: none; background: none; padding: 6px 14px; font: inherit; cursor: pointer; }
+.prognose-erfassen .menue-liste.klein button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent, #2563eb) 10%, transparent); }
+.prognose-erfassen .menue-liste.klein hr { border: none; border-top: 1px solid var(--line); margin: 4px 0; }
+.prog-summe { margin-left: auto; }
+.prog-kopf { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.prog-kopf .zeile { display: flex; gap: 4px; }
+.prog-kopf .breit { flex: 1; min-width: 0; }
+.prog-kopf .w-nr { width: 150px; flex: none; }
+.prog-kopf .w-betrag { width: 130px; flex: none; }
+.prog-kopf .w-eh { width: 50px; flex: none; }
+.prog-kopf .feld { border: 1px solid var(--line); background: var(--panel); padding: 2px 6px; min-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prog-kopf .feld.num { text-align: right; font-variant-numeric: tabular-nums; }
+.prog-tabelle td.prog-zelle { width: 140px; padding: 0; }
+.prog-tabelle td.prog-zelle input { width: 100%; border: none; background: transparent; text-align: right; font: inherit; padding: 1px 5px; }
+.prog-tabelle td.prog-zelle input:focus { background: #fff59d; outline: none; }
+.prog-tabelle td.lvt-kurz { width: auto; max-width: none; }
+.prog-tabelle th:last-child { width: 140px; }
