@@ -184,6 +184,8 @@ Ausgewertet: 38 Kapitel mit rund 1.850 Hilfethemen. Umgesetzt wird nach Funktion
   **Änderungsschutz** (Einheitspreise, Nummern/Texte/Einheiten, LV-Mengen, K7-Blätter), der jede Bearbeitung prüft
 - **Summenblatt drucken** als Dialog: Auswahlkriterien von/bis (LZ, AZ, Bauteilcode, Position, Aufmaßblatt, Firma,
   Partie, Vorgang, Takt), Umfang (mit/ohne/nur Abgrenzung); Druckoptionen Blattnachweis, mit Preisen, nur Korrekturen
+- **Bieterpreise erfassen** (Preisvergleich bearbeiten): Bieter wählen, Lohn/Sonstiges bzw. EP je Position eintippen,
+  nicht angeboten (N), Anmerkung (A), Positionspreis und Angebotssumme; „Grundeinstellungen Preisvergleich“ = Bieter/Preisspiegel
 - **Prognosemenge erfassen** als eigene Tabellenansicht; bisherige Baumansicht bleibt als **LV-Explorer**
 - Aufgabenleiste mit **Quick Info** je Bereich (Ausschreiben, Abrechnen, Verwalten) und Bereich **Verknüpfen**
   (externe Tabellenkalkulation/Textverarbeitung, GAEB)

@@ -61,6 +61,7 @@ import { PrognoseErfassen } from './PrognoseErfassen';
 import { OnlvExportDialog } from './OnlvExportDialog';
 import { Projektdaten } from './Projektdaten';
 import { SummenblattDruckDialog } from './SummenblattDruckDialog';
+import { BieterpreiseErfassen } from './BieterpreiseErfassen';
 import { Ausschreibung, VorlageGenerierenDialog } from './Ausschreibung';
 import { LvUmrechnenDialog, UmrechnungsprotokollDialog } from './LvUmrechnenDialog';
 import { Planung } from './Planung';
@@ -113,7 +114,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
   const [pruefung, setPruefung] = useState<DatentraegerBericht | null>(null);
   const [markiert, setMarkiert] = useState<Set<string>>(new Set());
   const anker = useRef<string | null>(null);
-  const [ansicht, setAnsicht] = useState<'quickinfo' | 'tabelle' | 'lv' | 'ausschreibung' | 'prognose' | 'kenndaten' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer' | 'planung'>('tabelle');
+  const [ansicht, setAnsicht] = useState<'quickinfo' | 'tabelle' | 'lv' | 'ausschreibung' | 'prognose' | 'bieterpreise' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer' | 'planung'>('tabelle');
   const [qiBereich, setQiBereich] = useState<QuickInfoBereich>('ausschreiben');
   const [prognoseModus, setPrognoseModus] = useState(false);
   const [rechnungDruck, setRechnungDruck] = useState(false);
@@ -485,8 +486,9 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
       ...(!istLb ? [ein('zusammenstellung', 'Zusammenstellung', zeige('zusammenstellung'), ansicht === 'zusammenstellung')] : []),
       ein('drucken', istLb ? 'Leistungsbuch drucken' : 'LV drucken', () => setDruckDialog({})),
       ...(istAusschreibung ? [
-        ein('preisvergleich', 'Preisvergleich bearbeiten', zeige('vergabe'), ansicht === 'vergabe', 'Bieterpreise, Preisspiegel, Wertung, Vergabevermerk'),
+        ein('preisvergleich', 'Preisvergleich bearbeiten', zeige('bieterpreise'), ansicht === 'bieterpreise', 'Bieterpreise je Bieter erfassen'),
         ein('preisspiegel', 'Preisvergleich drucken', () => setPsDruck(true)),
+        ein('ps-grund', 'Grundeinstellungen Preisvergleich', zeige('vergabe'), ansicht === 'vergabe', 'Bieter, Angebote einlesen, Preisspiegel, Wertung, Vergabevermerk'),
       ] : []),
       ein('pruefen', 'Datenträger prüfen', () => setPruefung(datentraegerPruefen(lv)), false, 'Prüfprotokoll nach ÖNORM A 2063'),
     ] },
@@ -555,7 +557,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
         { text: 'Einfügen', kurz: 'Strg+V', gesperrt: !lvAktion || !schreibrecht || !ablageVorhanden, onClick: aktionEinfuegen },
         { text: 'Löschen', kurz: 'Entf', gesperrt: !lvAktion || !schreibrecht || !anzahlMarkiert, onClick: aktionLoeschen },
       ] },
-      istAusschreibung && { text: 'Preisvergleich', unter: [punkt('preisvergleich')] },
+      istAusschreibung && { text: 'Preisvergleich', unter: [punkt('preisvergleich'), punkt('ps-grund')] },
       istAngebot && { text: 'Abrechnung', trenner: true, unter: [punkt('verzeichnis'), punkt('blaetter'), punkt('rechnungen'), punkt('vergleich'), punkt('tarif'), punkt('einstellungen'), punkt('mobil')] },
       !istLb && { text: 'Kalkulation und Controlling', trenner: !istAngebot, unter: [punkt('kalkulation'), punkt('unternehmer'), punkt('stundenvorgabe'), punkt('planung'), punkt('bim'), punkt('sollist'), punkt('bas')] },
     ] },
@@ -782,6 +784,7 @@ export function LvEditor({ id, onClose, onOpen }: { id: string; onClose: () => v
         </div>
       )}
 
+      {ansicht === 'bieterpreise' && <BieterpreiseErfassen lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onBieterVerwalten={zeige('vergabe')} />}
       {ansicht === 'vergabe' && (
         <Vergabe
           lv={lv}
