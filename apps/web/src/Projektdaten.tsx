@@ -9,22 +9,24 @@ import type { Projekt } from './api';
  * „Allgemeine Projektdaten A2063“: Dialog mit Baum links (Allgemeines, Leistungsverzeichnis mit Kenndaten und
  * Beteiligten, Aufschläge/Nachlässe, LB-Kenndaten …) und Eingabebereich rechts; Ok übernimmt, Abbrechen verwirft.
  */
-type Knoten = 'allgemein' | 'kenndaten' | 'auftraggeber' | 'vergebendeStelle' | 'lvErsteller' | 'bieter' | 'aufschlaege' | 'lbKenndaten';
+export type Knoten = 'allgemein' | 'kenndaten' | 'auftraggeber' | 'vergebendeStelle' | 'lvErsteller' | 'bieter' | 'aufschlaege' | 'lbKenndaten';
 type Props = {
   lv: Leistungsverzeichnis;
   schreibrecht: boolean;
   projekte: Projekt[];
   mutate: (fn: (d: Leistungsverzeichnis) => void) => boolean;
   onClose: () => void;
+  /** Seite, mit der der Dialog öffnet (Bearbeiten › Allgemeine Projektdaten › …) */
+  start?: Knoten;
 };
 
 const WAEHRUNGEN = ['EUR', 'CHF', 'USD', 'GBP', 'CZK', 'HUF', 'PLN', 'HRK', 'RON'];
 const ARTEN: Record<Leistungsverzeichnis['art'], string> = { 'ausschreibungs-lv': 'Ausschreibungs LV', 'angebots-lv': 'Angebots LV', leistungsbuch: 'Leistungsbuch' };
 const leer = (v: string) => (v.trim() === '' ? undefined : v);
 
-export function Projektdaten({ lv, schreibrecht, projekte, mutate, onClose }: Props) {
+export function Projektdaten({ lv, schreibrecht, projekte, mutate, onClose, start }: Props) {
   const [e, setE] = useState<Leistungsverzeichnis>(() => structuredClone({ ...lv, leistungsgruppen: [] }));
-  const [knoten, setKnoten] = useState<Knoten>('allgemein');
+  const [knoten, setKnoten] = useState<Knoten>(start ?? 'allgemein');
   const [fehler, setFehler] = useState('');
   const set = (fn: (d: Leistungsverzeichnis) => void) => setE((alt) => { const n = structuredClone(alt); fn(n); return n; });
   const istLb = lv.art === 'leistungsbuch', istAngebot = lv.art === 'angebots-lv';

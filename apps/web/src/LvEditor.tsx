@@ -145,7 +145,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   // „Grundeinstellungen Preisvergleich“ öffnet wie im Original die Projektdaten-Seite Preisvergleich (Bieterdaten)
   const [stammAuf, setStammAuf] = useState(0);
   const [onlvExport, setOnlvExport] = useState(false);
-  const [projektdatenOffen, setProjektdatenOffen] = useState(false);
+  const [projektdatenOffen, setProjektdatenOffen] = useState<false | true | 'allgemein' | 'kenndaten'>(false);
   const [sbDruck, setSbDruck] = useState(false);
   const [umrechnen, setUmrechnen] = useState<null | 'prozent' | 'waehrung'>(null);
   const [umProtokoll, setUmProtokoll] = useState(false);
@@ -526,7 +526,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   const leiste: LeistenGruppe[] = [
     { id: 'ausschreiben', titel: istLb ? 'Leistungsbuch' : 'Ausschreiben', symbol: '▤', eintraege: [
       quick('ausschreiben'),
-      ein('projektdaten', 'Allgemeine Projektdaten', () => setProjektdatenOffen(true), projektdatenOffen),
+      ein('projektdaten', 'Allgemeine Projektdaten', () => setProjektdatenOffen(true), !!projektdatenOffen),
       ...(!istLb ? [ein('ausschreibung', 'Ausschreibung', zeige('ausschreibung'), ansicht === 'ausschreibung', 'Positionen aus Leistungsbüchern und Vorlageprojekten übernehmen')] : []),
       ein('tabelle', istLb ? 'Leistungsbuch bearbeiten' : 'LV bearbeiten', () => { setAnsicht('tabelle'); setPrognoseModus(false); }, ansicht === 'tabelle' && !prognoseModus, 'Tabellenansicht mit allen Spalten (F9: Positionsdetail)'),
       ein('lv', 'LV-Explorer', zeige('lv'), ansicht === 'lv', 'Gliederungsbaum, Positionsliste und Detail nebeneinander'),
@@ -599,6 +599,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
     else if (b === 'abr-mengen-mb') abrMengen(true);
     else if (b === 'rueckgaengig') rueckgaengig();
     else if (b === 'wiederherstellen') wiederherstellen();
+    else if (b === 'hgog') setGruppierungOffen(true);
     else geh(b)?.onClick();
   };
   if (startEintrag && !startAusgefuehrt.current) {
@@ -627,7 +628,11 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       ] },
     ] },
     { titel: 'Bearbeiten', punkte: [
-      { text: 'Allgemeine Projektdaten', onClick: () => setProjektdatenOffen(true) },
+      istLb ? { text: 'Allgemeine Projektdaten', onClick: () => setProjektdatenOffen(true) } : { text: 'Allgemeine Projektdaten', unter: [
+        { text: 'Ausschreibung', onClick: () => setProjektdatenOffen('allgemein') },
+        { text: 'Leistungsverzeichnis', onClick: () => setProjektdatenOffen('kenndaten') },
+        istAusschreibung && { text: 'Preisvergleich', onClick: () => { zeige('vergabe')(); setStammAuf((n) => n + 1); } },
+      ] },
       !istLb && { text: 'Ausschreibung', trenner: true, unter: [
         punkt('ausschreibung'),
         { text: 'Fehlerprotokoll', onClick: () => setPruefung(datentraegerPruefen(lv)) },
@@ -871,7 +876,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       {generieren && <VorlageGenerierenDialog lv={lv} art={generieren} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onClose={() => setGenerieren(null)} />}
       {umrechnen && <LvUmrechnenDialog lv={lv} art={umrechnen} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onClose={() => setUmrechnen(null)} />}
       {umProtokoll && <UmrechnungsprotokollDialog lv={lv} schreibrecht={schreibrecht} mutate={mutate} onClose={() => setUmProtokoll(false)} />}
-      {projektdatenOffen && <Projektdaten lv={lv} schreibrecht={schreibrecht} projekte={projekte} mutate={mutate} onClose={() => setProjektdatenOffen(false)} />}
+      {projektdatenOffen && <Projektdaten start={projektdatenOffen === true ? undefined : projektdatenOffen} lv={lv} schreibrecht={schreibrecht} projekte={projekte} mutate={mutate} onClose={() => setProjektdatenOffen(false)} />}
       {sbDruck && <SummenblattDruckDialog lv={lv} dirty={dirty} onClose={() => setSbDruck(false)} />}
       {onlvExport && <OnlvExportDialog lv={lv} dirty={dirty} onClose={() => setOnlvExport(false)} />}
       {gruppierungOffen && <GruppierungDialog lv={lv} schreibrecht={schreibrecht} mutate={mutate} onClose={() => setGruppierungOffen(false)} />}

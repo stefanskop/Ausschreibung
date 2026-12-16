@@ -2,7 +2,7 @@
  * Summenebenen über den Leistungsgruppen: Obergruppen (OG) und Hauptgruppen (HG).
  * Zuordnung LG → OG → HG und Summen je Ebene. „Idente Positionen in HG/OG“ siehe identePositionen (wertung.ts).
  */
-import type { Leistungsverzeichnis, Obergruppe } from './model.js';
+import { newId, type Leistungsverzeichnis, type Obergruppe } from './model.js';
 import { lgSumme } from './calc.js';
 import { fromScaled, toScaled } from './util/decimal.js';
 
@@ -68,4 +68,21 @@ export function gruppierungPruefen(lv: Leistungsverzeichnis): string[] {
   doppelt(g.hauptgruppen.map((h) => h.nr), 'HG');
   for (const lg of lv.leistungsgruppen) if (g.obergruppen.length && !gesehen.has(lg.nr)) fehler.push(`Leistungsgruppe ${lg.nr} ist keiner Obergruppe zugeordnet.`);
   return fehler;
+}
+
+/**
+ * Leistungsgruppen einer Obergruppe (und optional Hauptgruppe) zuordnen; fehlende OG/HG werden angelegt.
+ * Bereits einer anderen Obergruppe zugeordnete Leistungsgruppen bleiben dort.
+ */
+export function lgsInObergruppe(lv: Leistungsverzeichnis, lgNrs: string[], ogNr: string, hgNr?: string): void {
+  const og = ogNr.trim(), hg = hgNr?.trim() || undefined;
+  if (!og) return;
+  const g = (lv.gruppierung ??= { hauptgruppen: [], obergruppen: [] });
+  if (hg && !g.hauptgruppen.some((h) => h.nr === hg)) g.hauptgruppen.push({ id: newId('hg'), nr: hg });
+  let ziel = g.obergruppen.find((o) => o.nr === og);
+  if (!ziel) { ziel = { id: newId('og'), nr: og, hg, lgs: [] }; g.obergruppen.push(ziel); }
+  else if (hg && !ziel.hg) ziel.hg = hg;
+  for (const nr of lgNrs) if (!g.obergruppen.some((o) => o.lgs.includes(nr))) ziel.lgs.push(nr);
+  const reihenfolge = lv.leistungsgruppen.map((l) => l.nr);
+  ziel.lgs.sort((a, b) => reihenfolge.indexOf(a) - reihenfolge.indexOf(b));
 }

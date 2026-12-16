@@ -22,6 +22,21 @@ describe('Ausschreibung aus Vorlageprojekt', () => {
     expect(neu.stoffgruppe).toBeUndefined();
   });
 
+  it('stellt Gruppennummern voran: übernommene LG kommen in die angegebene OG/HG', () => {
+    const v = vorlage();
+    const ziel = createLv();
+    const pfahl = [...allePositionen(v)].find((k) => k.nr === '033301A')!;
+    const eg = [...allePositionen(v)].find((k) => k.nr === '011202B')!;
+    uebernehmeAusLeistungsbuch(ziel, v, [{ grundtextId: pfahl.gt.id, positionIds: [pfahl.pos.id] }], { obergruppe: '2', hauptgruppe: '1' });
+    uebernehmeAusLeistungsbuch(ziel, v, [{ grundtextId: eg.gt.id, positionIds: [eg.pos.id] }], { obergruppe: '2' });
+    expect(ziel.gruppierung?.hauptgruppen.map((h) => h.nr)).toEqual(['1']);
+    expect(ziel.gruppierung?.obergruppen).toMatchObject([{ nr: '2', hg: '1', lgs: ['01', '03'] }]);
+    // ohne Obergruppe bleibt die Gliederung unverändert
+    const ohne = createLv();
+    uebernehmeAusLeistungsbuch(ohne, v, [{ grundtextId: eg.gt.id }], { obergruppe: ' ' });
+    expect(ohne.gruppierung).toBeUndefined();
+  });
+
   it('generiert Stoffgruppen und Einheitspreise aus einer Vorlage', () => {
     const v = vorlage();
     const lv = importOnlv(readFileSync(join(__dirname, 'fixtures/beispiel.onlv'), 'utf8'));
