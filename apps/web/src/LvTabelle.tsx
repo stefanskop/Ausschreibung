@@ -31,13 +31,13 @@ interface Props {
   prognose?: boolean;
 }
 
-type Spaltengruppe = 'kennzeichen' | 'herkunft' | 'menge' | 'preisanteile' | 'zusatz';
-const SPALTENGRUPPEN: Record<Spaltengruppe, string> = { kennzeichen: 'P, ZZ, V, w', herkunft: 'Herkunftskennzeichen', menge: 'Menge und Einheit', preisanteile: 'Preisanteile', zusatz: 'Ü, LT, M, ZA' };
+export type Spaltengruppe = 'kennzeichen' | 'herkunft' | 'menge' | 'preisanteile' | 'zusatz';
+export const SPALTENGRUPPEN: Record<Spaltengruppe, string> = { kennzeichen: 'P, ZZ, V, w', herkunft: 'Herkunftskennzeichen', menge: 'Menge und Einheit', preisanteile: 'Preisanteile', zusatz: 'Ü, LT, M, ZA' };
 const ZEILE_H = 26;
 const zahl = (v: string) => normalizeDecimal(v.trim().replace(/\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
 const d = (v?: string, n = 2) => (v === undefined || v === '' ? '' : formatDecimal(v, n));
 
-function spaltenLesen(): Record<Spaltengruppe, boolean> {
+export function spaltenLesen(): Record<Spaltengruppe, boolean> {
   try { return { kennzeichen: true, herkunft: true, menge: true, preisanteile: true, zusatz: true, ...JSON.parse(localStorage.getItem('ausschreibung.lvtabelle.spalten') ?? '{}') }; }
   catch { return { kennzeichen: true, herkunft: true, menge: true, preisanteile: true, zusatz: true }; }
 }
@@ -116,6 +116,29 @@ export function LvTabelle(p: Props) {
     const j = i >= 0 ? i : zeilen.findIndex(treffer);
     if (j >= 0) gehe(j);
   };
+
+  // Befehle aus der Menüzeile (Bearbeiten, Tabelle) des LV-Fensters
+  const befehlRef = useRef<(b: string) => void>(() => {});
+  befehlRef.current = (b: string) => {
+    const fokus = document.activeElement as HTMLInputElement | null;
+    if (b === 'suchen') sucheRef.current?.focus();
+    else if (b === 'zelle-oben') { if (fokus?.tagName === 'INPUT' && fokus.dataset.spalte) wertVonOben(fokus); else setHinweis('Zuerst in die Zelle klicken, in die der Wert der darüberliegenden Zelle kopiert werden soll (F4).'); }
+    else if (b === 'kopieren') p.kopieren();
+    else if (b === 'einfuegen' && !ro) p.einfuegen();
+    else if (b === 'loeschen' && !ro) p.loeschen();
+    else if (b === 'pos-einfuegen' && !ro) neuePosition();
+    else if (b === 'sammel' && !ro) setSammel(true);
+    else if (b === 'nur-preise') { setNurPreise(!nurPreise); setNurMengen(false); }
+    else if (b === 'nur-mengen') { setNurMengen(!nurMengen); setNurPreise(false); }
+    else if (b === 'sortieren' && !ro) { let n = 0; mutate((dd) => { n = lvSortieren(dd); }); setHinweis(n ? 'LV nach Nummern sortiert.' : 'Das LV war bereits sortiert.'); }
+    else if (b.startsWith('spalte:')) { const k = b.slice(7) as Spaltengruppe; setSpalten({ ...spalten, [k]: !spalten[k] }); }
+    else if (b === 'optimale-breite') { box.current?.querySelector('table')?.style.removeProperty('width'); setHinweis('Spaltenbreiten an den Inhalt angepasst.'); }
+  };
+  useEffect(() => {
+    const h = (e: Event) => befehlRef.current((e as CustomEvent<string>).detail);
+    window.addEventListener('lvtabelle:befehl', h);
+    return () => window.removeEventListener('lvtabelle:befehl', h);
+  }, []);
 
   const tasten = (e: React.KeyboardEvent) => {
     const ziel = e.target as HTMLElement;
