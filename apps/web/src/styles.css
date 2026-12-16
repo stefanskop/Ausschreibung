@@ -843,3 +843,4 @@ input, select, textarea { font-family: inherit; }
 .ausschr-langtext-kopf { display: flex; justify-content: space-between; align-items: center; padding: 3px 6px; background: linear-gradient(#fff, #ececec); border-bottom: 1px solid #c9c9c9; }
 .ausschr-langtext pre { margin: 0; padding: 8px; white-space: pre-wrap; font: 12.5px Arial, sans-serif; overflow: auto; flex: 1; }
 .lvt td.lvt-mb { max-width: 220px; color: #444; }
+.abrechnung-fenster { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 0; } .abrechnung-fenster > * { flex: 1; min-height: 0; }

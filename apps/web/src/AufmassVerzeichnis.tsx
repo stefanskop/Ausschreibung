@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Menuezeile } from './Aufgabenleiste';
 import { blaetterJePosition, blattUmnummerieren, neuesAufmassblatt, type Aufmassblatt, type Leistungsverzeichnis } from '@ausschreibung/core';
 import { api } from './api';
 
@@ -131,8 +133,43 @@ export function AufmassVerzeichnis({ lv, schreibrecht, mutate, meldung, onOeffne
     </li>
   );
 
+  const befehl = (id: string) => () => window.dispatchEvent(new CustomEvent('lveditor:befehl', { detail: id }));
+  const fensterMenues = [
+    { titel: 'Bearbeiten', punkte: [
+      { text: 'Neues Aufmaßblatt', gesperrt: ro, onClick: neu },
+      { text: 'Aufmaßblatt löschen', kurz: 'F5', gesperrt: ro || !b, onClick: loeschen },
+      { text: 'Aufmaßblatt bearbeiten', kurz: 'F9', trenner: true, gesperrt: !b, onClick: () => b && onOeffnen(b.id, false) },
+      { text: 'Aufmaßblatt korrigieren', kurz: 'Umschalt+F9', gesperrt: !b, onClick: () => b && onOeffnen(b.id, true) },
+      { text: 'Markierung Geprüft (P) löschen', kurz: 'Umschalt+F5', trenner: true, gesperrt: ro, onClick: pLoeschen },
+      { text: 'Aufmaßblatt je Position anlegen', gesperrt: ro, onClick: jePosition },
+    ] },
+    { titel: 'Suchen', punkte: [
+      { text: 'Aufmaßblatt suchen', kurz: 'F2', onClick: () => document.querySelector<HTMLInputElement>('.ambv-suche')?.focus() },
+      { text: 'Weitersuchen', kurz: 'F3', gesperrt: !suche.trim(), onClick: suchen },
+    ] },
+    { titel: 'Drucken', punkte: [
+      { text: 'Aufmaßblätter', onClick: () => window.open(api.exportUrl(lv.id, 'aufmassblaetter-pdf'), '_blank') },
+      { text: 'Summenblatt …', onClick: befehl('summenblatt') },
+      { text: 'Rechnung …', onClick: befehl('rechnung-druck') },
+    ] },
+    { titel: 'Anmerkungen', punkte: [
+      { text: 'Anmerkungen drucken', onClick: () => window.open(api.exportUrl(lv.id, 'liste-pdf', '?art=aufmass'), '_blank') },
+    ] },
+    { titel: 'Datenaustausch', punkte: [
+      { text: 'Abrechnungsmengen übernehmen', gesperrt: ro || !blaetter.length, onClick: befehl('abr-mengen') },
+      { text: 'Abrechnungsmengen in LV-Mengenberechnung übernehmen', gesperrt: ro || !blaetter.length, onClick: befehl('abr-mengen-mb') },
+      { text: 'A2063 Abrechnungsdatenträger exportieren', trenner: true, gesperrt: !rechnungen.length, onClick: befehl('onre') },
+    ] },
+    { titel: '?', punkte: [
+      { text: 'Aufmaßblattverzeichnis', onClick: () => meldung('Aufmaßblattverzeichnis: F9 bearbeitet, Umschalt+F9 korrigiert das markierte Blatt; F5 löscht, F2/F3 sucht. Die Gliederungsdarstellung ordnet die Blätter nach Bauteil, LZ, AZ …') },
+    ] },
+  ];
+  const [menueSlot, setMenueSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setMenueSlot(document.getElementById('fenster-menue')); }, []);
+
   return (
     <div className="ambv" tabIndex={-1} onKeyDown={tasten}>
+      {menueSlot && createPortal(<Menuezeile menues={fensterMenues} />, menueSlot)}
       <div className="ausschr-werkzeug">
         {!ro && <button className="btn tiny" title="Neues Aufmaßblatt" onClick={neu}>＋ Neu</button>}
         {!ro && <button className="btn tiny" title="Aufmaßblatt löschen (F5, Alt+Entf)" disabled={!b} onClick={loeschen}>✕</button>}
