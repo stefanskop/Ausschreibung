@@ -5,6 +5,7 @@
  * Vorbemerkungen aus dem Leistungsbuch angelegt; die Positionsnummern bleiben
  * erhalten (Standardpositionen dürfen nicht umnummeriert werden).
  */
+import { lgsInObergruppe } from './gruppen.js';
 import { allePositionen } from './lv-ops.js';
 import { newId, type Grundtextnummer, type Leistungsverzeichnis, type Position, type RichText } from './model.js';
 
@@ -44,11 +45,15 @@ export interface UebernahmeOptionen {
   wesentliche?: boolean;
   /** Mengen je Vorlage-Positions-ID (in der Auswahl erfasste LV-Menge; hat Vorrang) */
   mengenJePosition?: Record<string, string>;
+  /** Gruppennummern voranstellen: übernommene Leistungsgruppen dieser Obergruppe (und Hauptgruppe) zuordnen */
+  obergruppe?: string;
+  hauptgruppe?: string;
 }
 
 export function uebernehmeAusLeistungsbuch(lv: Leistungsverzeichnis, lb: Leistungsverzeichnis, auswahl: LbAuswahl[], o: UebernahmeOptionen = {}): UebernahmeErgebnis {
   const ergebnis: UebernahmeErgebnis = { neuePositionen: [], bereitsVorhanden: [], neueGruppen: [] };
   const vb = o.vorbemerkungen !== false;
+  const lgsBeruehrt = new Set<string>();
   for (const a of auswahl) {
     const fund = findGrundtext(lb, a.grundtextId);
     if (!fund) continue;
@@ -101,9 +106,12 @@ export function uebernehmeAusLeistungsbuch(lv: Leistungsverzeichnis, lb: Leistun
       }
       gt.positionen.push(neu);
       ergebnis.neuePositionen.push(nr);
+      lgsBeruehrt.add(lg.nr);
     }
     gt.positionen.sort((x, y) => (x.ftnr ?? '').localeCompare(y.ftnr ?? ''));
   }
+
+  if (typeof o.obergruppe === 'string' && o.obergruppe.trim() && lgsBeruehrt.size) lgsInObergruppe(lv, [...lgsBeruehrt], o.obergruppe.slice(0, 10), typeof o.hauptgruppe === 'string' ? o.hauptgruppe.slice(0, 10) : undefined);
 
   // Verwendetes Leistungsbuch im LV vermerken
   for (const quelle of lb.leistungsbuecher) {

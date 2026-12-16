@@ -964,3 +964,7 @@ input, select, textarea { font-family: inherit; }
 .gr-pruef { margin: 0; padding-left: 18px; }
 tr.zs-hg td { font-weight: 700; border-top: 2px solid #9ca3af; }
 tr.zs-og td { font-style: italic; }
+.ausschr-gruppennr { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.ausschr-gruppennr label { display: flex; align-items: center; gap: 10px; }
+.ausschr-gruppennr input { width: 50px; }
+.ausschr-gruppennr input.gelb { background: #fff9a8; }

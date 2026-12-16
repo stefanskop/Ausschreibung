@@ -395,3 +395,4 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - Rechnung drucken im Aufbau des Originals: Druckmaske ein-/zweizeilig, Deckblatt mit/ohne Kopfdaten, Rechnungskopf, Deckungsrücklass nach USt, Korrekturen, Skonto, Projektinfovariablen, Langtexte, Fehlerprotokoll, Abstand vor Mengenposition, Drucker/Bildschirm/E-Rechnung
 - Container lässt sich sauber stoppen: SIGTERM/SIGINT beenden den Server (Verbindungen trennen, Datenbank schließen, spätestens nach 8 s), Compose mit init und stop_grace_period
 - Haupt- und Obergruppen (HG/OG): Bearbeiten › Ausschreibung › HG/OG Nummern ändern, Zwischensummen in der Zusammenstellung, Prüfung der Zuordnung, Drucken › Preisvergleich › Idente Positionen in HG/OG
+- Bearbeiten › Allgemeine Projektdaten als Untermenü (Ausschreibung, Leistungsverzeichnis, Preisvergleich); Ausschreibung: Gruppennummern voranstellen (übernommene LG in OG/HG), HG/OG Nummern ändern aus dem Ausschreibungsfenster

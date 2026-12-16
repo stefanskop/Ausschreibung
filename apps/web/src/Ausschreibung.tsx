@@ -43,6 +43,9 @@ type Props = {
 
 export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen }: Props) {
   const [register, setRegister] = useState<1 | 2 | 3>(1);
+  // Gruppennummern voranstellen: übernommene Leistungsgruppen dieser OG/HG zuordnen
+  const [ogNr, setOgNr] = useState('');
+  const [hgNr, setHgNr] = useState('');
   const [alle, setAlle] = useState<LvSummary[]>([]);
   const [vorlagen, setVorlagen] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(VORLAGEN) ?? '[]'); } catch { return []; } });
   const [aktivId, setAktivId] = useState<string | null>(null);
@@ -146,6 +149,7 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
       await onUebernehmen(aktivId, [...jeGt].map(([grundtextId, positionIds]) => ({ grundtextId, positionIds })), {
         preise: o.preise, mengen: o.mengen, mengenermittlung: o.mengenermittlung, langtexte: o.langtexte, vorbemerkungen: o.vorbemerkungen,
         kalkulation: o.kalkulation, stoffgruppen: o.stoffgruppen, lueckeninhalte: o.lueckeninhalte, wesentliche: o.wesentliche, mengenJePosition,
+        ...(ogNr.trim() ? { obergruppe: ogNr.trim(), hauptgruppe: hgNr.trim() || undefined } : {}),
       });
       setMarkiert(new Set()); setMengen({});
     } catch (e) { meldung((e as Error).message, true); } finally { setBusy(false); }
@@ -189,8 +193,8 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
       { text: 'Darüberliegende Gruppen nachmarkieren', onClick: () => { setO({ ...o, gruppenMarkieren: true }); meldung('Darüberliegende Gruppen werden wieder automatisch markiert.'); } },
       { text: 'Positionen übernehmen', trenner: true, gesperrt: !schreibrecht || !markiert.size || busy, onClick: () => void uebernehmen() },
       { text: 'LV Zusammenfügen', gesperrt: !schreibrecht || !vorlage, onClick: zusammenfuegen },
-      { text: 'Gruppennummern voranstellen', trenner: true, gesperrt: true },
-      { text: 'HG/OG Nummern ändern', gesperrt: true },
+      { text: 'Gruppennummern voranstellen', trenner: true, onClick: () => { setRegister(3); requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[aria-label="Obergruppe"]')?.focus()); } },
+      { text: 'HG/OG Nummern ändern', onClick: () => window.dispatchEvent(new CustomEvent('lveditor:befehl', { detail: 'hgog' })) },
     ] },
     { titel: 'Datenaustausch', punkte: [
       { text: 'LV-Mengen übernehmen', gesperrt: !schreibrecht || !vorlage, onClick: () => mengenUebernehmen('lv') },
@@ -346,6 +350,11 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
 
       {register === 3 && (
         <div className="ausschr-inhalt pad ausschr-optionen">
+          <fieldset className="ausschr-gruppennr">
+            <legend>Gruppennummern voranstellen</legend>
+            <label><input aria-label="Hauptgruppe" maxLength={10} disabled={!ogNr.trim()} value={hgNr} onChange={(e) => setHgNr(e.target.value)} /> Hauptgruppe</label>
+            <label><input aria-label="Obergruppe" className="gelb" maxLength={10} value={ogNr} onChange={(e) => setOgNr(e.target.value)} /> Obergruppe</label>
+          </fieldset>
           <fieldset>
             <legend>Übernahmeoptionen</legend>
             <div className="zwei-spalten">
