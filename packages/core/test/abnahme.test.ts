@@ -82,3 +82,14 @@ describe('Abnahmetests', () => {
     expect(ps.bieter[0]!.summe).toBe('9610.00');
   });
 });
+
+describe('Prüfsummen LV-Mengen', () => {
+  it('summiert alle Positionsmengen je LG und getrennt die nicht auszuwerfenden', async () => {
+    const { pruefsummenLvMengen } = await import('../src/index.js');
+    const lv = importOnlv(fixture);
+    const r = pruefsummenLvMengen(lv);
+    // LG 01: 011202A (Eventual, 10) + 011202B (3,5); LG 03: 033301A1 (120,125)
+    expect(r.zeilen.map((z) => [z.lg, z.summe, z.nichtAuszuwerfen])).toEqual([['01', '13.500', '10.000'], ['03', '120.125', '0.000']]);
+    expect(r.summe).toBe('133.625');
+  });
+});

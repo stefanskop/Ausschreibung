@@ -384,3 +384,4 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - Startfenster „Projekte bearbeiten“ (Neues Projekt anlegen, Bestehendes Projekt öffnen, Projektverwaltung aufrufen), Öffnen-Dialog, Projekt-Menü mit Neues Projekt/Öffnen/Schließen/Projektverwaltung/Projektstadien (LVs desselben Bauvorhabens)
 - Menüzeile je Fenster wie im Original: „LV bearbeiten“ mit Bearbeiten (F2–F7, Alt+Entf/Einfg, F5, nur Preise/Mengen, LV sortieren, Strg+P), Tabelle (Spalten ein/aus, Optimale Breite), Datenaustausch (Abrechnungsmengen), Fenster (Hauptmenü), ?; Hauptmenü mit Datenaustausch unter Extras
 - Abnahmetests der Erhebung als automatische Tests (A02 Bieterpreise aus Preisanteilen, A03 Preisaufteilung, A05 Gewichtssumme, A08 Abgrenzungsblätter, A16 N und Nullpreis); Bieterpreis aus Preisanteilen exakt (BigInt) im Kern
+- Anzeigen › LV Prüfsummen (Prüfsummen LV-Mengen je LG mit „nicht auszuwerfen“, Drucken); Anzeigen-Menü nach Original
