@@ -139,6 +139,8 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   const [prognoseModus, setPrognoseModus] = useState(false);
   const [rechnungDruck, setRechnungDruck] = useState(false);
   const [psDruck, setPsDruck] = useState(false);
+  // „Grundeinstellungen Preisvergleich“ öffnet wie im Original die Projektdaten-Seite Preisvergleich (Bieterdaten)
+  const [stammAuf, setStammAuf] = useState(0);
   const [onlvExport, setOnlvExport] = useState(false);
   const [projektdatenOffen, setProjektdatenOffen] = useState(false);
   const [sbDruck, setSbDruck] = useState(false);
@@ -531,7 +533,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       ...(istAusschreibung ? [
         ein('preisvergleich', 'Preisvergleich bearbeiten', zeige('bieterpreise'), ansicht === 'bieterpreise', 'Bieterpreise je Bieter erfassen'),
         ein('preisspiegel', 'Preisvergleich drucken', () => setPsDruck(true)),
-        ein('ps-grund', 'Grundeinstellungen Preisvergleich', zeige('vergabe'), ansicht === 'vergabe', 'Bieter, Angebote einlesen, Preisspiegel, Wertung, Vergabevermerk'),
+        ein('ps-grund', 'Grundeinstellungen Preisvergleich', () => { zeige('vergabe')(); setStammAuf((n) => n + 1); }, ansicht === 'vergabe', 'Bieter, Angebote einlesen, Preisspiegel, Wertung, Vergabevermerk'),
       ] : []),
       ein('pruefen', 'Datenträger prüfen', () => setPruefung(datentraegerPruefen(lv)), false, 'Prüfprotokoll nach ÖNORM A 2063'),
     ] },
@@ -926,6 +928,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
           uebernehmen={(neu, v) => { setLv(neu); setVersion(v); versionRef.current = v; setDirty(false); }}
           meldung={(text, fehler) => setMeldung({ text, fehler })}
           onOpen={onOpen}
+          stammAuf={stammAuf}
         />
       )}
       {ansicht === 'kalkulation' && (

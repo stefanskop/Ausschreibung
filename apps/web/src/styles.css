@@ -566,14 +566,6 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .druck-spalten label.eingerueckt { padding-left: 22px; }
 
 /* Bieterdaten */
-.bieterstamm { width: min(940px, 96vw); height: auto; max-height: 94vh; }
-.bs-grid { display: grid; grid-template-columns: 300px 1fr; gap: 14px; }
-.bs-links { display: grid; gap: 8px; align-content: start; }
-.bs-liste { border: 1px solid var(--line); min-height: 240px; max-height: 420px; overflow: auto; background: #fff; }
-.bs-liste > div { padding: 3px 8px; cursor: pointer; }
-.bs-liste > div.sel { background: var(--accent); color: #fff; }
-.bs-daten { border: 1px solid var(--line); border-radius: 2px; padding: 6px 12px 10px; display: grid; gap: 4px; }
-.bs-daten > label { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 8px; }
 .bs-plz { display: flex; gap: 6px; align-items: center; }
 .bs-plz input:first-child { width: 6em; } .bs-plz input:last-child { flex: 1; }
 .bs-plz input.num { width: 5em; flex: none; }
@@ -877,3 +869,45 @@ input, select, textarea { font-family: inherit; }
 .psd-knoepfe .btn { min-width: 108px; }
 .psd-popup { position: absolute; right: 20px; top: 118px; z-index: 5; background: #fff; border: 1px solid #a0a0a0; box-shadow: 2px 2px 6px rgba(0,0,0,.25); padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; max-height: 300px; overflow: auto; min-width: 220px; }
 .psd-popup .btn { align-self: flex-end; margin-top: 6px; }
+.bp-abw input { color: #b91c1c; font-weight: 600; }
+
+/* Allgemeine Projektdaten – Preisvergleich (Bieterdaten) wie im Original */
+.bieterstamm { width: min(1210px, 97vw); height: auto; max-height: 96vh; position: relative; }
+.bieterstamm header { display: flex; justify-content: space-between; }
+.bs-werkzeuge { display: flex; align-items: center; gap: 4px; padding: 3px 8px; border-bottom: 1px solid var(--line); }
+.bs-wz { display: inline-flex; width: 24px; height: 22px; align-items: center; justify-content: center; cursor: pointer; color: #1e4f8a; text-decoration: none; }
+.bs-wz:hover { background: #e5effa; }
+.bs-wz-trenner { width: 1px; height: 18px; background: #bdbdbd; margin: 0 4px; }
+.bs-grid { display: grid; grid-template-columns: 296px 1fr; gap: 16px; padding: 12px 12px 0; min-height: 600px; }
+.bs-baum { padding: 4px 0; }
+.bs-baum > div { padding: 1px 6px 1px 24px; cursor: pointer; white-space: nowrap; }
+.bs-baum > div.ebene2 { padding-left: 44px; }
+.bs-baum > div.sel { background: #0a64d6; color: #fff; }
+.bs-baum > div.aus { color: #333; cursor: default; }
+.bs-pm { display: inline-block; width: 18px; margin-left: -18px; color: #555; }
+.bs-seite { display: grid; grid-template-columns: 330px 1fr; gap: 16px; align-items: start; position: relative; }
+.bs-mitte { display: grid; gap: 10px; align-content: start; position: relative; }
+.bs-liste { border: 1px solid #a8a8a8; height: 205px; overflow: auto; background: #fff; }
+.bs-liste > div { padding: 0 4px; cursor: pointer; font-size: 14px; }
+.bs-liste > div.sel { background: #0a64d6; color: #fff; }
+.bs-zwei { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bs-gruppe { border: 1px solid #d4d4d4; padding: 4px 10px 8px; margin: 0; display: grid; gap: 4px; }
+.bs-gruppe label { display: flex; align-items: center; gap: 4px; }
+.bs-daten { border: 1px solid #d4d4d4; padding: 4px 10px 12px; margin: 0; display: grid; gap: 4px; max-width: 480px; position: relative; }
+.bs-daten:disabled { opacity: .7; }
+.bs-feld { display: grid; grid-template-columns: 142px 1fr; align-items: center; gap: 0; }
+.bs-feld > span { line-height: 1.15; }
+.bs-abstand { height: 8px; }
+.bs-skonto { grid-template-columns: 142px 68px 1fr 38px; }
+.bs-skonto .bs-zz { text-align: right; padding-right: 6px; }
+.bs-vier { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
+.bs-breit { width: 100%; }
+.bs-gefuellt { font-weight: 700; }
+.bs-popup { position: absolute; z-index: 6; right: 8px; top: 40px; width: 340px; background: #fff; border: 1px solid #9a9a9a; box-shadow: 2px 2px 8px rgba(0,0,0,.25); padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.bs-popup .btn { align-self: flex-end; }
+.bs-popup textarea { width: 100%; }
+.bs-mitte .bs-popup { left: 0; right: auto; top: auto; bottom: -110px; }
+.bs-telefon { align-self: start; }
+.bs-info { padding: 4px 0; }
+.bieterstamm footer { padding: 10px 24px 14px; border-top: 0; }
+.bieterstamm footer .btn { min-width: 116px; }

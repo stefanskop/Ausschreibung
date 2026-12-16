@@ -30,12 +30,15 @@ interface Props {
   uebernehmen: (lv: Leistungsverzeichnis, version: number) => void;
   meldung: (text: string, fehler?: boolean) => void;
   onOpen?: (id: string) => void;
+  /** Zähler: bei Änderung (> 0) die Bieterdaten öffnen */
+  stammAuf?: number;
 }
 
-export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldung, onOpen }: Props) {
+export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldung, onOpen, stammAuf }: Props) {
   const v = lv.vergabe ?? leereVergabe();
   const [neu, setNeu] = useState<Partial<Bieter>>({});
-  const [stamm, setStamm] = useState<string | null>(null);
+  const [stamm, setStamm] = useState<string | null>(stammAuf ? '' : null);
+  useEffect(() => { if (stammAuf) setStamm(''); }, [stammAuf]);
   const [bericht, setBericht] = useState<{ bieter: string; datei: string; b: Pruefbericht } | null>(null);
   const [nurAuffaellig, setNurAuffaellig] = useState(false);
   const [mitGb, setMitGb] = useState(false);
@@ -92,7 +95,7 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
     <main className="pad vergabe">
       <section>
         <h3>Bieter <button className="btn small" onClick={() => setStamm('')}>Bieterdaten …</button></h3>
-        {stamm !== null && <Bieterstamm lv={lv} schreibrecht={schreibrecht} mutate={mutate} startId={stamm || undefined} onClose={() => setStamm(null)} />}
+        {stamm !== null && <Bieterstamm lv={lv} schreibrecht={schreibrecht} mutate={mutate} startId={stamm || undefined} onClose={() => setStamm(null)} onVergabe={() => document.querySelector('.vergabe .vermerk')?.scrollIntoView({ behavior: 'smooth' })} />}
         <p className="muted small">
           Unterlagen für die Bieter:{' '}
           <a href={api.exportUrl(lv.id, 'onlv')} target="_blank" rel="noreferrer">ONLV-Datenträger</a> ·{' '}
