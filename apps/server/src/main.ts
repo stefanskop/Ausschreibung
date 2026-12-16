@@ -1,7 +1,7 @@
 import { join, resolve } from 'node:path';
 import { buildApp } from './app.js';
 import { BenutzerService } from './auth.js';
-import { openDb } from './db.js';
+import { openDb, type Db } from './db.js';
 import { PgLvRepository, PgProjektRepository } from './pg-repository.js';
 import { FileBimRepository, PgBimRepository, type BimRepository } from './bim-repository.js';
 import { FileStammdatenRepository, PgStammdatenRepository, type StammdatenRepository } from './stammdaten-repository.js';
@@ -27,6 +27,7 @@ let webhooks: WebhookRepository;
 let stammdaten: StammdatenRepository;
 let benutzer: BenutzerService | undefined;
 let modus: string;
+let db: Db | undefined;
 if (process.env.EINZELPLATZ === '1') {
   const fileRepo = new FileLvRepository(join(dataDir, 'lvs'));
   repo = fileRepo;
@@ -37,7 +38,7 @@ if (process.env.EINZELPLATZ === '1') {
   modus = `Einzelplatz (Dateiablage ${dataDir})`;
 } else {
   const url = process.env.DATABASE_URL ?? `pglite:${join(dataDir, 'db')}`;
-  const db = await openDb(url);
+  db = await openDb(url);
   repo = new PgLvRepository(db);
   projekte = new PgProjektRepository(db);
   bim = new PgBimRepository(db);
@@ -60,5 +61,25 @@ const sameSite = (['strict', 'lax', 'none'] as const).find((s) => s === process.
 
 const app = await buildApp({ repo, projekte, bim, webhooks, stammdaten, pm, cookieSameSite: sameSite, einbettenErlaubt: process.env.EINBETTEN_ERLAUBT, benutzer, webDir, logger: true, secureCookies: process.env.SECURE_COOKIES === '1' });
 await app.listen({ port, host });
+
+/**
+ * Sauber beenden bei SIGTERM/SIGINT (docker stop, Synology Container Manager „Stoppen“).
+ * Als PID 1 im Container ignoriert Node diese Signale sonst – der Container ließe sich nur per Kill beenden.
+ * Offene Verbindungen (Live-Zusammenarbeit) werden getrennt; nach 8 Sekunden wird hart beendet.
+ */
+let beendet = false;
+const beenden = (signal: string) => {
+  if (beendet) return;
+  beendet = true;
+  app.log.info(`${signal} empfangen – Server wird beendet`);
+  setTimeout(() => process.exit(0), 8000).unref();
+  app.server.closeAllConnections?.();
+  app.close()
+    .then(() => db?.close())
+    .catch((e) => app.log.error(e))
+    .finally(() => process.exit(0));
+};
+process.on('SIGTERM', () => beenden('SIGTERM'));
+process.on('SIGINT', () => beenden('SIGINT'));
 app.log.info(`Betriebsart: ${modus}`);
 if (pm) app.log.info(`Projektmanagement: ${pm.url} (Browser: ${pm.origins.join(', ')})`);
