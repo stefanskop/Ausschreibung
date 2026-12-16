@@ -146,6 +146,29 @@ export interface Leistungsgruppe extends GruppenEigenschaften {
   extraOuter?: XmlElement[];
 }
 
+/** Hauptgruppe (HG): oberste Summenebene, fasst Obergruppen zusammen */
+export interface Hauptgruppe {
+  id: string;
+  nr: string;
+  ueberschrift?: string;
+}
+
+/** Obergruppe (OG): fasst Leistungsgruppen zusammen, optional einer Hauptgruppe zugeordnet */
+export interface Obergruppe {
+  id: string;
+  nr: string;
+  ueberschrift?: string;
+  /** Nummer der Hauptgruppe */
+  hg?: string;
+  /** Nummern der zugeordneten Leistungsgruppen */
+  lgs: string[];
+}
+
+export interface Gruppierung {
+  hauptgruppen: Hauptgruppe[];
+  obergruppen: Obergruppe[];
+}
+
 export interface Kenndaten {
   lvCode?: string;
   vorhaben?: string;
@@ -203,6 +226,8 @@ export interface Leistungsverzeichnis {
   abrechnung?: Abrechnung;
   /** Kalkulation nach ÖNORM B 2061 (K3/K6/K7) */
   kalkulation?: Kalkulation;
+  /** Summenebenen über den Leistungsgruppen: Obergruppen (OG) und Hauptgruppen (HG) */
+  gruppierung?: Gruppierung;
   /** LV-weite Variablen für Mengenermittlung und Ausmaß */
   ausmassVariablen?: AusmassVariable[];
   /** Umrechnungsprotokoll: alle Preisumrechnungen des LV (Prozent, Pauschale, Währung) */

@@ -12,6 +12,7 @@ import {
   findPosition,
   findUlg,
   formatDecimal,
+  gruppenSummen,
   gruppeAendern,
   gruppeLoeschen,
   kopieren,
@@ -58,6 +59,7 @@ import { LvTabelle, SPALTENGRUPPEN, spaltenLesen, type Spaltengruppe } from './L
 import { QuickInfo, type QuickInfoBereich } from './QuickInfo';
 import { LvDruckDialog } from './LvDruckDialog';
 import { RechnungDruckDialog } from './RechnungDruckDialog';
+import { GruppierungDialog } from './GruppierungDialog';
 import { PreisspiegelDruckDialog } from './PreisspiegelDruckDialog';
 import { PrognoseErfassen } from './PrognoseErfassen';
 import { OnlvExportDialog } from './OnlvExportDialog';
@@ -139,6 +141,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   const [prognoseModus, setPrognoseModus] = useState(false);
   const [rechnungDruck, setRechnungDruck] = useState(false);
   const [psDruck, setPsDruck] = useState(false);
+  const [gruppierungOffen, setGruppierungOffen] = useState(false);
   // „Grundeinstellungen Preisvergleich“ öffnet wie im Original die Projektdaten-Seite Preisvergleich (Bieterdaten)
   const [stammAuf, setStammAuf] = useState(0);
   const [onlvExport, setOnlvExport] = useState(false);
@@ -628,7 +631,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       !istLb && { text: 'Ausschreibung', trenner: true, unter: [
         punkt('ausschreibung'),
         { text: 'Fehlerprotokoll', onClick: () => setPruefung(datentraegerPruefen(lv)) },
-        { text: 'HG/OG Nummern ändern', gesperrt: true },
+        { text: 'HG/OG Nummern ändern …', onClick: () => setGruppierungOffen(true) },
         { text: 'Langtexte generieren', trenner: true, gesperrt: true },
         { text: 'Stoffgruppen generieren', gesperrt: !schreibrecht, onClick: () => setGenerieren('stoffgruppen') },
         { text: 'Einheitspreise generieren', gesperrt: !schreibrecht, onClick: () => setGenerieren('einheitspreise') },
@@ -681,7 +684,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
         { text: 'Abweichungsanalyse', onClick: drucken('abweichung-pdf') },
         { text: 'Anmerkungen', onClick: () => window.open(api.exportUrl(lv.id, 'liste-pdf', '?art=anmerkungen'), '_blank') },
         { text: 'Alternative Varianten', onClick: drucken('varianten-pdf') },
-        { text: 'Idente Positionen in HG/OG', gesperrt: true },
+        { text: 'Idente Positionen in HG/OG', onClick: drucken('idente-pdf', lv.gruppierung?.obergruppen.length ? '?hgog=1' : '') },
         { text: 'Preisspiegel nach LG-Summen', trenner: true, onClick: drucken('preisspiegel-lg-pdf') },
         { text: 'Vergabevermerk', onClick: drucken('vergabevermerk-pdf') },
       ] },
@@ -871,6 +874,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       {projektdatenOffen && <Projektdaten lv={lv} schreibrecht={schreibrecht} projekte={projekte} mutate={mutate} onClose={() => setProjektdatenOffen(false)} />}
       {sbDruck && <SummenblattDruckDialog lv={lv} dirty={dirty} onClose={() => setSbDruck(false)} />}
       {onlvExport && <OnlvExportDialog lv={lv} dirty={dirty} onClose={() => setOnlvExport(false)} />}
+      {gruppierungOffen && <GruppierungDialog lv={lv} schreibrecht={schreibrecht} mutate={mutate} onClose={() => setGruppierungOffen(false)} />}
       {psDruck && <PreisspiegelDruckDialog lv={lv} dirty={dirty} onClose={() => setPsDruck(false)} />}
       {rechnungDruck && <RechnungDruckDialog lv={lv} dirty={dirty} onClose={() => setRechnungDruck(false)} onVerwaltung={zeige('abrechnung', 'rechnungen')} />}
       {druckDialog && <LvDruckDialog lv={lv} voreinstellung={druckDialog} dirty={dirty} onClose={() => setDruckDialog(null)} />}
@@ -959,6 +963,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
             <thead><tr><th>LG</th><th>Bezeichnung</th><th className="num">Summe EUR</th></tr></thead>
             <tbody>
               {zs.leistungsgruppen.map((l) => <tr key={l.nr}><td>{l.nr}</td><td>{l.ueberschrift}</td><td className="num">{formatDecimal(l.summe)}</td></tr>)}
+              {gruppenSummen(lv).map((z) => <tr key={`${z.ebene}${z.nr}`} className={`zs-${z.ebene}`}><td>{z.ebene.toUpperCase()} {z.nr}</td><td>{z.ueberschrift}{z.lgs.length ? <span className="muted small"> (LG {z.lgs.join(', ')})</span> : null}</td><td className="num">{formatDecimal(z.summe)}</td></tr>)}
               <tr className="sum"><td /><td>Leistungssumme</td><td className="num">{formatDecimal(zs.leistungssumme)}</td></tr>
               <tr><td /><td>Umsatzsteuer {zs.ustProzent} %</td><td className="num">{formatDecimal(zs.ust)}</td></tr>
               <tr className="sum"><td /><td>Angebotspreis brutto</td><td className="num">{formatDecimal(zs.angebotspreisBrutto)}</td></tr>

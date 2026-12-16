@@ -950,3 +950,17 @@ input, select, textarea { font-family: inherit; }
 .rd-knoepfe { display: flex; justify-content: flex-end; gap: 10px; padding: 6px 0 0; border-top: 0; }
 .rd-knoepfe .btn { min-width: 104px; }
 .rd-warn { margin: 0; }
+
+/* HG/OG Nummern ändern */
+.gruppierung-dialog { width: min(920px, 96vw); height: auto; max-height: 94vh; }
+.gruppierung-dialog header { display: flex; justify-content: space-between; }
+.gr-inhalt { display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+.gr-spalten { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.gr-gruppe { border: 1px solid #d4d4d4; padding: 4px 10px 10px; margin: 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.gr-gruppe table { width: 100%; }
+.gr-gruppe input { width: 100%; }
+.gr-nr { width: 4em !important; }
+.gr-lgs { max-height: 300px; overflow: auto; width: 100%; }
+.gr-pruef { margin: 0; padding-left: 18px; }
+tr.zs-hg td { font-weight: 700; border-top: 2px solid #9ca3af; }
+tr.zs-og td { font-style: italic; }
