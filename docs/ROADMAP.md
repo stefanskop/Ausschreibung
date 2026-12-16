@@ -389,3 +389,4 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - Tabelle › Spalten ein/aus wie im Original (PVZZw, Herkunftskennzeichen, Menge + EH, Preisanteile, Übertrag, Markierung, Leistungsteil, Mengenberechnung); Drucken › Ausschreibung mit Fehlerprotokoll, Lückentexten, Schuttmassen, wesentlichen und Zusatzpositionen
 - Aufmaßblattverzeichnis („Abrechnungs- und Korrekturmodus“) und AMBL bearbeiten als eigene Fenster mit Menüzeilen wie im Original (Bearbeiten/Suchen/Drucken/Anmerkungen/Datenaustausch bzw. Aufmaßblatt/Bearbeiten/Suchen/Fenster)
 - AMBL bearbeiten wie im Original: Blattnavigation statt Blattliste (Liste mit Filtern unter Fenster zuschaltbar), Spaltenfolge Pos-Nummer, Ansatzformel, Beschreibung
+- Prognosemengen erfassen (Bearbeiten/Übernehmen/?) und Bieterpreise erfassen (Bearbeiten/Fenster/Datenaustausch/?) mit eigener Fenster-Menüzeile wie im Original

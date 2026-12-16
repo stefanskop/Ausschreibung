@@ -1,4 +1,6 @@
+import { api } from './api';
 import { useMemo, useRef, useState } from 'react';
+import { FensterMenue } from './Aufgabenleiste';
 import {
   angebotssumme, betrag, bieterpreisSetzen, formatDecimal, kurztextVon, leereVergabe, lvTabelle, newId, normalizeDecimal,
   type Angebot, type AngebotsPreis, type Leistungsverzeichnis,
@@ -77,8 +79,36 @@ export function BieterpreiseErfassen({ lv, schreibrecht, mutate, meldung, onBiet
   );
   const posNr = posZeilen.findIndex((x) => x.i === akt);
 
+  const befehl = (id: string) => () => window.dispatchEvent(new CustomEvent('lveditor:befehl', { detail: id }));
+  const fensterMenues = [
+    { titel: 'Bearbeiten', punkte: [
+      { text: 'Bieter', unter: bieter.map((b) => ({ text: `${b.id === bieterId ? '✓ ' : ''}${b.name}`, onClick: () => setBieterId(b.id) })) },
+      { text: 'Bieter verwalten …', onClick: onBieterVerwalten },
+      { text: `${anteile ? '✓ ' : ''}Preisanteile Lohn/Sonstiges erfassen`, trenner: true, onClick: () => setAnteile(!anteile) },
+      { text: 'Erste Position', trenner: true, onClick: () => posZeilen[0] && geheZu(posZeilen[0].i) },
+      { text: 'Vorige Position', onClick: () => naechste(akt, -1, anteile ? 'lohn' : 'ep') },
+      { text: 'Nächste Position', onClick: () => naechste(akt, 1, anteile ? 'lohn' : 'ep') },
+      { text: 'Letzte Position', onClick: () => posZeilen.length && geheZu(posZeilen[posZeilen.length - 1]!.i) },
+      { text: 'Rückgängig', kurz: 'Strg+Z', trenner: true, gesperrt: !schreibrecht, onClick: befehl('rueckgaengig') },
+      { text: 'Wiederherstellen', kurz: 'Strg+Y', gesperrt: !schreibrecht, onClick: befehl('wiederherstellen') },
+    ] },
+    { titel: 'Fenster', punkte: [
+      { text: 'LV bearbeiten', onClick: befehl('tabelle') },
+      { text: 'Preisvergleich drucken …', onClick: befehl('preisspiegel') },
+      { text: 'Grundeinstellungen Preisvergleich', onClick: befehl('ps-grund') },
+    ] },
+    { titel: 'Datenaustausch', punkte: [
+      { text: 'Angebote einlesen (ONLV, GAEB, Excel) …', onClick: befehl('ps-grund') },
+      { text: 'Preisspiegel als Excel', onClick: () => window.open(api.exportUrl(lv.id, 'preisspiegel-xlsx'), '_blank') },
+    ] },
+    { titel: '?', punkte: [
+      { text: 'Bieterpreise erfassen', onClick: () => meldung('Je Bieter den Einheitspreis oder die Preisanteile Lohn/Sonstiges erfassen; N kennzeichnet „nicht angeboten“. Pfeiltasten und Enter springen zur nächsten Position.') },
+    ] },
+  ];
+
   return (
     <main className="bieterpreise">
+      <FensterMenue menues={fensterMenues} />
       <div className="ausschr-werkzeug">
         <button className="btn tiny" title="Erste Position" onClick={() => posZeilen[0] && geheZu(posZeilen[0].i)}>⏮</button>
         <button className="btn tiny" title="Vorige Position" onClick={() => naechste(akt, -1, anteile ? 'lohn' : 'ep')}>◀</button>
