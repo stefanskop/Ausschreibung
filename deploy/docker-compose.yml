@@ -17,6 +17,9 @@ services:
     pull_policy: always
     container_name: ausschreibung
     restart: unless-stopped
+    # Signale (Stoppen im Container Manager) sauber an das Programm weiterreichen
+    init: true
+    stop_grace_period: 15s
     depends_on:
       ausschreibung-db:
         condition: service_healthy
@@ -42,6 +45,7 @@ services:
     image: postgres:16-alpine
     container_name: ausschreibung-db
     restart: unless-stopped
+    stop_grace_period: 30s
     volumes:
       # Datenbank – in Hyper Backup aufnehmen!
       - ./db:/var/lib/postgresql/data
