@@ -88,3 +88,21 @@ export function statistik(lv: Leistungsverzeichnis) {
   }
   return { leistungsgruppen: lv.leistungsgruppen.length, ulgs, grundtexte, positionen, mitMenge, eventual };
 }
+
+/** Prüfsummen LV-Mengen je Leistungsgruppe: alle Positionsmengen und davon die nicht auszuwerfenden (Eventual-, Wahlpositionen) */
+export interface PruefsummenZeile { lg: string; ueberschrift: string; summe: string; nichtAuszuwerfen: string; positionen: number }
+export function pruefsummenLvMengen(lv: Leistungsverzeichnis): { zeilen: PruefsummenZeile[]; summe: string; nichtAuszuwerfen: string } {
+  let gs = 0n, gn = 0n;
+  const zeilen = lv.leistungsgruppen.map((lg) => {
+    let s = 0n, n = 0n, anzahl = 0;
+    for (const u of lg.ulgs) for (const g of u.grundtexte) for (const p of g.positionen) {
+      if (p.menge === undefined) continue;
+      const m = toScaled(p.menge, 3);
+      s += m; anzahl++;
+      if (!zaehltZurSumme(p)) n += m;
+    }
+    gs += s; gn += n;
+    return { lg: lg.nr, ueberschrift: lg.ueberschrift ?? '', summe: fromScaled(s, 3), nichtAuszuwerfen: fromScaled(n, 3), positionen: anzahl };
+  });
+  return { zeilen, summe: fromScaled(gs, 3), nichtAuszuwerfen: fromScaled(gn, 3) };
+}

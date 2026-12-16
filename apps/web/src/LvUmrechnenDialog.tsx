@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { formatDecimal, normalizeDecimal, preiseUmrechnen, type Leistungsverzeichnis, type UmrechnenOptionen } from '@ausschreibung/core';
+import { formatDecimal, normalizeDecimal, preiseUmrechnen, pruefsummenLvMengen, type Leistungsverzeichnis, type UmrechnenOptionen } from '@ausschreibung/core';
 
 /**
  * „Leistungsverzeichnis umrechnen“: Prozent-/Pauschalumrechnung (gesamt oder getrennt nach Lohn/Sonstiges,
@@ -168,6 +168,44 @@ export function UmrechnungsprotokollDialog({ lv, schreibrecht, mutate, onClose }
           {liste.length > 0 && <button className="btn" onClick={csv}>Als CSV speichern</button>}
           <button className="btn primary" onClick={onClose}>Schließen</button>
         </footer>
+      </div>
+    </div>
+  );
+}
+
+/** Anzeigen › LV Prüfsummen: Kontrollsummen der Positionsmengen je Leistungsgruppe (zum Abgleich mit dem Ausschreibungs-LV) */
+export function PruefsummenDialog({ lv, onClose }: { lv: Leistungsverzeichnis; onClose: () => void }) {
+  const r = useMemo(() => pruefsummenLvMengen(lv), [lv]);
+  const m = (v: string) => formatDecimal(v, 3);
+  const drucken = () => {
+    const w = window.open('', '_blank');
+    if (!w) return;
+    const esc = (t: string) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
+    w.document.write(`<!doctype html><meta charset="utf-8"><title>Prüfsummen LV-Mengen</title><style>body{font:12px Arial}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:3px 6px}.n{text-align:right}</style>
+<h3>Prüfsummen LV-Mengen – ${esc(lv.kenndaten.lvCode ?? '')} ${esc(lv.kenndaten.lvBezeichnung ?? '')}</h3>
+<table><tr><th>LG</th><th>Bezeichnung</th><th class="n">Positionen</th><th class="n">Summe LG-Mengen</th><th class="n">nicht auszuwerfen</th></tr>
+${r.zeilen.map((z) => `<tr><td>${z.lg}</td><td>${esc(z.ueberschrift)}</td><td class="n">${z.positionen}</td><td class="n">${m(z.summe)}</td><td class="n">${m(z.nichtAuszuwerfen)}</td></tr>`).join('')}
+<tr><th></th><th>Summe</th><th></th><th class="n">${m(r.summe)}</th><th class="n">${m(r.nichtAuszuwerfen)}</th></tr></table>`);
+    w.document.close();
+    w.print();
+  };
+  return (
+    <div className="modal-bg" onMouseDown={(ev) => ev.target === ev.currentTarget && onClose()}>
+      <div className="modal druck-dialog" role="dialog" aria-label="Prüfsummen LV-Mengen">
+        <header><strong>Prüfsummen LV-Mengen</strong></header>
+        <div className="pad">
+          <div className="table-wrap kurz">
+            <table className="grid">
+              <thead><tr><th>LG</th><th>Bezeichnung</th><th className="num">Positionen</th><th className="num">Summe LG-Mengen</th><th className="num">nicht auszuwerfen</th></tr></thead>
+              <tbody>
+                {r.zeilen.map((z) => <tr key={z.lg}><td>{z.lg}</td><td>{z.ueberschrift}</td><td className="num">{z.positionen}</td><td className="num">{m(z.summe)}</td><td className="num">{m(z.nichtAuszuwerfen)}</td></tr>)}
+                <tr className="sum"><td /><td>Summe</td><td /><td className="num">{m(r.summe)}</td><td className="num">{m(r.nichtAuszuwerfen)}</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="muted small">„nicht auszuwerfen“: Mengen der Positionen, die nicht in die LV-Summe eingehen (Eventual- und Wahlpositionen).</p>
+        </div>
+        <footer><span className="spacer" /><button className="btn" onClick={drucken}>Drucken</button><button className="btn primary" onClick={onClose}>Schließen</button></footer>
       </div>
     </div>
   );

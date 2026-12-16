@@ -65,7 +65,7 @@ import { Projektdaten } from './Projektdaten';
 import { SummenblattDruckDialog } from './SummenblattDruckDialog';
 import { BieterpreiseErfassen } from './BieterpreiseErfassen';
 import { Ausschreibung, VorlageGenerierenDialog } from './Ausschreibung';
-import { LvUmrechnenDialog, UmrechnungsprotokollDialog } from './LvUmrechnenDialog';
+import { LvUmrechnenDialog, UmrechnungsprotokollDialog, PruefsummenDialog } from './LvUmrechnenDialog';
 import { Planung } from './Planung';
 import { Vergabe } from './Vergabe';
 import { Abrechnung, type AbrechnungAnsicht } from './Abrechnung';
@@ -111,6 +111,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   const [version, setVersion] = useState(0);
   const startAusgefuehrt = useRef(false);
   const [oeffnen, setOeffnen] = useState(false);
+  const [pruefsummen, setPruefsummen] = useState(false);
   /** Projektstadien: alle LVs desselben Bauvorhabens */
   const [stadien, setStadien] = useState<LvSummary[]>([]);
   useEffect(() => {
@@ -627,9 +628,8 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       !istLb && { text: 'Kalkulation und Controlling', trenner: !istAngebot, unter: [punkt('kalkulation'), punkt('unternehmer'), punkt('stundenvorgabe'), punkt('planung'), punkt('bim'), punkt('sollist'), punkt('bas')] },
     ] },
     { titel: 'Anzeigen', punkte: [
-      { text: 'Quick Info', onClick: () => { setAnsicht('quickinfo'); setQiBereich(istAngebot && ansicht === 'abrechnung' ? 'abrechnen' : 'ausschreiben'); } },
       !istLb && { text: 'LV Übersicht', onClick: zeige('zusammenstellung') },
-      { text: 'LV Prüfprotokoll', onClick: () => setPruefung(datentraegerPruefen(lv)) },
+      { text: 'LV Prüfsummen', onClick: () => setPruefsummen(true) },
       !istLb && { text: 'LV Umrechnungsprotokoll', onClick: () => setUmProtokoll(true) },
       istAngebot && { text: 'Rechnung', trenner: true, onClick: zeige('abrechnung', 'rechnungen') },
     ] },
@@ -813,6 +813,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
           <button className="btn small" onClick={() => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); }} title="Zur Projektverwaltung">Schließen</button>
         </div>
       </header>
+      {pruefsummen && <PruefsummenDialog lv={lv} onClose={() => setPruefsummen(false)} />}
       {oeffnen && <ProjektOeffnenDialog ausser={lv.id} onClose={() => setOeffnen(false)} onOeffnen={(x) => { setOeffnen(false); if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onOpen?.(x); }} />}
       <div className="mit-leiste">
       <Aufgabenleiste schluessel={istLb ? 'lb' : 'lv'} gruppen={leiste} />
