@@ -823,3 +823,16 @@ input, select, textarea { font-family: inherit; }
 .menue-liste button > span:first-child { white-space: nowrap; }
 .menue-liste { width: max-content; max-width: 520px; }
 .kachel, .bericht, .kennzahlen > div { box-shadow: none; }
+/* Startfenster „Projekte bearbeiten“ */
+.leiste-inhalt:has(> .willkommen) { background: #5f5f5f; }
+.willkommen { flex: 1; background: #5f5f5f; color: #fff; padding: 18px 22px; font-family: Tahoma, 'Segoe UI', Arial, sans-serif; }
+.willkommen-block { max-width: 560px; }
+.willkommen-block h2 { font: 22px 'Arial Narrow', Arial, sans-serif; font-weight: normal; margin: 0 0 8px; padding: 0 0 6px; border-bottom: 1px solid #d0d0d0; text-shadow: 0 1px 0 #333; }
+.willkommen-block button { display: flex; align-items: center; gap: 12px; width: 100%; border: none; background: none; color: #fff; font: 14px Tahoma, 'Segoe UI', Arial, sans-serif; padding: 6px 0; cursor: pointer; text-align: left; }
+.willkommen-block button:hover { color: #ffe9a8; }
+.w-symbol { width: 34px; height: 34px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 3px; border: 1px solid #c8c8c8;
+  background: linear-gradient(#ffffff, #d6d6d6); color: #c8102e; font-size: 17px; box-shadow: 1px 1px 2px rgba(0,0,0,.4); }
+.w-symbol.verwaltung { color: #8a1c1c; font-size: 20px; }
+.oeffnen-dialog { width: min(900px, 95vw); }
+.oeffnen-liste { max-height: 55vh; overflow: auto; margin-top: 8px; border: 1px solid #b9b9b9; }
+.oeffnen-dialog .search { max-width: none; width: 100%; }

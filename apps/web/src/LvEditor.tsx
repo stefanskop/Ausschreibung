@@ -47,11 +47,12 @@ import {
   abrechnungsmengenUebernehmen,
   type UebernahmeOptionen,
 } from '@ausschreibung/core';
-import { api, ApiError, VERBINDUNG, type LvEvent, type Projekt } from './api';
+import { api, ApiError, VERBINDUNG, type LvEvent, type LvSummary, type Projekt } from './api';
 import { RichTextView } from './RichTextView';
 import { RichTextEditor } from './RichTextEditor';
 import { darfBearbeiten, useBenutzer } from './App';
 import { LeistungsbuchDialog } from './LeistungsbuchDialog';
+import { LV_ART_TEXT, ProjektOeffnenDialog } from './ProjektOeffnen';
 import { Aufgabenleiste, Menuezeile, PROGRAMMNAME, Titelzeile, type LeistenGruppe } from './Aufgabenleiste';
 import { LvTabelle } from './LvTabelle';
 import { QuickInfo, type QuickInfoBereich } from './QuickInfo';
@@ -97,7 +98,7 @@ function inEingabe(e: KeyboardEvent) {
   return t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName);
 }
 
-export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; onClose: () => void; onOpen?: (id: string) => void; /** Eintrag der Aufgabenleiste, der nach dem Laden ausgeführt wird (aus der Projektverwaltung) */ startEintrag?: string }) {
+export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; onClose: () => void; onOpen?: (id: string, start?: string) => void; /** Eintrag der Aufgabenleiste, der nach dem Laden ausgeführt wird (aus der Projektverwaltung) */ startEintrag?: string }) {
   const benutzer = useBenutzer();
   const schreibrecht = darfBearbeiten(benutzer);
   const [lv, setLvState] = useState<Leistungsverzeichnis | null>(null);
@@ -109,6 +110,15 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   const [verschiebenDialog, setVerschiebenDialog] = useState(false);
   const [version, setVersion] = useState(0);
   const startAusgefuehrt = useRef(false);
+  const [oeffnen, setOeffnen] = useState(false);
+  /** Projektstadien: alle LVs desselben Bauvorhabens */
+  const [stadien, setStadien] = useState<LvSummary[]>([]);
+  useEffect(() => {
+    api.list().then((alle) => {
+      const ich = alle.find((x) => x.id === id);
+      setStadien(ich?.projektId ? alle.filter((x) => x.projektId === ich.projektId && x.art !== 'leistungsbuch') : ich ? [ich] : []);
+    }).catch(() => {});
+  }, [id]);
   const [dirty, setDirty] = useState(false);
   const [meldung, setMeldung] = useState<{ text: string; fehler?: boolean } | null>(null);
   const [auswahl, setAuswahl] = useState<Auswahl>({});
@@ -532,7 +542,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
     { id: 'verwalten', titel: 'Verwalten', symbol: 'T', eintraege: [
       quick('verwalten'),
       ein('uebersicht', 'Projektverwaltung', schliessen, false, 'Zurück zur Projekt- und LV-Übersicht'),
-      ein('oeffnen', 'Projekt öffnen', schliessen, false, 'Anderes Projekt in der Projektverwaltung öffnen'),
+      ein('oeffnen', 'Projekt öffnen', () => (onOpen ? setOeffnen(true) : schliessen()), false, 'Anderes Projekt öffnen'),
       { ...ein('b2063-lv', 'B2063 LV einlesen', () => {}, false, B2063), gesperrt: true },
       { ...ein('b2063-preise', 'B2063 Preise ausgeben', () => {}, false, B2063), gesperrt: true },
       { ...ein('b2063-dt', 'B2063 Datenträger erstellen', () => {}, false, B2063), gesperrt: true },
@@ -576,9 +586,20 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   const lvAktion = ansicht === 'lv' || ansicht === 'tabelle';
   const menues = [
     { titel: 'Projekt', punkte: [
+      schreibrecht && !!onOpen && { text: 'Neues Projekt', onClick: async () => {
+        if (dirty && !confirm('Ungespeicherte Änderungen verwerfen?')) return;
+        const n = await api.create({ lvCode: '01', vorhaben: lv.kenndaten.vorhaben ?? 'Neues Bauvorhaben', lvBezeichnung: 'Neues LV', projektId: stadien.find((x) => x.id === lv.id)?.projektId });
+        onOpen?.(n.lv.id, 'projektdaten');
+      } },
+      !!onOpen && { text: 'Öffnen', onClick: () => setOeffnen(true) },
+      { text: 'Schließen', onClick: schliessen },
       { text: 'Speichern', kurz: 'Strg+S', gesperrt: !schreibrecht || !dirty, onClick: () => void speichern() },
-      { text: 'Schließen', onClick: () => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); } },
-      { text: 'Projektverwaltung', trenner: true, onClick: () => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); } },
+      { text: 'Projektverwaltung', trenner: true, onClick: schliessen },
+      { text: 'Projektstadien', trenner: true, unter: [
+        ...stadien.map((x) => ({ text: `${x.id === lv.id ? '✓ ' : ''}${x.lvCode ?? ''} ${x.lvBezeichnung ?? ''} (${LV_ART_TEXT[x.art] ?? x.art})`, gesperrt: x.id === lv.id || !onOpen,
+          onClick: () => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onOpen?.(x.id); } })),
+        { text: 'Projektstadien verwalten', trenner: stadien.length > 0, onClick: schliessen },
+      ] },
     ] },
     { titel: 'Bearbeiten', punkte: [
       { text: 'Allgemeine Projektdaten', onClick: () => setProjektdatenOffen(true) },
@@ -733,6 +754,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
           <button className="btn small" onClick={() => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); }} title="Zur Projektverwaltung">Schließen</button>
         </div>
       </header>
+      {oeffnen && <ProjektOeffnenDialog ausser={lv.id} onClose={() => setOeffnen(false)} onOeffnen={(x) => { setOeffnen(false); if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onOpen?.(x); }} />}
       <div className="mit-leiste">
       <Aufgabenleiste schluessel={istLb ? 'lb' : 'lv'} gruppen={leiste} />
       <div className="leiste-inhalt">

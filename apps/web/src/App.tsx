@@ -13,6 +13,7 @@ import { Schnittstellen } from './Schnittstellen';
 import { Stammdaten } from './Stammdaten';
 import { Angebotsbuch } from './Angebotsbuch';
 import { Haftbriefe } from './Haftbriefe';
+import { ProjektOeffnenDialog, Willkommen } from './ProjektOeffnen';
 
 export const BenutzerContext = createContext<Benutzer | null>(null);
 export const useBenutzer = () => useContext(BenutzerContext);
@@ -20,7 +21,8 @@ export const darfBearbeiten = (b: Benutzer | null) => !b || b.rolle !== 'leser';
 
 export type ProjektModulSeite = 'kosten' | 'bautagebuch' | 'partner' | 'konto';
 export const PROJEKT_MODUL_TITEL: Record<ProjektModulSeite, string> = { kosten: 'Kosten & Budget', bautagebuch: 'Bautagebuch', partner: 'Projektpartner', konto: 'Projektkonto' };
-type Seite = { typ: 'start'; tab: 'lv' | 'lb' } | { typ: 'lv'; id: string; start?: string } | { typ: 'mobil'; id: string } | { typ: 'benutzer' } | { typ: 'schnittstellen' } | { typ: 'stammdaten' } | { typ: 'angebotsbuch' } | { typ: 'haftbriefe' } | { typ: 'projekt'; projektId: string; modul: ProjektModulSeite };
+type StartTab = 'willkommen' | 'lv' | 'lb';
+type Seite = { typ: 'start'; tab: StartTab } | { typ: 'lv'; id: string; start?: string } | { typ: 'mobil'; id: string } | { typ: 'benutzer' } | { typ: 'schnittstellen' } | { typ: 'stammdaten' } | { typ: 'angebotsbuch' } | { typ: 'haftbriefe' } | { typ: 'projekt'; projektId: string; modul: ProjektModulSeite };
 
 function seiteAusUrl(): Seite {
   const q = new URLSearchParams(location.search);
@@ -33,8 +35,11 @@ function seiteAusUrl(): Seite {
   if (q.get('seite') === 'haftbriefe') return { typ: 'haftbriefe' };
   if (q.get('kosten')) return { typ: 'projekt', projektId: q.get('kosten')!, modul: 'kosten' };
   if (q.get('projekt')) return { typ: 'projekt', projektId: q.get('projekt')!, modul: (q.get('modul') as ProjektModulSeite) ?? 'kosten' };
-  return { typ: 'start', tab: q.get('seite') === 'lb' ? 'lb' : 'lv' };
+  const t = q.get('seite');
+  return { typ: 'start', tab: t === 'lb' ? 'lb' : t === 'projekte' || EINGEBETTET_START() ? 'lv' : 'willkommen' };
 }
+
+const EINGEBETTET_START = () => new URLSearchParams(location.search).has('einbetten') || sessionStorage.getItem('ausschreibung.einbetten') === '1' || new URLSearchParams(location.search).has('pm-projekt');
 
 /** Eingebettet in ein anderes Programm (z.B. als Projekt-Reiter im Projektmanagement): ?einbetten=1 */
 const EINGEBETTET = (() => {
@@ -60,14 +65,23 @@ export function App() {
   const [offenesPmProjekt, setOffenesPmProjekt] = useState<PmProjekt | null>(pmProjektAusUrl);
   const [pmFehler, setPmFehler] = useState<string | null>(null);
   /** In der Projektverwaltung markiertes LV: Ziel der Befehle in Ausschreiben/Abrechnen */
-  const [auswahl, setAuswahl] = useState<LvSummary | null>(null);
+  const [auswahl, setAuswahlState] = useState<LvSummary | null>(null);
+  const setAuswahl = (l: LvSummary | null) => { setAuswahlState(l); if (l) localStorage.setItem('ausschreibung.auswahl', l.id); };
+  const [oeffnenDialog, setOeffnenDialog] = useState(false);
+  /** „Neues Projekt“ wie im Original: neues LV anlegen und gleich die Allgemeinen Projektdaten öffnen */
+  const neuesProjekt = async () => {
+    const f = localStorage.getItem('ausschreibung.projektfilter');
+    const s = await api.create({ lvCode: '01', vorhaben: 'Neues Bauvorhaben', lvBezeichnung: 'Neues LV', projektId: f && f !== '-' ? f : undefined });
+    setSeite({ typ: 'lv', id: s.lv.id, start: 'projektdaten' });
+  };
 
   const laden = () => api.status().then(setStatus).catch(() => setStatus({ anmeldungAktiv: false, einrichtungNoetig: false, benutzer: null }));
   useEffect(() => { laden(); }, []);
 
   const setSeite = (s: Seite) => {
     setSeiteState(s);
-    const q = s.typ === 'lv' ? `?lv=${s.id}` : s.typ === 'mobil' ? `?mobil=${s.id}` : s.typ === 'projekt' ? `?projekt=${s.projektId}&modul=${s.modul}` : s.typ === 'benutzer' ? '?seite=benutzer' : s.typ === 'schnittstellen' ? '?seite=schnittstellen' : s.typ === 'stammdaten' ? '?seite=stammdaten' : s.typ === 'angebotsbuch' ? '?seite=angebotsbuch' : s.typ === 'haftbriefe' ? '?seite=haftbriefe' : s.tab === 'lb' ? '?seite=lb' : location.pathname;
+    if (s.typ === 'lv') localStorage.setItem('ausschreibung.auswahl', s.id);
+    const q = s.typ === 'lv' ? `?lv=${s.id}` : s.typ === 'mobil' ? `?mobil=${s.id}` : s.typ === 'projekt' ? `?projekt=${s.projektId}&modul=${s.modul}` : s.typ === 'benutzer' ? '?seite=benutzer' : s.typ === 'schnittstellen' ? '?seite=schnittstellen' : s.typ === 'stammdaten' ? '?seite=stammdaten' : s.typ === 'angebotsbuch' ? '?seite=angebotsbuch' : s.typ === 'haftbriefe' ? '?seite=haftbriefe' : s.tab === 'lb' ? '?seite=lb' : s.tab === 'lv' ? '?seite=projekte' : location.pathname;
     history.replaceState(null, '', q);
   };
 
@@ -97,6 +111,12 @@ export function App() {
   }, [pmOrigin]);
 
   const angemeldet = !!status && (!status.anmeldungAktiv || !!status.benutzer);
+  // zuletzt markiertes oder geöffnetes Projekt ist wieder Ziel der Befehle in der Aufgabenleiste
+  useEffect(() => {
+    if (!angemeldet || seite.typ === 'lv') return;
+    const id = localStorage.getItem('ausschreibung.auswahl');
+    if (id && auswahl?.id !== id) api.list().then((l) => { const x = l.find((v) => v.id === id); if (x) setAuswahlState(x); }).catch(() => {});
+  }, [angemeldet, seite.typ]);
   useEffect(() => {
     if (!angemeldet || !offenesPmProjekt) return;
     const p = offenesPmProjekt;
@@ -126,12 +146,12 @@ export function App() {
       {seite.typ === 'mobil' ? (
         <MobilAufmass id={seite.id} onDesktop={() => setSeite({ typ: 'lv', id: seite.id })} />
       ) : seite.typ === 'lv' ? (
-        <LvEditor key={seite.id} id={seite.id} startEintrag={seite.start} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} onOpen={(id) => setSeite({ typ: 'lv', id })} />
+        <LvEditor key={seite.id} id={seite.id} startEintrag={seite.start} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} onOpen={(id, start) => setSeite({ typ: 'lv', id, start })} />
       ) : (
         <div className={`start${EINGEBETTET ? ' eingebettet' : ''}`}>
           <header className="programmkopf">
           {!EINGEBETTET && (
-            <Titelzeile fenster={FENSTER_TITEL[seite.typ === 'start' ? seite.tab : seite.typ === 'projekt' ? 'projekt' : seite.typ] ?? 'Projektverwaltung'}>
+            <Titelzeile fenster={FENSTER_TITEL[seite.typ === 'start' ? seite.tab : seite.typ === 'projekt' ? 'projekt' : seite.typ]}>
               {pmFehler && <span className="error small">{pmFehler}</span>}
               {status.anmeldungAktiv && benutzer && (
                 <>
@@ -145,10 +165,15 @@ export function App() {
             <span className="menue-logo" aria-hidden>▦</span>
             <Menuezeile menues={[
               { titel: 'Projekt', punkte: [
-                darfBearbeiten(benutzer) && { text: 'Neues Projekt', onClick: () => { setSeite({ typ: 'start', tab: 'lv' }); startAktion('neues-projekt'); } },
-                { text: 'Öffnen', gesperrt: !auswahl, onClick: () => auswahl && setSeite({ typ: 'lv', id: auswahl.id }) },
+                darfBearbeiten(benutzer) && { text: 'Neues Projekt', onClick: () => void neuesProjekt() },
+                { text: 'Öffnen', onClick: () => setOeffnenDialog(true) },
+                { text: 'Schließen', gesperrt: true },
                 { text: 'Projektverwaltung', trenner: true, onClick: () => setSeite({ typ: 'start', tab: 'lv' }) },
-                { text: 'Leistungsbücher', onClick: () => setSeite({ typ: 'start', tab: 'lb' }) },
+                { text: 'Projektstadien', trenner: true, unter: [
+                  darfBearbeiten(benutzer) && { text: 'Neues Bauvorhaben anlegen', onClick: () => { setSeite({ typ: 'start', tab: 'lv' }); startAktion('neues-projekt'); } },
+                  { text: 'Projektstadien verwalten', onClick: () => setSeite({ typ: 'start', tab: 'lv' }) },
+                ] },
+                { text: 'Leistungsbücher', trenner: true, onClick: () => setSeite({ typ: 'start', tab: 'lb' }) },
               ] },
               darfBearbeiten(benutzer) && { titel: 'Datenaustausch', punkte: [
                 { text: 'ÖNORM A 2063', unter: [
@@ -177,7 +202,7 @@ export function App() {
           <div className="mit-leiste">
           <Aufgabenleiste schluessel="start" gruppen={startLeiste({
             seite, auswahl, benutzer, anmeldungAktiv: status.anmeldungAktiv,
-            setSeite: (s) => setSeite(s as Seite),
+            setSeite: (s) => setSeite(s as Seite), neuesProjekt: () => void neuesProjekt(), oeffnen: () => setOeffnenDialog(true),
             abmelden: status.anmeldungAktiv ? async () => { await api.abmelden(); laden(); } : undefined,
           })} />
           <div className="leiste-inhalt">
@@ -198,13 +223,16 @@ export function App() {
               {seite.modul === 'konto' && <ProjektkontoSeite key={seite.projektId} projektId={seite.projektId} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} onOpen={(id) => setSeite({ typ: 'lv', id })} />}
               {seite.modul === 'bautagebuch' && <BautagebuchSeite key={seite.projektId} projektId={seite.projektId} onClose={() => setSeite({ typ: 'start', tab: 'lv' })} />}
             </>
+          ) : seite.typ === 'start' && seite.tab === 'willkommen' ? (
+            <Willkommen darf={darfBearbeiten(benutzer)} onNeu={() => void neuesProjekt()} onOeffnen={() => setOeffnenDialog(true)} onVerwaltung={() => setSeite({ typ: 'start', tab: 'lv' })} />
           ) : (
-            <Startseite key={`${seite.tab}-${festesProjekt ?? ''}`} tab={seite.tab} auswahl={auswahl?.id} onAuswahl={setAuswahl} festesProjekt={festesProjekt ?? undefined} onOpen={(id) => setSeite({ typ: 'lv', id })} onModul={(projektId, modul) => setSeite({ typ: 'projekt', projektId, modul })} />
+            <Startseite key={`${seite.tab}-${festesProjekt ?? ''}`} tab={seite.tab === 'lb' ? 'lb' : 'lv'} auswahl={auswahl?.id} onAuswahl={setAuswahl} festesProjekt={festesProjekt ?? undefined} onOpen={(id) => setSeite({ typ: 'lv', id })} onModul={(projektId, modul) => setSeite({ typ: 'projekt', projektId, modul })} />
           )}
           </div>
           </div>
         </div>
       )}
+      {oeffnenDialog && <ProjektOeffnenDialog onClose={() => setOeffnenDialog(false)} onOeffnen={(id) => { setOeffnenDialog(false); setSeite({ typ: 'lv', id }); }} />}
     </BenutzerContext.Provider>
   );
 }
@@ -219,9 +247,9 @@ const FENSTER_TITEL: Record<string, string> = {
  * (Ausschreiben, Abrechnen, Verwalten, Verknüpfen). Befehle, die ein Projekt brauchen, öffnen das
  * markierte LV gleich in der gewählten Ansicht.
  */
-function startLeiste({ seite, auswahl, benutzer, anmeldungAktiv, setSeite, abmelden }: {
+function startLeiste({ seite, auswahl, benutzer, anmeldungAktiv, setSeite, abmelden, neuesProjekt, oeffnen }: {
   seite: Seite; auswahl: LvSummary | null; benutzer: Benutzer | null; anmeldungAktiv: boolean;
-  setSeite: (s: Seite) => void; abmelden?: () => void;
+  setSeite: (s: Seite) => void; abmelden?: () => void; neuesProjekt: () => void; oeffnen: () => void;
 }) {
   const darf = darfBearbeiten(benutzer);
   const ohne = 'Zuerst in der Projektverwaltung ein Leistungsverzeichnis markieren';
@@ -232,7 +260,7 @@ function startLeiste({ seite, auswahl, benutzer, anmeldungAktiv, setSeite, abmel
   });
   const ein = (id: string, text: string, onClick: () => void, aktiv = false, titel?: string, gesperrt = false): LeistenEintrag => ({ id, text, onClick, aktiv, titel, gesperrt });
   const nichtUnterstuetzt = (id: string, text: string) => ein(id, text, () => {}, false, 'Altformat ÖNORM B 2063 wird nicht unterstützt (ersetzt durch A 2063)', true);
-  const start = (a: StartAktion, tab: 'lv' | 'lb' = 'lv') => () => { setSeite({ typ: 'start', tab }); startAktion(a); };
+  const start = (a: StartAktion, tab: StartTab = 'lv') => () => { setSeite({ typ: 'start', tab }); startAktion(a); };
   const istStart = seite.typ === 'start';
   return [
     { id: 'ausschreiben', titel: 'Ausschreiben', symbol: '▤', eintraege: [
@@ -258,7 +286,7 @@ function startLeiste({ seite, auswahl, benutzer, anmeldungAktiv, setSeite, abmel
     { id: 'verwalten', titel: 'Verwalten', symbol: 'T', eintraege: [
       lvEin('quick-verwalten', 'Quick Info', 'quick-verwalten'),
       ein('lv', 'Projektverwaltung', () => setSeite({ typ: 'start', tab: 'lv' }), istStart && seite.tab === 'lv', 'Projekte und Leistungsverzeichnisse'),
-      lvEin('oeffnen', 'Projekt öffnen', 'tabelle'),
+      ein('oeffnen', 'Projekt öffnen', oeffnen, false, 'Bestehendes Projekt auswählen und öffnen'),
       nichtUnterstuetzt('b2063-lv', 'B2063 LV einlesen'),
       nichtUnterstuetzt('b2063-preise', 'B2063 Preise ausgeben'),
       nichtUnterstuetzt('b2063-dt', 'B2063 Datenträger erstellen'),
@@ -270,8 +298,8 @@ function startLeiste({ seite, auswahl, benutzer, anmeldungAktiv, setSeite, abmel
       lvEin('onlv', 'A2063 LV erstellen', 'onlv'),
       lvEin('onre', 'A2063 AR/RE erstellen', 'onre', 'angebots-lv'),
       ...(darf ? [
-        ein('neues-projekt', 'Neues Projekt anlegen', start('neues-projekt')),
-        ein('neues-lv', 'Neues LV anlegen', start('neues-lv')),
+        ein('neues-lv', 'Neues Projekt anlegen', neuesProjekt, false, 'Neues Leistungsverzeichnis mit Allgemeinen Projektdaten'),
+        ein('neues-projekt', 'Neues Bauvorhaben anlegen', start('neues-projekt'), false, 'Bauvorhaben fasst die Projektstadien (Ausschreibung, Angebot, Abrechnung) zusammen'),
       ] : []),
       ein('lb', 'Leistungsbücher', () => setSeite({ typ: 'start', tab: 'lb' }), istStart && seite.tab === 'lb'),
       ein('angebotsbuch', 'Angebotsbuch', () => setSeite({ typ: 'angebotsbuch' }), seite.typ === 'angebotsbuch'),
@@ -428,7 +456,7 @@ function Startseite({ tab, festesProjekt, auswahl, onAuswahl, onOpen, onModul }:
   return (
     <main className="start-main with-sidebar">
       <aside className="projekte">
-        <div className="projekte-title">Projekte</div>
+        <div className="projekte-title">Bauvorhaben (Projektstadien)</div>
         <div className={`pnode ${filter === '' ? 'sel' : ''}`} onClick={() => setFilter('')}>Alle Leistungsverzeichnisse</div>
         <div className={`pnode ${filter === '-' ? 'sel' : ''}`} onClick={() => setFilter('-')}>Ohne Projekt</div>
         {projekte.map((p) => (
@@ -441,7 +469,7 @@ function Startseite({ tab, festesProjekt, auswahl, onAuswahl, onOpen, onModul }:
         )}
         {darf && (
           <div className="row pad-s">
-            <button className="btn small" onClick={() => setProjektDialog('neu')}>+ Neues Projekt</button>
+            <button className="btn small" onClick={() => setProjektDialog('neu')}>+ Neues Bauvorhaben</button>
             {projektAktiv && <button className="btn small" onClick={() => setProjektDialog(projektAktiv)}>Bearbeiten</button>}
           </div>
         )}
@@ -481,7 +509,7 @@ function ProjektDialog({ projekt, onClose, onSaved }: { projekt?: Projekt; onClo
   return (
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal small-modal">
-        <header><strong>{projekt ? 'Projekt bearbeiten' : 'Neues Projekt'}</strong></header>
+        <header><strong>{projekt ? 'Bauvorhaben bearbeiten' : 'Neues Bauvorhaben'}</strong></header>
         <div className="pad form">
           <div className="row">{feld('nummer', 'Projektnummer', 'z.B. 2026-014')}{feld('name', 'Name *', 'z.B. Wohnhausanlage Linz')}</div>
           <div className="row">{feld('bauherr', 'Bauherr')}{feld('ort', 'Ort')}</div>
