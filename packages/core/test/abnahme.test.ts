@@ -58,9 +58,9 @@ describe('Abnahmetests', () => {
   it('A08: Abgrenzungsblatt nur bei „alle Aufmaßblätter“ in der Summe', () => {
     const lv = importOnlv(fixture);
     lv.art = 'angebots-lv';
-    const b1 = neuesAufmassblatt(lv, { lzVon: '2026-01-01', lzBis: '2026-01-31' });
+    const b1 = neuesAufmassblatt(lv, { leistungVon: '2026-01-01', leistungBis: '2026-01-31' });
     b1.zeilen.push(neueBlattZeile('011202B', '2'));
-    const b2 = neuesAufmassblatt(lv, { lzVon: '2026-02-01', lzBis: '2026-02-28', abgrenzung: true });
+    const b2 = neuesAufmassblatt(lv, { leistungVon: '2026-02-01', leistungBis: '2026-02-28', abgrenzung: true });
     b2.zeilen.push(neueBlattZeile('011202B', '3'));
     const menge = (a: Parameters<typeof summenblatt>[1]) => summenblatt(lv, a).zeilen.find((z) => z.key === '011202B')?.original;
     expect(menge({ umfang: 'alle' })).toBe('5.000');
