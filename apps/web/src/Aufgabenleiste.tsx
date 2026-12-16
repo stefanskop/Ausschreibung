@@ -152,12 +152,12 @@ export function Menuezeile({ menues: alle }: { menues: ({ titel: string; punkte:
 }
 
 /** Fenster-Titelzeile wie in einer klassischen Windows-Anwendung: „Programm - [Fenster]“ */
-export function Titelzeile({ fenster, children }: { fenster: string; children?: ReactNode }) {
-  useEffect(() => { document.title = `${PROGRAMMNAME} - [${fenster}]`; }, [fenster]);
+export function Titelzeile({ fenster, children }: { fenster?: string; children?: ReactNode }) {
+  useEffect(() => { document.title = fenster ? `${PROGRAMMNAME} - [${fenster}]` : PROGRAMMNAME; }, [fenster]);
   return (
     <div className="titelzeile">
       <span className="titel-logo" aria-hidden>▟</span>
-      <span className="titel-text">{PROGRAMMNAME}  - [{fenster}]</span>
+      <span className="titel-text">{PROGRAMMNAME}{fenster ? `  - [${fenster}]` : ''}</span>
       <span className="spacer" />
       {children}
     </div>

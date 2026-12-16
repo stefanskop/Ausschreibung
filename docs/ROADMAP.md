@@ -381,3 +381,4 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - **Noch nicht umgesetzt**: Schnittstelle 123erfasst (Stunden-CSV wird gelesen; Originalformat fehlt), EFB-Blätter (deutsches Vergaberecht), eigene Textverarbeitung
   (Dokumente kommen aus dem PM-Programm).
 - Programmrahmen im klassischen Layout: Titelzeile „Ausschreibung - [Fenster]“, Menüzeile mit Zugriffstasten, Aufgabenleiste mit dunklen Gruppenköpfen (Ausschreiben, Abrechnen, Verwalten, Verknüpfen, Quick Info rot) auch in der Projektverwaltung; Befehle öffnen das markierte LV direkt in der gewählten Ansicht; Datenaustausch als eigenes Menü; Tabellen und Schaltflächen in Windows-Optik
+- Startfenster „Projekte bearbeiten“ (Neues Projekt anlegen, Bestehendes Projekt öffnen, Projektverwaltung aufrufen), Öffnen-Dialog, Projekt-Menü mit Neues Projekt/Öffnen/Schließen/Projektverwaltung/Projektstadien (LVs desselben Bauvorhabens)
