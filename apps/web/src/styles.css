@@ -836,3 +836,9 @@ input, select, textarea { font-family: inherit; }
 .oeffnen-dialog { width: min(900px, 95vw); }
 .oeffnen-liste { max-height: 55vh; overflow: auto; margin-top: 8px; border: 1px solid #b9b9b9; }
 .oeffnen-dialog .search { max-width: none; width: 100%; }
+.fenster-menue { display: contents; }
+.ausschr-positionen { flex: 1; min-height: 0; display: flex; }
+.ausschr-positionen > .lvt-box { flex: 1; }
+.ausschr-langtext { width: 380px; flex: none; border-left: 1px solid #b9b9b9; background: #fff; display: flex; flex-direction: column; }
+.ausschr-langtext-kopf { display: flex; justify-content: space-between; align-items: center; padding: 3px 6px; background: linear-gradient(#fff, #ececec); border-bottom: 1px solid #c9c9c9; }
+.ausschr-langtext pre { margin: 0; padding: 8px; white-space: pre-wrap; font: 12.5px Arial, sans-serif; overflow: auto; flex: 1; }
