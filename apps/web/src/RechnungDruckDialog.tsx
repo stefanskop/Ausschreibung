@@ -1,96 +1,217 @@
-import { useState } from 'react';
-import type { Leistungsverzeichnis } from '@ausschreibung/core';
+import { useMemo, useState } from 'react';
+import { abrechnungsstand, formatDecimal, type Leistungsverzeichnis } from '@ausschreibung/core';
 import { api } from './api';
 
-/** „Rechnung drucken“: Gliederung, Kopfdaten, Endsummentext und Druckoptionen; Ausgabe als PDF, E-Rechnung oder ÖNORM-Datenträger. */
+/**
+ * „Rechnung drucken“ im Aufbau des Originals: oben Gliederung/Deckblatt/Druckmaske/Rechnungskopf, Kopfdaten,
+ * links Summen (Rücklässe, Korrektur, Skonto, Endsummentext), rechts Druckoptionen; Bildschirm, Drucker, E-Rechnung.
+ */
 interface Einstellung {
   gliederung: 'positionen' | 'lg';
-  nurDeckblatt: boolean;
+  deckblatt: 'mit' | 'ohne' | 'nur';
+  maske: 'einzeilig' | 'zweizeilig';
+  briefkopf: 'keiner' | 'auftragnehmer' | 'auftraggeber';
   art: string;
-  rnr: string;
-  text: string;
   endsumme: string;
   seite: string;
   zs: boolean;
   zsSeite: boolean;
   ohnePreise: boolean;
+  langtexte: boolean;
+  fehler: boolean;
+  onre: boolean;
+  abstand: string;
 }
-const STANDARD: Einstellung = { gliederung: 'positionen', nurDeckblatt: false, art: '', rnr: '', text: '', endsumme: '', seite: '1', zs: true, zsSeite: false, ohnePreise: false };
+const STANDARD: Einstellung = {
+  gliederung: 'positionen', deckblatt: 'mit', maske: 'einzeilig', briefkopf: 'keiner', art: '', endsumme: '', seite: '1',
+  zs: true, zsSeite: false, ohnePreise: false, langtexte: false, fehler: false, onre: false, abstand: '0',
+};
 const SCHLUESSEL = 'ausschreibung.rechnungsdruck';
 const ARTEN = ['Teilrechnung', 'Teilschlussrechnung', 'Schlussrechnung', 'Abschlagsrechnung'];
 const ENDSUMME = ['Rechnungsbetrag brutto', 'FORDERUNGSBETRAG', 'Zahlungsbetrag'];
+const VARIABLEN: [string, string][] = [
+  ['{Vorhaben}', 'Bauvorhaben'], ['{LV}', 'LV-Code und Bezeichnung'], ['{Rechnung}', 'Rechnungsart und Nummer'],
+  ['{Datum}', 'Rechnungsdatum'], ['{LeistungBis}', 'Leistung bis'], ['{RechnungsnummerAN}', 'Rechnungsnummer des Auftragnehmers'],
+];
+
+/** Unterstreicht den Buchstaben an Position i (Zugriffstaste wie im Original) */
+const T = ({ t, i }: { t: string; i: number }) => (i < 0 ? <>{t}</> : <>{t.slice(0, i)}<u>{t[i]}</u>{t.slice(i + 1)}</>);
 
 export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung }: { lv: Leistungsverzeichnis; dirty: boolean; onClose: () => void; onVerwaltung: () => void }) {
   const rechnungen = [...(lv.abrechnung?.rechnungen ?? [])].sort((a, b) => a.nr - b.nr);
   const [nr, setNr] = useState(rechnungen.at(-1)?.nr ?? 0);
   const [e, setE] = useState<Einstellung>(() => {
-    try { return { ...STANDARD, ...JSON.parse(localStorage.getItem(SCHLUESSEL) ?? '{}'), rnr: '', text: '' }; } catch { return STANDARD; }
+    try { return { ...STANDARD, ...JSON.parse(localStorage.getItem(SCHLUESSEL) ?? '{}') }; } catch { return STANDARD; }
   });
+  const [rnr, setRnr] = useState('');
+  const [text, setText] = useState('');
+  const [rnu, setRnu] = useState('');
+  const [korr, setKorr] = useState<[string, string][]>([['', ''], ['', '']]);
+  const [skonto, setSkonto] = useState('');
+  const [popup, setPopup] = useState<'rechnungen' | 'variablen' | null>(null);
   const set = <K extends keyof Einstellung>(k: K, v: Einstellung[K]) => setE({ ...e, [k]: v });
-  const oeffnen = (format: 'rechnung-pdf' | 'ebinterface' | 'onre') => {
-    localStorage.setItem(SCHLUESSEL, JSON.stringify({ ...e, rnr: '', text: '' }));
+  const r = rechnungen.find((x) => x.nr === nr);
+  const erg = useMemo(() => { try { return abrechnungsstand(lv).rechnungen.find((x) => x.nr === nr); } catch { return undefined; } }, [lv, nr]);
+  const prozent = (v?: string) => (v ? formatDecimal(v, 2) : '');
+
+  const url = (format: 'rechnung-pdf' | 'ebinterface' | 'onre') => {
+    localStorage.setItem(SCHLUESSEL, JSON.stringify(e));
     const q = new URLSearchParams({ nr: String(nr) });
     if (format === 'rechnung-pdf') {
       if (e.gliederung === 'lg') q.set('gliederung', 'lg');
-      if (e.nurDeckblatt) q.set('deckblatt', '1');
-      for (const k of ['art', 'rnr', 'text', 'endsumme'] as const) if (e[k].trim()) q.set(k, e[k].trim());
+      if (e.deckblatt === 'nur') q.set('deckblatt', '1');
+      if (e.deckblatt === 'ohne') q.set('kopfdaten', 'ohne');
+      if (e.maske === 'zweizeilig') q.set('maske', 'zweizeilig');
+      if (e.briefkopf !== 'keiner') q.set('briefkopf', e.briefkopf);
+      if (e.art.trim()) q.set('art', e.art.trim());
+      if (rnr.trim()) q.set('rnr', rnr.trim());
+      if (text.trim()) q.set('text', text.trim());
+      if (e.endsumme.trim()) q.set('endsumme', e.endsumme.trim());
       if (e.seite && e.seite !== '1') q.set('seite', e.seite);
       if (!e.zs) q.set('zs', '0');
       if (e.zsSeite) q.set('zsSeite', '1');
       if (e.ohnePreise) q.set('ohnePreise', '1');
+      if (e.langtexte) q.set('langtexte', '1');
+      if (e.fehler) q.set('fehler', '1');
+      if (e.abstand !== '0') q.set('abstand', e.abstand);
+      if (rnu.trim()) q.set('rnu', rnu.trim());
+      if (skonto.trim()) q.set('skonto', skonto.trim());
+      korr.forEach(([b, u], i) => { if (b.trim()) { q.set(`k${i + 1}`, b.trim()); if (u.trim()) q.set(`k${i + 1}u`, u.trim()); } });
     }
-    window.open(api.exportUrl(lv.id, format, `?${q}`), '_blank');
-    if (format === 'rechnung-pdf') onClose();
+    return api.exportUrl(lv.id, format, `?${q}`);
   };
-  const r = rechnungen.find((x) => x.nr === nr);
+  const zusatzExporte = () => { if (e.onre) window.open(url('onre'), '_blank'); };
+  const bildschirm = () => { window.open(url('rechnung-pdf'), '_blank'); zusatzExporte(); onClose(); };
+  const drucker = () => {
+    const f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
+    f.src = url('rechnung-pdf');
+    f.onload = () => { try { f.contentWindow?.focus(); f.contentWindow?.print(); } catch { window.open(f.src, '_blank'); } setTimeout(() => f.remove(), 60000); };
+    document.body.appendChild(f);
+    zusatzExporte();
+    onClose();
+  };
+  const befehl = (id: string) => { onClose(); window.dispatchEvent(new CustomEvent('lveditor:befehl', { detail: id })); };
+  const haken = (k: 'zs' | 'zsSeite' | 'ohnePreise' | 'fehler' | 'onre' | 'langtexte', titel: React.ReactNode, opt: { eingerueckt?: boolean; aus?: boolean } = {}) => (
+    <label className={`rd-haken${opt.eingerueckt ? ' rd-ein' : ''}${opt.aus ? ' aus' : ''}`}>
+      <span>{titel}</span><input type="checkbox" disabled={opt.aus} checked={!opt.aus && e[k]} onChange={(ev) => set(k, ev.target.checked)} />
+    </label>
+  );
+  const grau = (titel: React.ReactNode, hinweis: string) => (
+    <label className="rd-haken aus" title={hinweis}><span>{titel}</span><input type="checkbox" disabled /></label>
+  );
+
   return (
     <div className="modal-bg" onMouseDown={(ev) => ev.target === ev.currentTarget && onClose()}>
-      <div className="modal druck-dialog" role="dialog" aria-label="Rechnung drucken">
-        <header><strong>Rechnung drucken</strong></header>
-        <div className="pad">
-          {!rechnungen.length ? <p className="muted">Noch keine Rechnung angelegt. Rechnungen legen Sie in der Rechnungsverwaltung an.</p> : <>
-            <div className="druck-kopf">
-              <label>Rechnung<select value={nr} onChange={(ev) => setNr(Number(ev.target.value))}>
-                {rechnungen.map((x) => <option key={x.id} value={x.nr}>{x.art === 'schluss' ? 'Schlussrechnung' : `${x.nr}. Teilrechnung`}{x.status === 'geprueft' ? ' (geprüft)' : ''}</option>)}
+      <div className="modal rd-dialog" role="dialog" aria-label="Rechnung drucken" onKeyDown={(ev) => ev.key === 'Escape' && onClose()}>
+        <header><strong>Rechnung drucken</strong><button className="psd-x" aria-label="Schließen" onClick={onClose}>✕</button></header>
+        {!rechnungen.length ? (
+          <div className="pad"><p className="muted">Noch keine Rechnung angelegt. Rechnungen legen Sie in der Rechnungsverwaltung an.</p>
+            <div className="row"><button className="btn" onClick={() => { onClose(); onVerwaltung(); }}><T t="Rechnungsverwaltung" i={0} /></button><span className="spacer" /><button className="btn" onClick={onClose}>Abbrechen</button></div></div>
+        ) : (
+          <div className="rd-inhalt">
+            <div className="rd-oben">
+              <label>Gliederung<select aria-label="Gliederung" value={e.gliederung} onChange={(ev) => set('gliederung', ev.target.value as Einstellung['gliederung'])}>
+                <option value="positionen">LV-Positionen</option><option value="lg">LV-Gruppen ohne Preisgleitung</option>
               </select></label>
-              <label>Gliederung<select value={e.gliederung} onChange={(ev) => set('gliederung', ev.target.value as Einstellung['gliederung'])}>
-                <option value="positionen">LV-Positionen</option><option value="lg">LV-Gruppen (Summen je LG)</option>
+              <label>Druckmaske<select aria-label="Druckmaske" value={e.maske} onChange={(ev) => set('maske', ev.target.value as Einstellung['maske'])}>
+                <option value="einzeilig">Layout 1 - einzeilig</option><option value="zweizeilig">Layout 2 - zweizeilig</option>
               </select></label>
-              <label>Umfang<select value={e.nurDeckblatt ? '1' : '0'} onChange={(ev) => set('nurDeckblatt', ev.target.value === '1')}>
-                <option value="0">Deckblatt und Aufstellung</option><option value="1">nur Deckblatt</option>
+              <label>Deckblatt<select aria-label="Deckblatt" value={e.deckblatt} onChange={(ev) => set('deckblatt', ev.target.value as Einstellung['deckblatt'])}>
+                <option value="mit">A2063 Deckblatt mit Kopfdaten</option><option value="ohne">Deckblatt ohne Kopfdaten</option><option value="nur">nur Deckblatt</option>
+              </select></label>
+              <label>Rechnungskopf<select aria-label="Rechnungskopf" value={e.briefkopf} onChange={(ev) => set('briefkopf', ev.target.value as Einstellung['briefkopf'])}>
+                <option value="keiner">keiner</option><option value="auftragnehmer">Auftragnehmer</option><option value="auftraggeber">Auftraggeber</option>
               </select></label>
             </div>
-            <div className="druck-spalten">
-              <fieldset>
-                <legend>Kopfdaten</legend>
-                <label>Rechnungsart<input list="rechnungsarten" value={e.art} placeholder={r?.art === 'schluss' ? 'Schlussrechnung' : 'Teilrechnung'} onChange={(ev) => set('art', ev.target.value)} /></label>
-                <datalist id="rechnungsarten">{ARTEN.map((a) => <option key={a} value={a} />)}</datalist>
-                <label>Rechnungsnummer<input value={e.rnr} placeholder={r?.rechnungsNrAn ?? ''} onChange={(ev) => set('rnr', ev.target.value)} /></label>
-                <label>Textzeile<input value={e.text} onChange={(ev) => set('text', ev.target.value)} /></label>
-                <label>Text für die Endsumme<input list="endsummen" value={e.endsumme} placeholder="Rechnungsbetrag brutto" onChange={(ev) => set('endsumme', ev.target.value)} /></label>
-                <datalist id="endsummen">{ENDSUMME.map((a) => <option key={a} value={a} />)}</datalist>
+
+            <fieldset className="rd-gruppe rd-kopf">
+              <legend>Kopfdaten</legend>
+              <label>Rechnungsart<select aria-label="Rechnungsart" value={e.art} onChange={(ev) => set('art', ev.target.value)}>
+                <option value="">{r?.art === 'schluss' ? 'Schlussrechnung' : 'Teilrechnung'} (aus Rechnung)</option>
+                {ARTEN.map((a) => <option key={a} value={a}>{a}</option>)}
+              </select></label>
+              <label>Rechnungsnummer<span className="rd-rnr">
+                <input aria-label="Rechnungsnummer" value={rnr} placeholder={r?.rechnungsNrAn ?? ''} onChange={(ev) => setRnr(ev.target.value)} />
+                <button className="btn" title="Rechnung auswählen" onClick={() => setPopup(popup === 'rechnungen' ? null : 'rechnungen')}>…</button>
+              </span></label>
+              <label className="rd-text">Textzeile<input aria-label="Textzeile" value={text} onChange={(ev) => setText(ev.target.value)} /></label>
+              {popup === 'rechnungen' && <div className="rd-popup" role="listbox" aria-label="Rechnungen">
+                {rechnungen.map((x) => (
+                  <div key={x.id} role="option" aria-selected={x.nr === nr} className={x.nr === nr ? 'sel' : ''} onClick={() => { setNr(x.nr); setPopup(null); }}>
+                    {x.art === 'schluss' ? 'Schlussrechnung' : `${x.nr}. Teilrechnung`}{x.rechnungsNrAn ? ` – Nr. ${x.rechnungsNrAn}` : ''}{x.status === 'geprueft' ? ' (geprüft)' : ''}
+                  </div>
+                ))}
+              </div>}
+            </fieldset>
+            <div className="rd-aktuell small muted">Gewählt: {r?.art === 'schluss' ? 'Schlussrechnung' : `${nr}. Teilrechnung`}{erg ? ` · Rechnungsbetrag brutto ${formatDecimal(erg.brutto, 2)}` : ''}</div>
+
+            <div className="rd-unten">
+              <fieldset className="rd-gruppe rd-summen">
+                <legend>Summen</legend>
+                <button className="btn rd-breit" onClick={() => befehl('abr-mengen')}><T t="Abrechnungsmassen rechnen" i={16} /></button>
+                <label className="rd-pz">Deckungsrücklass vor UST<input disabled value={erg?.ruecklassArt === 'Deckungsrücklass' ? prozent(erg.ruecklassProzent) : ''} title="Aus der Rechnung (Rechnungsverwaltung)" /><span>%</span></label>
+                <label className="rd-pz">Deckungsrücklass nach UST<input aria-label="Deckungsrücklass nach UST" value={rnu} onChange={(ev) => setRnu(ev.target.value)} /><span>%</span></label>
+                <label className="rd-pz">Haftrücklass<input disabled value={erg?.ruecklassArt === 'Haftrücklass' ? prozent(erg.ruecklassProzent) : ''} title="Aus der Rechnung (Rechnungsverwaltung)" /><span>%</span></label>
+                <label className="rd-abz">abzüglich<select aria-label="abzüglich" disabled><option>bisherige Rechnungen</option></select></label>
+                <div className="rd-korr">
+                  <span /><span className="rd-kopfzeile">Bruttobetrag</span><span className="rd-kopfzeile">davon UST</span>
+                  {korr.map(([b, u], i) => (
+                    <div key={i} className="rd-korr-zeile">
+                      <span>{i === 0 ? 'Korrektur' : ''}</span>
+                      <input aria-label={`Korrektur ${i + 1} brutto`} value={b} onChange={(ev) => setKorr(korr.map((k, j) => (j === i ? [ev.target.value, k[1]] : k)))} />
+                      <input aria-label={`Korrektur ${i + 1} USt`} value={u} onChange={(ev) => setKorr(korr.map((k, j) => (j === i ? [k[0], ev.target.value] : k)))} />
+                    </div>
+                  ))}
+                  <div className="rd-korr-zeile"><span>Skonto</span><input aria-label="Skonto" value={skonto} onChange={(ev) => setSkonto(ev.target.value)} /><span /></div>
+                </div>
+                <label className="rd-endsumme"><span>Text für die Endsumme</span>
+                  <input list="rd-endsummen" aria-label="Text für die Endsumme" value={e.endsumme} placeholder="Rechnungsbetrag brutto" onChange={(ev) => set('endsumme', ev.target.value)} />
+                </label>
+                <datalist id="rd-endsummen">{ENDSUMME.map((a) => <option key={a} value={a} />)}</datalist>
+                <div className="rd-zwei">
+                  <button className="btn" onClick={() => { onClose(); onVerwaltung(); }}><T t="Aufschläge / Nachlässe" i={13} /></button>
+                  <button className="btn" onClick={() => { onClose(); onVerwaltung(); }}><T t="Rechnungsverwaltung" i={0} /></button>
+                </div>
+                <button className="btn rd-breit" onClick={() => setPopup(popup === 'variablen' ? null : 'variablen')}><T t="Projektinfovariablen" i={0} /></button>
+                {popup === 'variablen' && <div className="rd-popup rd-variablen" role="group" aria-label="Projektinfovariablen">
+                  <strong>In Textzeile und Endsummentext verwendbar</strong>
+                  {VARIABLEN.map(([v, t]) => <button key={v} className="link" onClick={() => { setText(`${text}${text && !text.endsWith(' ') ? ' ' : ''}${v}`); setPopup(null); }}><code>{v}</code> {t}</button>)}
+                </div>}
               </fieldset>
-              <fieldset>
+
+              <fieldset className="rd-gruppe rd-optionen">
                 <legend>Druckoptionen</legend>
-                <label className="inline">Nummer der ersten Seite <input type="number" min={1} className="w5" value={e.seite} onChange={(ev) => set('seite', ev.target.value)} /></label>
-                <label className="inline"><input type="checkbox" checked={e.zs} onChange={(ev) => set('zs', ev.target.checked)} /> Zusammenstellung drucken</label>
-                <label className="inline eingerueckt"><input type="checkbox" disabled={!e.zs} checked={e.zsSeite} onChange={(ev) => set('zsSeite', ev.target.checked)} /> Zusammenstellung auf neue Seite</label>
-                <label className="inline"><input type="checkbox" checked={e.ohnePreise} onChange={(ev) => set('ohnePreise', ev.target.checked)} /> Preise unterdrücken</label>
+                <label className="rd-haken"><span>Nummer der ersten Seite</span><input type="number" min={1} aria-label="Nummer der ersten Seite" className="rd-seite" value={e.seite} onChange={(ev) => set('seite', ev.target.value)} /></label>
+                {grau('Grundpositionen drucken', 'Nur bei Positionen mit Grundtext-Gliederung im Original-Datenträger')}
+                <div className="rd-luecke" />
+                {haken('langtexte', <T t="Langtexte mitdrucken" i={0} />, { aus: e.gliederung === 'lg' })}
+                {haken('zs', <T t="Zusammenstellung drucken" i={0} />)}
+                {haken('zsSeite', 'Zusammenstellung auf neue Seite', { eingerueckt: true, aus: !e.zs })}
+                {grau(<T t="frühere PP's zusammenfassen" i={0} />, 'Nur bei Preisgleitung mit mehreren Perioden je Rechnung')}
+                {grau('Doppelte Preisauszeichnung', 'Nur bei LV mit Zweitwährung')}
+                {haken('ohnePreise', 'Preise unterdrücken')}
+                <div className="rd-luecke" />
+                {haken('fehler', 'Fehlerprotokoll')}
+                {grau('Export der Rechnung in FIBU-Sammeldatei', 'Keine Finanzbuchhaltung angebunden')}
+                {haken('onre', 'Export der Rechnung in ÖNORM A2063 Datenträger')}
+                {grau('Garantierte Mengen berücksichtigen', 'Keine garantierten Mengen im LV')}
+                <div className="rd-luecke" />
+                <label className="rd-haken"><span>Datenbasis</span><select aria-label="Datenbasis" disabled><option>Überarbeitung</option></select></label>
+                <label className="rd-haken"><span>zus. Abstand vor Mengenposition</span><select aria-label="zus. Abstand vor Mengenposition" value={e.abstand} onChange={(ev) => set('abstand', ev.target.value)}>
+                  {['0', '1', '2', '3', '5'].map((m) => <option key={m} value={m}>{m} mm</option>)}
+                </select></label>
               </fieldset>
             </div>
-            {dirty && <p className="warn small">Gedruckt wird der zuletzt gespeicherte Stand.</p>}
-          </>}
-        </div>
-        <footer className="pad row">
-          <button className="btn" onClick={() => { onClose(); onVerwaltung(); }}>Rechnungsverwaltung</button>
-          <span className="spacer" />
-          {rechnungen.length > 0 && <>
-            <button className="btn" onClick={() => oeffnen('onre')} title="ÖNORM A 2063 Abrechnungsdatenträger (ONRE)">ÖNORM A2063</button>
-            <button className="btn" onClick={() => oeffnen('ebinterface')} title="E-Rechnung (ebInterface)">E-Rechnung</button>
-            <button className="btn primary" onClick={() => oeffnen('rechnung-pdf')}>Bildschirm (PDF)</button>
-          </>}
-          <button className="btn" onClick={onClose}>Abbrechen</button>
-        </footer>
+            {dirty && <p className="warn small rd-warn">Gedruckt wird der zuletzt gespeicherte Stand.</p>}
+            <footer className="rd-knoepfe">
+              <button className="btn primary" onClick={bildschirm}><T t="Bildschirm" i={0} /></button>
+              <button className="btn" onClick={drucker}>Drucker</button>
+              <button className="btn" title="E-Rechnung (ebInterface)" onClick={() => window.open(url('ebinterface'), '_blank')}>E-Rechnung</button>
+              <button className="btn" onClick={onClose}><T t="Abbrechen" i={0} /></button>
+            </footer>
+          </div>
+        )}
       </div>
     </div>
   );

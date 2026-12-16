@@ -36,6 +36,9 @@ describe('Kosten, Abrechnung und Preisdatenbank (API)', async () => {
     expect(gesp.statusCode).toBe(200);
     const pdf = await app.inject(`/api/lvs/${a.id}/export/rechnung-pdf?nr=1`);
     expect(pdf.rawPayload.subarray(0, 4).toString()).toBe('%PDF');
+    const opt = await app.inject(`/api/lvs/${a.id}/export/rechnung-pdf?nr=1&kopfdaten=ohne&maske=zweizeilig&briefkopf=auftragnehmer&langtexte=1&fehler=1&abstand=2&rnu=3&skonto=10&k1=-12,00&k1u=-2,00&k2=abc`);
+    expect(opt.statusCode).toBe(200);
+    expect(opt.rawPayload.subarray(0, 4).toString()).toBe('%PDF');
     expect((await app.inject(`/api/lvs/${a.id}/export/rechnung-pdf?nr=9`)).statusCode).toBe(404);
     const am = await app.inject(`/api/lvs/${a.id}/export/ausmass-pdf?nr=1`);
     expect(am.rawPayload.subarray(0, 4).toString()).toBe('%PDF');
