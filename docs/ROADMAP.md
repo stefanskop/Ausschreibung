@@ -390,3 +390,4 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - Aufmaßblattverzeichnis („Abrechnungs- und Korrekturmodus“) und AMBL bearbeiten als eigene Fenster mit Menüzeilen wie im Original (Bearbeiten/Suchen/Drucken/Anmerkungen/Datenaustausch bzw. Aufmaßblatt/Bearbeiten/Suchen/Fenster)
 - AMBL bearbeiten wie im Original: Blattnavigation statt Blattliste (Liste mit Filtern unter Fenster zuschaltbar), Spaltenfolge Pos-Nummer, Ansatzformel, Beschreibung
 - Prognosemengen erfassen (Bearbeiten/Übernehmen/?) und Bieterpreise erfassen (Bearbeiten/Fenster/Datenaustausch/?) mit eigener Fenster-Menüzeile wie im Original
+- Preisvergleich ausdrucken im Aufbau des Originals: Fehlende Preise ersetzen (Mittel-/Billigst-/Höchstpreis), Vergleichsbieter, Ausführungsvariante, eigene Kosten, Nachlässe in die EP einrechnen, Drucken/Bildschirm

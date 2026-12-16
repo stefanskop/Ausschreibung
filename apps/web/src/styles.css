@@ -851,3 +851,29 @@ input, select, textarea { font-family: inherit; }
 .blatt-tabelle td:nth-child(4) input { background: #f4f4f4; }
 .blatt-tabelle input.var-name { width: 5em; }
 .blatt-tabelle .mengen-feld { display: flex; width: 100%; } .blatt-tabelle .mengen-feld input { flex: 1; }
+
+/* Preisvergleich ausdrucken (Aufbau wie im Original) */
+.psd-dialog { width: 690px; max-width: 96vw; height: auto; max-height: 96vh; overflow: visible; position: relative; }
+.psd-dialog header { display: flex; align-items: center; justify-content: space-between; }
+.psd-x { border: 0; background: transparent; font-size: 14px; cursor: pointer; }
+.psd-inhalt { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.psd-zeile { display: grid; grid-template-columns: 250px 276px 1fr; align-items: center; gap: 8px; }
+.psd-zeile select { width: 100%; }
+.psd-knopf { display: flex; justify-content: flex-end; }
+.psd-knopf .btn { min-width: 108px; }
+.psd-gruppe { border: 1px solid #d4d4d4; padding: 6px 14px 10px; margin: 6px 0 0; width: 530px; }
+.psd-gruppe legend { padding: 0 4px; }
+.psd-pos { display: grid; grid-template-columns: auto auto; gap: 6px 26px; }
+.psd-pos label { display: flex; align-items: center; gap: 10px; }
+.psd-pos label:nth-child(1) input { margin-left: 32px; width: 132px; }
+.psd-pos label:nth-child(2) input { width: 132px; }
+.psd-pos label:nth-child(3) { grid-column: 1 / -1; }
+.psd-pos label:nth-child(3) input { width: 132px; }
+.psd-pos label.aus { color: #8a8a8a; }
+.psd-teil { display: block; margin: 8px auto 0; min-width: 330px; }
+.psd-unten { display: flex; align-items: flex-end; gap: 18px; }
+.psd-optionen label { display: flex; justify-content: space-between; align-items: center; padding: 2px 0 2px 16px; }
+.psd-knoepfe { display: flex; flex-direction: column; gap: 10px; padding-bottom: 4px; }
+.psd-knoepfe .btn { min-width: 108px; }
+.psd-popup { position: absolute; right: 20px; top: 118px; z-index: 5; background: #fff; border: 1px solid #a0a0a0; box-shadow: 2px 2px 6px rgba(0,0,0,.25); padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; max-height: 300px; overflow: auto; min-width: 220px; }
+.psd-popup .btn { align-self: flex-end; margin-top: 6px; }

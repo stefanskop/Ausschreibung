@@ -1317,6 +1317,9 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
             von: q.von?.slice(0, 20), bis: q.bis?.slice(0, 20), markierung: q.markierung?.slice(0, 1),
             mitMittelwert: q.mittel === '1', mitBilligst: q.billigst === '1', mitEigenemPreis: q.eigen === '1',
             mitAnmerkungen: q.anmerkungen === '1', mitBieterdaten: q.bieterdaten === '1',
+            mitEigenenKosten: q.kosten === '1', nachlaesseEinrechnen: q.nachlaesse === '1',
+            fehlendePreise: q.fehlend === 'mittel' || q.fehlend === 'billigst' || q.fehlend === 'hoechst' ? q.fehlend : undefined,
+            vergleichsbieter: q.vergleich?.slice(0, 60) || undefined, ausfuehrung: q.ausfuehrung?.slice(0, 40) || undefined,
           }), 'application/pdf', 'pdf');
         }
         case 'preisspiegel-lg-pdf':
