@@ -45,6 +45,8 @@ describe('Vergabe-API', async () => {
     expect(ps.statusCode).toBe(200);
     const pdf = await app.inject(`/api/lvs/${id}/export/preisspiegel-pdf`);
     expect(pdf.rawPayload.subarray(0, 4).toString()).toBe('%PDF');
+    const pdfOpt = await app.inject(`/api/lvs/${id}/export/preisspiegel-pdf?fehlend=hoechst&nachlaesse=1&kosten=1&vergleich=xx&ausfuehrung=1|1`);
+    expect(pdfOpt.rawPayload.subarray(0, 4).toString()).toBe('%PDF');
     for (const f of ['abweichung-pdf', 'varianten-pdf']) {
       const r = await app.inject(`/api/lvs/${id}/export/${f}`);
       expect(r.statusCode, f).toBe(200);

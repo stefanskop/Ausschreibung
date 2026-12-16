@@ -3,7 +3,8 @@
  */
 import ExcelJS from 'exceljs';
 import type { Leistungsverzeichnis } from '../model.js';
-import { formatDecimal } from '../util/decimal.js';
+import { formatDecimal, fromScaled, toScaled } from '../util/decimal.js';
+import { mittellohn, positionsPreis } from '../kalkulation.js';
 import { positionsSchluessel, preisspiegel, type Mengenbasis, type Preisspiegel } from '../vergabe.js';
 import { allePositionen } from '../lv-ops.js';
 import { pdfAusDefinition } from './pdf.js';
@@ -139,6 +140,24 @@ export interface PreisspiegelDruckOptionen {
   mitEigenemPreis?: boolean;
   mitAnmerkungen?: boolean;
   mitBieterdaten?: boolean;
+  /** eigene Kosten je Einheit aus der Kalkulation (Lohn- und Sonstige Kosten ohne Zuschlag) */
+  mitEigenenKosten?: boolean;
+  /** fehlende Preise im Ausdruck ersetzen (Mittelwert, Billigst- oder Höchstpreis der anderen Bieter) */
+  fehlendePreise?: 'mittel' | 'billigst' | 'hoechst';
+  /** Vergleichsbieter für die Differenzzeile (Bieter-ID); ohne Angabe der Billigstbieter */
+  vergleichsbieter?: string;
+  /** Ausführungsvariante „ZZ|Variantennummer“; ohne Angabe die Normalausführung */
+  ausfuehrung?: string;
+  /** LV-Nachlass des Bieters in die Einheitspreise einrechnen */
+  nachlaesseEinrechnen?: boolean;
+}
+
+/** Betrag (2 Nachkommastellen) um einen Prozentsatz vermindern, kaufmännisch gerundet */
+export function abzueglich(wert: string, prozent: string): string {
+  const w = toScaled(wert, 2), p = toScaled(prozent, 3);
+  const z = w * (100000n - p);
+  const q = z / 100000n, r = z % 100000n;
+  return fromScaled(q + (r * 2n >= 100000n ? 1n : r * 2n <= -100000n ? -1n : 0n), 2);
 }
 
 export async function exportPreisspiegelPdf(lv: Leistungsverzeichnis, psOderOpt: Preisspiegel | PreisspiegelDruckOptionen = {}): Promise<Buffer> {
@@ -146,8 +165,28 @@ export async function exportPreisspiegelPdf(lv: Leistungsverzeichnis, psOderOpt:
   const ps = 'zeilen' in psOderOpt ? psOderOpt : preisspiegel(lv, { mengenbasis: o.mengenbasis });
   const f = (v?: string) => (v === undefined ? '' : formatDecimal(v));
   // Positionsauswahl
-  const eigene = new Map<string, { ep?: string; m?: string }>();
-  for (const k of allePositionen(lv)) eigene.set(positionsSchluessel(k.nr, k.pos.mfv), { ep: k.pos.einheitspreis, m: k.pos.markierung });
+  const eigene = new Map<string, { ep?: string; m?: string; kosten?: string }>();
+  const kalk = lv.kalkulation, ml = kalk && o.mitEigenenKosten ? mittellohn(kalk.grundlagen) : undefined;
+  for (const k of allePositionen(lv)) {
+    const pk = kalk && ml ? kalk.positionen[k.pos.id] : undefined;
+    const pp = pk && kalk && ml ? positionsPreis(kalk.grundlagen, pk, ml) : undefined;
+    eigene.set(positionsSchluessel(k.nr, k.pos.mfv), { ep: k.pos.einheitspreis, m: k.pos.markierung, kosten: pp ? formatDecimal(fromScaled((toScaled(pp.kostenLohn, 4) + toScaled(pp.kostenSonstiges, 4) + 50n) / 100n, 2), 2) : undefined });
+  }
+  // Nachlass je Bieter (für „Aufschläge/Nachlässe in die Einheitspreise einrechnen“)
+  const nachlassVon = (bieterId: string) => {
+    const p = lv.vergabe?.angebote.find((a) => a.bieterId === bieterId)?.nachlassProzent;
+    return o.nachlaesseEinrechnen && p && toScaled(p, 3) !== 0n ? p : undefined;
+  };
+  // Ersatzpreis für fehlende Preise
+  const ersatz = (z: Preisspiegel['zeilen'][number]): string | undefined => {
+    if (!o.fehlendePreise) return undefined;
+    if (o.fehlendePreise === 'mittel') return z.mittel;
+    if (o.fehlendePreise === 'billigst') return z.min;
+    const eps = z.zellen.filter((c) => !c.nichtAngeboten && c.ep !== undefined).map((c) => toScaled(c.ep!, 2));
+    return eps.length ? fromScaled(eps.reduce((a, b) => (b > a ? b : a)), 2) : undefined;
+  };
+  const gbAus = (ep: string, menge?: string) => fromScaled((toScaled(ep, 2) * toScaled(menge ?? '0', 3) + 500n) / 1000n, 2);
+  const ersetzt = ps.bieter.map(() => 0n);
   const lgSet = o.lgs?.length ? new Set(o.lgs) : undefined;
   const von = o.von?.trim(), bis = o.bis?.trim();
   const mark = o.markierung?.trim().toUpperCase();
@@ -161,8 +200,8 @@ export async function exportPreisspiegelPdf(lv: Leistungsverzeichnis, psOderOpt:
   for (let i = 0; i < alle.length; i += jeSeite) gruppen.push(alle.slice(i, i + jeSeite));
   if (!gruppen.length) gruppen.push([]);
   const anmerkung = (bieterId: string, key: string) => lv.vergabe?.angebote.find((a) => a.bieterId === bieterId)?.preise[key]?.anmerkung;
-  const extra = [o.mitEigenemPreis && 'eigen', o.mitBilligst && 'billigst', o.mitMittelwert && 'mittel'].filter(Boolean) as ('eigen' | 'billigst' | 'mittel')[];
-  const EXTRA_TITEL = { eigen: 'Eigener EP', billigst: 'Billigst EP', mittel: 'Mittel EP' };
+  const extra = [o.mitEigenemPreis && 'eigen', o.mitEigenenKosten && 'kosten', o.mitBilligst && 'billigst', o.mitMittelwert && 'mittel'].filter(Boolean) as ('eigen' | 'kosten' | 'billigst' | 'mittel')[];
+  const EXTRA_TITEL = { eigen: 'Eigener EP', kosten: 'Eigene Kosten', billigst: 'Billigst EP', mittel: 'Mittel EP' };
 
   const content: unknown[] = [];
   if (o.mitBieterdaten) {
@@ -181,13 +220,26 @@ export async function exportPreisspiegelPdf(lv: Leistungsverzeichnis, psOderOpt:
         { text: `${z.schluessel}${PZ[z.positionsart ?? ''] ? ` ${PZ[z.positionsart ?? '']}` : ''}`, fontSize: 7 },
         { text: z.stichwort, fontSize: 7 },
         { text: `${f(z.menge)} ${z.einheit ?? ''}`, fontSize: 7, alignment: 'right' },
-        ...extra.map((e) => ({ text: f(e === 'eigen' ? eigene.get(z.schluessel)?.ep : e === 'billigst' ? z.min : z.mittel), fontSize: 7, alignment: 'right', italics: true })),
-        ...gr.map(({ i }) => z.zellen[i]!).flatMap((c): Record<string, unknown>[] => c.nichtAngeboten
-          ? [{ text: 'n. a.', fontSize: 7, colSpan: 2, alignment: 'center' }, {}]
-          : [
-            { text: f(c.ep), fontSize: 7, alignment: 'right', bold: c.billigst, fillColor: c.auffaellig ? (c.auffaellig === 'hoch' ? '#fecaca' : '#fde68a') : undefined },
-            { text: f(c.gb), fontSize: 7, alignment: 'right', color: z.zaehlt ? undefined : '#6b7280' },
-          ]),
+        ...extra.map((e) => ({ text: e === 'kosten' ? (eigene.get(z.schluessel)?.kosten ?? '') : f(e === 'eigen' ? eigene.get(z.schluessel)?.ep : e === 'billigst' ? z.min : z.mittel), fontSize: 7, alignment: 'right', italics: true })),
+        ...gr.flatMap(({ b, i }): Record<string, unknown>[] => {
+          const c = z.zellen[i]!;
+          const nl = nachlassVon(b.bieterId);
+          if (c.nichtAngeboten || c.ep === undefined) {
+            const e = ersatz(z);
+            if (e === undefined) return [{ text: 'n. a.', fontSize: 7, colSpan: 2, alignment: 'center' }, {}];
+            const ep = nl ? abzueglich(e, nl) : e, gb = gbAus(ep, z.menge);
+            if (z.zaehlt) ersetzt[i]! += toScaled(gb, 2);
+            return [
+              { text: `${f(ep)}*`, fontSize: 7, alignment: 'right', italics: true, color: '#6b7280' },
+              { text: `${f(gb)}*`, fontSize: 7, alignment: 'right', italics: true, color: '#6b7280' },
+            ];
+          }
+          const ep = nl ? abzueglich(c.ep, nl) : c.ep, gb = nl && c.gb !== undefined ? abzueglich(c.gb, nl) : c.gb;
+          return [
+            { text: f(ep), fontSize: 7, alignment: 'right', bold: c.billigst, fillColor: c.auffaellig ? (c.auffaellig === 'hoch' ? '#fecaca' : '#fde68a') : undefined },
+            { text: f(gb), fontSize: 7, alignment: 'right', color: z.zaehlt ? undefined : '#6b7280' },
+          ];
+        }),
       ]);
       if (o.mitAnmerkungen) {
         const notizen = gr.map(({ b }) => anmerkung(b.bieterId, z.schluessel) ? `${b.name}: ${anmerkung(b.bieterId, z.schluessel)}` : '').filter(Boolean);
@@ -202,7 +254,23 @@ export async function exportPreisspiegelPdf(lv: Leistungsverzeichnis, psOderOpt:
       summe('Summe netto', gr.map(({ b }) => f(b.summe)));
       summe('Nachlass', gr.map(({ b }) => `${b.nachlassProzent === '0' ? '' : `${b.nachlassProzent} = `}${f(b.nachlass)}`));
       summe('Gesamtpreis netto', gr.map(({ b }) => f(b.netto)));
-      summe('Differenz zum Billigstbieter', gr.map(({ b }) => (b.differenzZumBesten !== undefined ? `${f(b.differenzZumBesten)} (${formatDecimal(b.differenzProzent, 1)} %)` : b.ausgeschieden ? 'ausgeschieden' : 'unvollständig')));
+      if (o.fehlendePreise && gr.some(({ i }) => ersetzt[i]! !== 0n)) {
+        summe('Gesamtpreis inkl. ersetzter Preise*', gr.map(({ b, i }) => f(fromScaled(toScaled(b.netto, 2) + ersetzt[i]!, 2))));
+      }
+      const vgl = o.vergleichsbieter ? ps.bieter.find((b) => b.bieterId === o.vergleichsbieter) : undefined;
+      if (vgl) {
+        const basis = toScaled(vgl.netto, 2);
+        summe(`Differenz zu ${vgl.name}`, gr.map(({ b }) => {
+          if (b.bieterId === vgl.bieterId) return 'Vergleichsbieter';
+          const d = toScaled(b.netto, 2) - basis;
+          return `${f(fromScaled(d, 2))}${basis !== 0n ? ` (${formatDecimal(String(Number(d) * 100 / Number(basis)), 1)} %)` : ''}`;
+        }));
+      } else summe('Differenz zum Billigstbieter', gr.map(({ b }) => (b.differenzZumBesten !== undefined ? `${f(b.differenzZumBesten)} (${formatDecimal(b.differenzProzent, 1)} %)` : b.ausgeschieden ? 'ausgeschieden' : 'unvollständig')));
+      const va = o.ausfuehrung ? ps.varianten.find((v) => `${v.zz}|${v.variantennummer}` === o.ausfuehrung) : undefined;
+      if (va) {
+        summe(`Mehr-/Minderkosten Variante ZZ ${va.zz} / V ${va.variantennummer}`, sel(va.differenz).map((d) => (d === undefined ? 'unvollständig' : f(d))));
+        summe(`Gesamtpreis netto mit Variante`, gr.map(({ i }) => (va.netto[i] === undefined ? 'unvollständig' : `${f(va.netto[i])}${va.rang[i] ? ` (Rang ${va.rang[i]})` : ''}`)));
+      }
     }
     content.push({
       table: { headerRows: 2, widths: o.variante === 'hoch4' ? [42, '*', 40, ...extra.map(() => 34), ...gr.flatMap(() => [34, 42])] : [48, '*', 50, ...extra.map(() => 42), ...gr.flatMap(() => [42, 52])], body },
@@ -210,7 +278,7 @@ export async function exportPreisspiegelPdf(lv: Leistungsverzeichnis, psOderOpt:
       ...(gi > 0 ? { pageBreak: 'before' } : {}),
     });
   });
-  content.push({ text: `Fett = billigster Einheitspreis. Markiert = Abweichung vom Median über ${formatDecimal(ps.grenzeProzent, 0)} % (rot höher, gelb niedriger) oder Preis 0.${ps.mengenbasis === 'prognose' ? ' Vergleichsmenge: Prognosemenge.' : ''}${teilauswahl ? ' Positionsauswahl: Gesamtsummen nicht gedruckt.' : ''}`, fontSize: 7, margin: [0, 8, 0, 0] });
+  content.push({ text: `Fett = billigster Einheitspreis. Markiert = Abweichung vom Median über ${formatDecimal(ps.grenzeProzent, 0)} % (rot höher, gelb niedriger) oder Preis 0.${ps.mengenbasis === 'prognose' ? ' Vergleichsmenge: Prognosemenge.' : ''}${o.fehlendePreise ? ` * = fehlender Preis ersetzt durch ${{ mittel: 'Mittelwert', billigst: 'Billigstpreis', hoechst: 'Höchstpreis' }[o.fehlendePreise]}.` : ''}${o.nachlaesseEinrechnen ? ' Nachlässe der Bieter in die Einheitspreise eingerechnet.' : ''}${teilauswahl ? ' Positionsauswahl: Gesamtsummen nicht gedruckt.' : ''}`, fontSize: 7, margin: [0, 8, 0, 0] });
 
   return pdfAusDefinition({
     pageSize: 'A4',
