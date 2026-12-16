@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import {
-  angebotssumme, betrag, formatDecimal, kurztextVon, leereVergabe, lvTabelle, newId, normalizeDecimal,
+  angebotssumme, betrag, bieterpreisSetzen, formatDecimal, kurztextVon, leereVergabe, lvTabelle, newId, normalizeDecimal,
   type Angebot, type AngebotsPreis, type Leistungsverzeichnis,
 } from '@ausschreibung/core';
 
@@ -10,7 +10,6 @@ import {
  */
 const zahl = (v: string) => normalizeDecimal(v.trim().replace(/\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
 const d = (v: string | undefined, n = 2) => (v === undefined || v === '' ? '' : formatDecimal(v, n));
-const summe2 = (a?: string, b?: string) => (a === undefined && b === undefined ? undefined : normalizeDecimal(String(Math.round((Number(a ?? 0) + Number(b ?? 0)) * 100) / 100)));
 
 type Props = {
   lv: Leistungsverzeichnis;
@@ -50,11 +49,7 @@ export function BieterpreiseErfassen({ lv, schreibrecht, mutate, meldung, onBiet
   const wertSetzen = (i: number, feld: 'ep' | 'lohn' | 'sonst', v: string) => {
     const n = v.trim() ? zahl(v) : undefined;
     if (v.trim() && n === undefined) { meldung(`„${v}“ ist keine gültige Zahl.`, true); return; }
-    setzen(i, (p) => {
-      if (feld === 'ep') { p.ep = n; p.preisanteilLohn = undefined; p.preisanteilSonstiges = undefined; }
-      else { if (feld === 'lohn') p.preisanteilLohn = n; else p.preisanteilSonstiges = n; p.ep = summe2(p.preisanteilLohn, p.preisanteilSonstiges); }
-      if (n !== undefined) p.nichtAngeboten = undefined;
-    });
+    setzen(i, (p) => bieterpreisSetzen(p, feld, n));
   };
   const geheZu = (i: number, spalte?: string) => {
     const n = Math.max(0, Math.min(tab.length - 1, i));

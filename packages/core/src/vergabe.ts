@@ -54,6 +54,21 @@ export interface AngebotsPreis {
   mengeBieter?: string;
 }
 
+/**
+ * Bieterpreis erfassen (Preise erfassen je Bieter): Einheitspreis direkt oder als Summe der
+ * Preisanteile Lohn + Sonstiges. Ein eingetragener Wert hebt „nicht angeboten“ (N) auf.
+ */
+export function bieterpreisSetzen(p: AngebotsPreis, feld: 'ep' | 'lohn' | 'sonst', wert: string | undefined): void {
+  const n = wert === undefined || wert.trim() === '' ? undefined : normalizeDecimal(wert);
+  if (feld === 'ep') { p.ep = n; p.preisanteilLohn = undefined; p.preisanteilSonstiges = undefined; }
+  else {
+    if (feld === 'lohn') p.preisanteilLohn = n; else p.preisanteilSonstiges = n;
+    p.ep = p.preisanteilLohn === undefined && p.preisanteilSonstiges === undefined ? undefined
+      : fromScaled(toScaled(p.preisanteilLohn ?? '0', 2) + toScaled(p.preisanteilSonstiges ?? '0', 2), 2);
+  }
+  if (n !== undefined) p.nichtAngeboten = undefined;
+}
+
 /** Nachlass in Prozent (positiv = Nachlass): auf die Summe oder getrennt auf Lohn/Sonstiges */
 export interface NachlassAngabe {
   prozent?: string;
