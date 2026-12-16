@@ -32,7 +32,8 @@ export function BieterpreiseErfassen({ lv, schreibrecht, mutate, meldung, onBiet
   const aktZeile = tab[akt];
   const ro = !schreibrecht || !bieterId;
   const mitAnteile = useMemo(() => posZeilen.some(({ z }) => z.pos?.preisanteilLohn !== undefined) || !!angebot && Object.values(angebot.preise).some((p) => p.preisanteilLohn !== undefined), [posZeilen, angebot]);
-  const [anteile, setAnteile] = useState<boolean>(mitAnteile);
+  const [anteile, setAnteile] = useState<boolean>(lv.vergabe?.eingaben?.preisanteile ?? mitAnteile);
+  const ppEingabe = !!lv.vergabe?.eingaben?.pp;
   const summe = useMemo(() => (angebot ? angebotssumme(lv, angebot) : undefined), [lv, angebot]);
 
   const keyVon = (i: number) => { const z = tab[i]; return z?.pos ? z.posNr : ''; };
@@ -83,7 +84,7 @@ export function BieterpreiseErfassen({ lv, schreibrecht, mutate, meldung, onBiet
   const fensterMenues = [
     { titel: 'Bearbeiten', punkte: [
       { text: 'Bieter', unter: bieter.map((b) => ({ text: `${b.id === bieterId ? '✓ ' : ''}${b.name}`, onClick: () => setBieterId(b.id) })) },
-      { text: 'Bieter verwalten …', onClick: onBieterVerwalten },
+      { text: 'Bieter verwalten …', onClick: befehl('ps-grund') },
       { text: `${anteile ? '✓ ' : ''}Preisanteile Lohn/Sonstiges erfassen`, trenner: true, onClick: () => setAnteile(!anteile) },
       { text: 'Erste Position', trenner: true, onClick: () => posZeilen[0] && geheZu(posZeilen[0].i) },
       { text: 'Vorige Position', onClick: () => naechste(akt, -1, anteile ? 'lohn' : 'ep') },
@@ -98,7 +99,7 @@ export function BieterpreiseErfassen({ lv, schreibrecht, mutate, meldung, onBiet
       { text: 'Grundeinstellungen Preisvergleich', onClick: befehl('ps-grund') },
     ] },
     { titel: 'Datenaustausch', punkte: [
-      { text: 'Angebote einlesen (ONLV, GAEB, Excel) …', onClick: befehl('ps-grund') },
+      { text: 'Angebote einlesen (ONLV, GAEB, Excel) …', onClick: onBieterVerwalten },
       { text: 'Preisspiegel als Excel', onClick: () => window.open(api.exportUrl(lv.id, 'preisspiegel-xlsx'), '_blank') },
     ] },
     { titel: '?', punkte: [
@@ -118,7 +119,7 @@ export function BieterpreiseErfassen({ lv, schreibrecht, mutate, meldung, onBiet
         <span className="trenner" />
         <label className="inline small"><input type="checkbox" checked={anteile} onChange={(e) => setAnteile(e.target.checked)} /> Preisanteile Lohn/Sonstiges erfassen</label>
         <span className="trenner" />
-        <button className="btn tiny" onClick={onBieterVerwalten}>Bieter verwalten …</button>
+        <button className="btn tiny" onClick={befehl('ps-grund')}>Bieter verwalten …</button>
       </div>
       <div className="bp-kopf">
         <div className="zeile">
@@ -172,7 +173,13 @@ export function BieterpreiseErfassen({ lv, schreibrecht, mutate, meldung, onBiet
                       <td className="bp-zelle">{mitEh && eingabe(i, 'sonst', p?.preisanteilSonstiges, ro || !!p?.nichtAngeboten)}</td>
                     </>}
                     <td className="bp-zelle">{mitEh && (anteile ? <span className="num bp-ep">{d(p?.ep)}</span> : eingabe(i, 'ep', p?.ep, ro || !!p?.nichtAngeboten))}</td>
-                    <td className="num">{d(gb)}</td>
+                    {ppEingabe && mitEh ? (
+                      <td className={`bp-zelle${p?.gbBieter !== undefined && gb !== undefined && Number(p.gbBieter) !== Number(gb) ? ' bp-abw' : ''}`} title={`Positionspreis berechnet: ${d(gb)}`}>
+                        <input key={`${bieterId}:${i}:pp:${p?.gbBieter ?? ''}`} className="num" defaultValue={d(p?.gbBieter)} disabled={ro || !!p?.nichtAngeboten} aria-label={`Positionspreis Bieter ${z.posNr}`}
+                          onFocus={(e) => { setAkt(i); e.currentTarget.select(); }}
+                          onBlur={(e) => { const v = e.target.value.trim(); if (v === d(p?.gbBieter)) return; const n = v ? zahl(v) : undefined; if (v && n === undefined) { meldung(`„${v}“ ist keine gültige Zahl.`, true); return; } setzen(i, (q) => { q.gbBieter = n; }); }} />
+                      </td>
+                    ) : <td className="num">{d(gb)}</td>}
                     <td className="mitte">{mitEh && <input type="checkbox" disabled={ro} checked={!!p?.nichtAngeboten} aria-label={`nicht angeboten ${z.posNr}`}
                       onChange={(e) => setzen(i, (q) => { q.nichtAngeboten = e.target.checked || undefined; if (e.target.checked) { q.ep = undefined; q.preisanteilLohn = undefined; q.preisanteilSonstiges = undefined; } })} />}</td>
                     <td className="mitte" title={p?.anmerkung}>

@@ -391,3 +391,4 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - AMBL bearbeiten wie im Original: Blattnavigation statt Blattliste (Liste mit Filtern unter Fenster zuschaltbar), Spaltenfolge Pos-Nummer, Ansatzformel, Beschreibung
 - Prognosemengen erfassen (Bearbeiten/Übernehmen/?) und Bieterpreise erfassen (Bearbeiten/Fenster/Datenaustausch/?) mit eigener Fenster-Menüzeile wie im Original
 - Preisvergleich ausdrucken im Aufbau des Originals: Fehlende Preise ersetzen (Mittel-/Billigst-/Höchstpreis), Vergleichsbieter, Ausführungsvariante, eigene Kosten, Nachlässe in die EP einrechnen, Drucken/Bildschirm
+- Grundeinstellungen Preisvergleich öffnet „Allgemeine Projektdaten“ mit Bieterdaten wie im Original: Baum, Bieterliste, Erforderliche Eingaben (Preisanteile, Positionspreis laut Bieter), Unterlagen/Vergabe, Prüfnotizen Sachlich/Technisch/Wirtschaftlich, Umsatzsteuer, Teilangebote, Telefonliste

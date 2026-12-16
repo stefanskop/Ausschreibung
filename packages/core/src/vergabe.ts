@@ -38,6 +38,24 @@ export interface Bieter {
   /** Datum, an dem die Ausschreibungsunterlagen versendet wurden */
   versendetAm?: string;
   notiz?: string;
+  /** Ergebnisse der Angebotsprüfung (Bieterdaten: Sachlich, Technisch, Wirtschaftlich) */
+  pruefungSachlich?: string;
+  pruefungTechnisch?: string;
+  pruefungWirtschaftlich?: string;
+  /** Umsatzsteuersatz des Bieters in Prozent (Umsatzsteuertabelle; Standard 20) */
+  ustProzent?: string;
+}
+
+/** Erforderliche Eingaben beim Erfassen der Bieterpreise (Grundeinstellungen Preisvergleich) */
+export interface ErforderlicheEingaben {
+  /** Einheitspreisanteile Lohn/Sonstiges */
+  preisanteile?: boolean;
+  /** Einheitspreis */
+  ep?: boolean;
+  /** Positionspreis laut Bieter (für die Rechenprüfung) */
+  pp?: boolean;
+  /** LG-, OG-, HG-Summen laut Bieter */
+  summen?: boolean;
 }
 
 export interface AngebotsPreis {
@@ -114,6 +132,8 @@ export interface Vergabe {
   /** Mengenbasis für Preisspiegel und Wertung */
   mengenbasis?: Mengenbasis;
   vermerk?: Vergabevermerk;
+  /** Erforderliche Eingaben beim Erfassen der Bieterpreise */
+  eingaben?: ErforderlicheEingaben;
 }
 
 /** Angaben für den Vergabevermerk (Dokumentation nach BVergG 2018) */
