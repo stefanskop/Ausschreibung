@@ -641,7 +641,14 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       istAngebot && { text: 'Abrechnung', onClick: zeige('abrechnung', 'rechnungen') },
     ] },
     { titel: 'Drucken', punkte: [
-      istAusschreibung && { text: 'Ausschreibung', unter: [{ text: 'Niederschrift Angebotsöffnung (PDF)', onClick: drucken('oeffnungsprotokoll-pdf') }] },
+      !istLb && { text: 'Ausschreibung', unter: [
+        { text: 'LV Fehlerprotokoll', onClick: () => setPruefung(datentraegerPruefen(lv)) },
+        { text: 'Lückentexte', onClick: drucken('liste-pdf', '?art=luecken') },
+        { text: 'Schuttmassenberechnung', onClick: drucken('liste-pdf', '?art=schutt') },
+        { text: 'Wesentliche Positionen', onClick: drucken('liste-pdf', '?art=wesentlich') },
+        { text: 'Zusatzpositionen', onClick: drucken('liste-pdf', '?art=zusatz') },
+        istAusschreibung && { text: 'Niederschrift Angebotsöffnung', trenner: true, onClick: drucken('oeffnungsprotokoll-pdf') },
+      ] },
       { text: istLb ? 'Leistungsbuch' : 'Leistungsverzeichnis', unter: [
         { text: 'Drucken …', onClick: () => setDruckDialog({}) },
         { text: 'Langtext', trenner: true, onClick: () => setDruckDialog({ kurz: false }) },

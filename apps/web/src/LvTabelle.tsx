@@ -31,15 +31,22 @@ interface Props {
   prognose?: boolean;
 }
 
-export type Spaltengruppe = 'kennzeichen' | 'herkunft' | 'menge' | 'preisanteile' | 'zusatz';
-export const SPALTENGRUPPEN: Record<Spaltengruppe, string> = { kennzeichen: 'P, ZZ, V, w', herkunft: 'Herkunftskennzeichen', menge: 'Menge und Einheit', preisanteile: 'Preisanteile', zusatz: 'Ü, LT, M, ZA' };
+export type Spaltengruppe = 'kennzeichen' | 'herkunft' | 'menge' | 'preisanteile' | 'uebertrag' | 'markierung' | 'leistungsteil' | 'mengenberechnung';
+/** Tabelle › Spalten ein/aus wie im Original */
+export const SPALTENGRUPPEN: Record<Spaltengruppe, string> = { kennzeichen: 'PVZZw', herkunft: 'Herkunftskennzeichen', menge: 'Menge + EH', preisanteile: 'Preisanteile', uebertrag: 'Übertrag', markierung: 'Markierung', leistungsteil: 'Leistungsteil', mengenberechnung: 'Mengenberechnung' };
+const SPALTEN_STANDARD: Record<Spaltengruppe, boolean> = { kennzeichen: true, herkunft: true, menge: true, preisanteile: true, uebertrag: true, markierung: true, leistungsteil: true, mengenberechnung: false };
 const ZEILE_H = 26;
 const zahl = (v: string) => normalizeDecimal(v.trim().replace(/\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
 const d = (v?: string, n = 2) => (v === undefined || v === '' ? '' : formatDecimal(v, n));
 
 export function spaltenLesen(): Record<Spaltengruppe, boolean> {
-  try { return { kennzeichen: true, herkunft: true, menge: true, preisanteile: true, zusatz: true, ...JSON.parse(localStorage.getItem('ausschreibung.lvtabelle.spalten') ?? '{}') }; }
-  catch { return { kennzeichen: true, herkunft: true, menge: true, preisanteile: true, zusatz: true }; }
+  try {
+    const g = JSON.parse(localStorage.getItem('ausschreibung.lvtabelle.spalten') ?? '{}') as Partial<Record<Spaltengruppe | 'zusatz', boolean>>;
+    // frühere Gruppe „Ü, LT, M, ZA“ übernehmen
+    const alt = g.zusatz === false ? { uebertrag: false, markierung: false, leistungsteil: false } : {};
+    delete g.zusatz;
+    return { ...SPALTEN_STANDARD, ...alt, ...g };
+  } catch { return { ...SPALTEN_STANDARD }; }
 }
 
 export function LvTabelle(p: Props) {
@@ -252,7 +259,7 @@ export function LvTabelle(p: Props) {
               {spalten.herkunft && <th title="Herkunftskennzeichen (Z = frei formuliert)">H</th>}
               {spalten.menge && <>{!istLb && <th className="num">LV-Menge</th>}{p.prognose && <th className="num prognose">Prognosemenge</th>}<th>EH</th></>}
               {!istLb && <>{spalten.preisanteile && pa && <><th className="num">Lohn</th><th className="num">Sonstiges</th></>}<th className="num">Einheitspreis</th><th className="num">Pos. Betrag</th></>}
-              {spalten.zusatz && !istLb && <><th title="Übertrag nach dieser Position beim Druck">Ü</th><th title="Leistungsteil (Preisgleitung)">LT</th><th title="Markierung A–Z, 0–9">M</th><th title="Zusatzangebot / Nachtrag">ZA</th></>}
+              {!istLb && <>{spalten.uebertrag && <th title="Übertrag nach dieser Position beim Druck">Ü</th>}{spalten.leistungsteil && <th title="Leistungsteil (Preisgleitung)">LT</th>}{spalten.markierung && <><th title="Markierung A–Z, 0–9">M</th><th title="Zusatzangebot / Nachtrag">ZA</th></>}{spalten.mengenberechnung && <th>Mengenberechnung</th>}</>}
             </tr>
           </thead>
           <tbody>
@@ -297,11 +304,16 @@ export function LvTabelle(p: Props) {
                     {zelle(x, 'ep', x.ep, (v) => posAendern(x.id, (q) => { q.einheitspreis = zahl(v); }), { num: true, anzeige: d(x.ep), aktivbar: kannPos && !p.prognose && !pa && !nurMengen && x.einheit !== undefined })}
                     <td className={`num${x.ausser ? ' muted' : ''}`}>{d(x.betrag)}</td>
                   </>}
-                  {spalten.zusatz && !istLb && <>
-                    <td className="mitte">{ed && darfText ? <input type="checkbox" data-spalte="ue" aria-label={`Übertrag ${x.posNr}`} checked={x.ue} onChange={(e) => posAendern(x.id, (q) => { q.uebertrag = e.target.checked || undefined; })} /> : x.ue ? 'X' : ''}</td>
-                    {zelle(x, 'lt', x.lt, (v) => posAendern(x.id, (q) => { q.leistungsteil = v.trim() || undefined; }), { cls: 'mitte', aktivbar: darfText })}
-                    {zelle(x, 'm', x.m, (v) => posAendern(x.id, (q) => { const m = v.trim().toUpperCase().slice(0, 1); q.markierung = /^[A-Z0-9]$/.test(m) ? m : undefined; }), { cls: 'mitte', aktivbar: darfText })}
-                    <td className="mitte small">{x.za}</td>
+                  {!istLb && <>
+                    {spalten.uebertrag && <td className="mitte">{ed && darfText ? <input type="checkbox" data-spalte="ue" aria-label={`Übertrag ${x.posNr}`} checked={x.ue} onChange={(e) => posAendern(x.id, (q) => { q.uebertrag = e.target.checked || undefined; })} /> : x.ue ? 'X' : ''}</td>}
+                    {spalten.leistungsteil && zelle(x, 'lt', x.lt, (v) => posAendern(x.id, (q) => { q.leistungsteil = v.trim() || undefined; }), { cls: 'mitte', aktivbar: darfText })}
+                    {spalten.markierung && <>
+                      {zelle(x, 'm', x.m, (v) => posAendern(x.id, (q) => { const m = v.trim().toUpperCase().slice(0, 1); q.markierung = /^[A-Z0-9]$/.test(m) ? m : undefined; }), { cls: 'mitte', aktivbar: darfText })}
+                      <td className="mitte small">{x.za}</td>
+                    </>}
+                    {spalten.mengenberechnung && <td className="lvt-mb" title={x.pos?.mengenermittlung?.map((a) => `${a.text ? `${a.text}: ` : ''}${a.formel}`).join('\n')}>
+                      {x.pos?.mengenermittlung?.length ? `${x.pos.mengenermittlung[0]!.formel}${x.pos.mengenermittlung.length > 1 ? ` (+${x.pos.mengenermittlung.length - 1})` : ''}` : ''}
+                    </td>}
                   </>}
                 </tr>
               );
