@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { FensterMenue } from './Aufgabenleiste';
 import {
   allePositionen, formatDecimal, kurztextVon, normalizeDecimal, positionsSchluessel, prognoseAlsLvMenge, prognoseAusLv, prognoseBerechnen,
   rechnungsMenge, type Leistungsverzeichnis, type PrognoseQuelle,
@@ -74,22 +75,34 @@ export function PrognoseErfassen({ lv, schreibrecht, mutate, meldung }: Props) {
     return m && ep ? s + Number(m) * Number(ep) : s;
   }, 0), [zeilen]);
 
+  const befehl = (id: string) => () => window.dispatchEvent(new CustomEvent('lveditor:befehl', { detail: id }));
+  const fensterMenues = [
+    { titel: 'Bearbeiten', punkte: [
+      { text: 'Position suchen', kurz: 'F2', onClick: () => document.querySelector<HTMLInputElement>('.prognose-erfassen input[aria-label*="uche"], .prognose-erfassen .ausschr-suche')?.focus() },
+      { text: 'Erste Position', trenner: true, onClick: () => geheZu(0) },
+      { text: 'Vorige Position', onClick: () => geheZu(akt - 1) },
+      { text: 'Nächste Position', onClick: () => geheZu(akt + 1) },
+      { text: 'Letzte Position', onClick: () => geheZu(zeilen.length - 1) },
+      { text: 'Rückgängig', kurz: 'Strg+Z', trenner: true, gesperrt: !schreibrecht, onClick: befehl('rueckgaengig') },
+      { text: 'Wiederherstellen', kurz: 'Strg+Y', gesperrt: !schreibrecht, onClick: befehl('wiederherstellen') },
+    ] },
+    { titel: 'Übernehmen', punkte: [
+      { text: 'LV-Mengen als Prognosemengen', gesperrt: !schreibrecht, onClick: () => uebernehmen('lv') },
+      { text: 'LV-Mengen mit Faktor …', gesperrt: !schreibrecht, onClick: () => setDialog('faktor') },
+      { text: 'Aus anderem LV …', gesperrt: !schreibrecht, onClick: () => setDialog('lv') },
+      { text: 'Prognosemengen als LV-Mengen', trenner: true, gesperrt: !schreibrecht, onClick: () => uebernehmen('alsLv') },
+      { text: 'Prognosemengen löschen', gesperrt: !schreibrecht, onClick: () => uebernehmen('leeren') },
+    ] },
+    { titel: '?', punkte: [
+      { text: 'Prognosemengen erfassen', onClick: () => meldung('Prognosemengen sind die erwarteten Mengen für Preisspiegel und Kostenprognose. Eingabe in der Spalte Prog.Mg, Übernehmen-Menü für Sammelfunktionen.') },
+    ] },
+  ];
+
   return (
+    <>
+    <FensterMenue menues={fensterMenues} />
     <main className="prognose-erfassen">
       <div className="ausschr-werkzeug">
-        <div className="menue-knopf">
-          <button className="btn small" onClick={() => setMenue(!menue)} aria-expanded={menue}>Übernehmen ▾</button>
-          {menue && (
-            <div className="menue-liste klein" role="menu" onMouseLeave={() => setMenue(false)}>
-              <button role="menuitem" disabled={!schreibrecht} onClick={() => uebernehmen('lv')}>LV-Mengen als Prognosemengen</button>
-              <button role="menuitem" disabled={!schreibrecht} onClick={() => { setMenue(false); setDialog('faktor'); }}>LV-Mengen mit Faktor …</button>
-              <button role="menuitem" disabled={!schreibrecht} onClick={() => { setMenue(false); setDialog('lv'); }}>Aus anderem LV …</button>
-              <hr />
-              <button role="menuitem" disabled={!schreibrecht} onClick={() => uebernehmen('alsLv')}>Prognosemengen als LV-Mengen</button>
-              <button role="menuitem" disabled={!schreibrecht} onClick={() => uebernehmen('leeren')}>Prognosemengen löschen</button>
-            </div>
-          )}
-        </div>
         <span className="trenner" />
         <input className="ausschr-suche" value={suche} onChange={(e) => setSuche(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && suchen()} placeholder="Suchen: Nummer oder Text" aria-label="Position suchen" />
         <span className="trenner" />
@@ -145,6 +158,7 @@ export function PrognoseErfassen({ lv, schreibrecht, mutate, meldung }: Props) {
       </div>
       {dialog && <PrognoseUebernahmeDialog art={dialog} lv={lv} mutate={mutate} meldung={meldung} onClose={() => setDialog(null)} />}
     </main>
+    </>
   );
 }
 

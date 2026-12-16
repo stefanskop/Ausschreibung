@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 /**
  * Aufgabenleiste: senkrechte, nach Arbeitsbereichen gegliederte Befehlsliste am linken Rand.
@@ -162,4 +163,11 @@ export function Titelzeile({ fenster, children }: { fenster?: string; children?:
       {children}
     </div>
   );
+}
+
+/** Menüzeile eines Unterfensters (z.B. Prognosemengen erfassen): erscheint im Menüplatz des LV-Fensters */
+export function FensterMenue({ menues }: { menues: ({ titel: string; punkte: (MenuePunkt | null | false | undefined)[] } | false | null | undefined)[] }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setSlot(document.getElementById('fenster-menue')); }, []);
+  return slot ? createPortal(<Menuezeile menues={menues} />, slot) : null;
 }
