@@ -53,8 +53,8 @@ import { RichTextEditor } from './RichTextEditor';
 import { darfBearbeiten, useBenutzer } from './App';
 import { LeistungsbuchDialog } from './LeistungsbuchDialog';
 import { LV_ART_TEXT, ProjektOeffnenDialog } from './ProjektOeffnen';
-import { Aufgabenleiste, Menuezeile, PROGRAMMNAME, Titelzeile, type LeistenGruppe } from './Aufgabenleiste';
-import { LvTabelle } from './LvTabelle';
+import { Aufgabenleiste, Menuezeile, type MenuePunkt, PROGRAMMNAME, Titelzeile, type LeistenGruppe } from './Aufgabenleiste';
+import { LvTabelle, SPALTENGRUPPEN, spaltenLesen, type Spaltengruppe } from './LvTabelle';
 import { QuickInfo, type QuickInfoBereich } from './QuickInfo';
 import { LvDruckDialog } from './LvDruckDialog';
 import { RechnungDruckDialog } from './RechnungDruckDialog';
@@ -368,6 +368,8 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key === 's') { e.preventDefault(); speichern(); return; }
+      if (mod && e.key.toLowerCase() === 'p' && ansicht === 'tabelle') { e.preventDefault(); { const c = lvRef.current; if (c) setPruefung(datentraegerPruefen(c)); } return; }
+      if (e.key === 'F2' && e.shiftKey && ansicht === 'tabelle') { e.preventDefault(); setAnsicht('lv'); return; }
       if (!schreibrecht || inEingabe(e) || (ansicht !== 'lv' && ansicht !== 'tabelle')) return;
       if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); rueckgaengig(); }
       else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); wiederherstellen(); }
@@ -584,7 +586,8 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   }
   const punkt = (id: string, text?: string) => { const x = geh(id); return x ? { text: text ?? x.text, onClick: x.onClick } : null; };
   const lvAktion = ansicht === 'lv' || ansicht === 'tabelle';
-  const menues = [
+  type MenueDef = { titel: string; punkte: (MenuePunkt | null | false | undefined)[] };
+  const alleMenues = ([
     { titel: 'Projekt', punkte: [
       schreibrecht && !!onOpen && { text: 'Neues Projekt', onClick: async () => {
         if (dirty && !confirm('Ungespeicherte Änderungen verwerfen?')) return;
@@ -691,14 +694,70 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       !istLb && schreibrecht && { text: 'Als eigenes Leistungsbuch speichern …', trenner: true, onClick: () => void alsLeistungsbuch() },
     ] },
     { titel: 'Extras', punkte: [
-      !istLb && { text: 'Werkzeuge', trenner: true, onClick: zeige('werkzeuge') },
+      { text: 'Adressverwaltung', gesperrt: true },
+      { text: 'Dokumentverwaltung', gesperrt: true },
+      { text: 'Textbausteine', gesperrt: true },
+      { text: 'Datenaustausch', trenner: true, unter: [] },
+      !istLb && { text: 'Optionen', trenner: true, onClick: zeige('werkzeuge') },
+      { text: 'Lizenzmanager', trenner: true, gesperrt: true },
+      { text: 'Update', trenner: true, gesperrt: true },
+      { text: 'Add-Ins', trenner: true, gesperrt: true },
       { text: 'Quick-Menü anpassen', trenner: true, onClick: () => window.dispatchEvent(new CustomEvent('ausschreibung:leiste-anpassen')) },
     ] },
     { titel: '?', punkte: [
       { text: 'Datenträger prüfen', onClick: () => setPruefung(datentraegerPruefen(lv)) },
       { text: 'Info …', trenner: true, onClick: () => alert(`${PROGRAMMNAME} – Ausschreibung, Vergabe und Abrechnung nach ÖNORM A 2063`) },
     ] },
-  ].filter((m): m is Exclude<typeof m, false> => !!m);
+  ] as (MenueDef | false)[]).filter((m): m is MenueDef => !!m);
+  // Hauptmenü wie im Original: Datenaustausch liegt unter Extras (Adress-/Dokumentverwaltung führt das Projektmanagement)
+  {
+    const d = alleMenues.find((m) => m.titel === 'Datenaustausch');
+    const x = alleMenues.find((m) => m.titel === 'Extras')?.punkte.find((q) => q && q.text === 'Datenaustausch');
+    if (d && x) x.unter = d.punkte;
+  }
+  const menues = alleMenues.filter((m) => m.titel !== 'Datenaustausch');
+
+  // Menüzeile des LV-Fensters („LV bearbeiten“): Bearbeiten, Tabelle, Datenaustausch, Fenster, ?
+  const befehl = (b: string) => () => window.dispatchEvent(new CustomEvent('lvtabelle:befehl', { detail: b }));
+  const spaltenStand = spaltenLesen();
+  const datenaustauschMenue = alleMenues.find((m) => m.titel === 'Datenaustausch');
+  const lvFensterMenues = ansicht !== 'tabelle' ? null : [
+    { titel: 'Bearbeiten', punkte: [
+      { text: 'Position nach Nummer suchen', kurz: 'F2', onClick: befehl('suchen') },
+      { text: 'LV-Explorer', kurz: 'Umschalt+F2', onClick: zeige('lv') },
+      { text: 'Position nach Text suchen', kurz: 'F3', onClick: befehl('suchen') },
+      { text: 'darüberliegende Zelle kopieren', kurz: 'F4', trenner: true, gesperrt: !schreibrecht, onClick: befehl('zelle-oben') },
+      { text: 'Position in Zwischenablage kopieren', kurz: 'F6', onClick: befehl('kopieren') },
+      { text: 'Position aus Zwischenablage einfügen', kurz: 'F7', gesperrt: !schreibrecht || !ablageVorhanden, onClick: befehl('einfuegen') },
+      { text: 'Position löschen', kurz: 'Alt+Entf', trenner: true, gesperrt: !schreibrecht, onClick: befehl('loeschen') },
+      { text: 'Position einfügen', kurz: 'Alt+Einfg', gesperrt: !schreibrecht, onClick: befehl('pos-einfuegen') },
+      { text: 'Spaltenwerte löschen', kurz: 'F5', trenner: true, gesperrt: !schreibrecht || istLb, onClick: befehl('sammel') },
+      { text: 'Spaltenwerte eintragen', gesperrt: !schreibrecht || istLb, onClick: befehl('sammel') },
+      { text: 'nur Preise', trenner: true, gesperrt: !schreibrecht || istLb, onClick: befehl('nur-preise') },
+      { text: 'nur Mengen', gesperrt: !schreibrecht || istLb, onClick: befehl('nur-mengen') },
+      { text: 'LV sortieren', trenner: true, gesperrt: !schreibrecht, onClick: befehl('sortieren') },
+      { text: 'HG/OG kopieren', gesperrt: true },
+      { text: 'LV Struktur prüfen', kurz: 'Strg+P', trenner: true, onClick: () => setPruefung(datentraegerPruefen(lv)) },
+      { text: "Schriftart der Langtexte auf 'Arial' ändern", onClick: () => setMeldung({ text: 'Die Langtexte werden einheitlich in Arial gespeichert und ausgegeben; es war keine Änderung nötig.' }) },
+    ] },
+    { titel: 'Tabelle', punkte: [
+      { text: 'Spalten ein/aus', unter: (Object.keys(SPALTENGRUPPEN) as Spaltengruppe[]).filter((k) => !istLb || k === 'herkunft' || k === 'menge')
+        .map((k) => ({ text: `${spaltenStand[k] ? '✓ ' : '    '}${SPALTENGRUPPEN[k]}`, onClick: befehl(`spalte:${k}`) })) },
+      { text: 'Optimale Breite', onClick: befehl('optimale-breite') },
+    ] },
+    { titel: 'Datenaustausch', punkte: [
+      { text: 'Abrechnungsmengen übernehmen', gesperrt: !istAngebot || !schreibrecht || !lv.abrechnung?.aufmassblaetter?.length, onClick: () => abrMengen(false) },
+      { text: 'Abrechnungsmengen in LV-Mengenberechnung übernehmen', gesperrt: !istAngebot || !schreibrecht || !lv.abrechnung?.aufmassblaetter?.length, onClick: () => abrMengen(true) },
+      { text: 'BKS an Kostenmanagement übergeben', trenner: true, gesperrt: true },
+      { text: 'Weitere Formate und A2063', trenner: true, unter: (datenaustauschMenue?.punkte ?? []).filter((x) => !(x && /^Abrechnungsmengen/.test(x.text))) },
+    ] },
+    { titel: 'Fenster', punkte: [
+      { text: `1 ${fensterTitel}`, gesperrt: true },
+      { text: 'Hauptmenü', trenner: true, unter: menues.filter((m) => m.titel !== '?').map((m) => ({ text: m.titel, unter: m.punkte })) },
+      { text: 'Schließen', trenner: true, onClick: () => { setAnsicht('quickinfo'); setQiBereich('ausschreiben'); } },
+    ] },
+    menues.find((m) => m.titel === '?')!,
+  ];
 
   const detailAside = (
     <aside className="detail">
@@ -739,7 +798,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
         </Titelzeile>
         <div className="menueleiste">
           <span className="menue-logo" aria-hidden>▦</span>
-          <Menuezeile menues={menues} />
+          <Menuezeile menues={lvFensterMenues ?? menues} />
           <span className="spacer" />
           {anwesend.length > 0 && (
             <span className="presence" title="Hat dieses LV ebenfalls geöffnet">

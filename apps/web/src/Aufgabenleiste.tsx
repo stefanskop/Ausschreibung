@@ -121,7 +121,7 @@ function MenueListe({ punkte, schliessen, unter }: { punkte: Punkte; schliessen:
         const hatUnter = !!p.unter && echte(p.unter).length > 0;
         return (
           <div key={`${p.text}-${i}`} className="menue-punkt" onMouseEnter={() => setOffen(hatUnter ? i : null)}>
-            <button role="menuitem" className={p.trenner ? 'mit-trenner' : ''} disabled={p.gesperrt || (!!p.unter && !hatUnter)}
+            <button role="menuitem" className={p.trenner ? 'mit-trenner' : ''} onMouseDown={(e) => e.preventDefault()} disabled={p.gesperrt || (!!p.unter && !hatUnter)}
               aria-haspopup={hatUnter || undefined} aria-expanded={hatUnter ? offen === i : undefined}
               onClick={() => { if (hatUnter) { setOffen(offen === i ? null : i); return; } schliessen(); p.onClick?.(); }}>
               <span>{p.text}</span>{p.kurz && <span className="muted">{p.kurz}</span>}{p.unter && <span className="muted" aria-hidden>›</span>}
