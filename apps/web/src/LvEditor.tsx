@@ -798,7 +798,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
         </Titelzeile>
         <div className="menueleiste">
           <span className="menue-logo" aria-hidden>▦</span>
-          <Menuezeile menues={lvFensterMenues ?? menues} />
+          {ansicht === 'ausschreibung' ? <span id="fenster-menue" className="fenster-menue" /> : <Menuezeile menues={lvFensterMenues ?? menues} />}
           <span className="spacer" />
           {anwesend.length > 0 && (
             <span className="presence" title="Hat dieses LV ebenfalls geöffnet">

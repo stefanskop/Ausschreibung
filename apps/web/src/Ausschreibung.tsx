@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Menuezeile } from './Aufgabenleiste';
 import {
-  allePositionen, ausVorlageGenerieren, formatDecimal, kurztextVon, lvEinfuegen, normalizeDecimal, toPlainText,
+  allePositionen, ausVorlageGenerieren, summenblatt, formatDecimal, kurztextVon, lvEinfuegen, normalizeDecimal, toPlainText,
   type LbAuswahl, type Leistungsverzeichnis, type UebernahmeOptionen,
 } from '@ausschreibung/core';
 import { api, type LvSummary } from './api';
@@ -15,6 +17,10 @@ const erste = (t: string, n = 90) => { const z = t.split(/\r?\n/).map((x) => x.t
 
 const VORLAGEN = 'ausschreibung.vorlagen';
 const OPTIONEN = 'ausschreibung.uebernahmeoptionen';
+const SCHABLONEN = 'ausschreibung.schablonen';
+/** Ausschreibungsschablone: häufig benötigte Positionen eines Vorlageprojekts (Nummer 000–999) */
+interface Schablone { nr: string; name: string; vorlageId: string; positionen: string[]; mengen: Record<string, string> }
+const schablonenLesen = (): Schablone[] => { try { return JSON.parse(localStorage.getItem(SCHABLONEN) ?? '[]'); } catch { return []; } };
 interface Optionen {
   gruppenMarkieren: boolean; kalkulation: boolean; preise: boolean; mengen: boolean; mengenermittlung: boolean; langtexte: boolean;
   vorbemerkungen: boolean; stoffgruppen: boolean; lueckeninhalte: boolean; wesentliche: boolean;
@@ -25,7 +31,7 @@ const lies = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(
 type Zeile =
   | { art: 'lg' | 'ulg'; id: string; nr: string; text: string; positionen: string[] }
   | { art: 'gp'; id: string; nr: string; text: string; positionen: string[] }
-  | { art: 'pos'; id: string; nr: string; text: string; gtId: string; einheit?: string; menge?: string };
+  | { art: 'pos'; id: string; nr: string; key: string; text: string; gtId: string; einheit?: string; menge?: string; langtext?: string };
 
 type Props = {
   lv: Leistungsverzeichnis;
@@ -49,6 +55,11 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
   const [suche, setSuche] = useState('');
   const [aktZeile, setAktZeile] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [nurMarkierte, setNurMarkierte] = useState(false);
+  const [langtextAn, setLangtextAn] = useState(false);
+  const [dialog, setDialog] = useState<null | 'demarkieren' | 'schablone-oeffnen' | 'schablone-speichern'>(null);
+  const [menueSlot, setMenueSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setMenueSlot(document.getElementById('fenster-menue')); }, []);
 
   useEffect(() => { api.list().then((l) => setAlle(l.filter((x) => x.id !== lv.id))).catch(() => setAlle([])); }, [lv.id]);
   useEffect(() => { localStorage.setItem(VORLAGEN, JSON.stringify(vorlagen)); }, [vorlagen]);
@@ -83,7 +94,7 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
           const gtPos = gt.positionen.map((p) => p.id);
           lgPos.push(...gtPos); ulgPos.push(...gtPos);
           if (geteilt) out.push({ art: 'gp', id: gt.id, nr: `${lg.nr}${ulg.nr}${gt.nr}`, text: erste(toPlainText(gt.grundtext?.langtext)), positionen: gtPos, eltern: [lg.id, ulg.id] });
-          for (const p of gt.positionen) out.push({ art: 'pos', id: p.id, nr: `${lg.nr}${ulg.nr}${gt.nr}${p.ftnr ?? ''}`, text: kurztextVon(p), gtId: gt.id, einheit: p.einheit, menge: p.menge, eltern: [lg.id, ulg.id] });
+          for (const p of gt.positionen) { const nr = `${lg.nr}${ulg.nr}${gt.nr}${p.ftnr ?? ''}`; out.push({ art: 'pos', id: p.id, nr, key: `${nr}${p.mfv ?? ''}`, text: kurztextVon(p), gtId: gt.id, einheit: p.einheit, menge: p.menge, langtext: [toPlainText(gt.grundtext?.langtext), toPlainText(p.langtext)].filter(Boolean).join('\n\n'), eltern: [lg.id, ulg.id] }); }
         }
       }
     }
@@ -97,8 +108,9 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
       const ids = new Set(treffer.flatMap((z) => z.eltern));
       return baum.filter((z) => (z.art === 'pos' ? treffer.includes(z) : ids.has(z.id) || (z.art === 'gp' && treffer.some((t) => t.art === 'pos' && t.gtId === z.id)))).slice(0, 3000);
     }
+    if (nurMarkierte) return baum.filter((z) => z.art === 'lg' || z.art === 'ulg' ? z.positionen.some((i) => markiert.has(i)) : z.art === 'pos' ? markiert.has(z.id) : z.positionen.some((i) => markiert.has(i))).slice(0, 3000);
     return baum.filter((z) => z.eltern.every((e) => offen.has(e))).slice(0, 3000);
-  }, [baum, offen, suche]);
+  }, [baum, offen, suche, nurMarkierte, markiert]);
 
   const markierenAus = (ids: string[], an: boolean) => setMarkiert((m) => { const n = new Set(m); for (const i of ids) (an ? n.add(i) : n.delete(i)); return n; });
   const umschalten = (z: Zeile) => {
@@ -146,12 +158,89 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
       meldung(`${e!.positionen} Positionen aus „${name(aktivId!)}“ zusammengefügt${e!.konflikte.length ? `, ${e!.konflikte.length} waren bereits vorhanden` : ''}. Rückgängig mit Strg+Z.`);
   };
 
+  /** Datenaustausch › LV-Mengen bzw. Abrechnungsmengen aus dem Vorlageprojekt übernehmen (markiert die Positionen) */
+  const mengenUebernehmen = (art: 'lv' | 'abrechnung') => {
+    if (!vorlage) return;
+    const quelle = new Map<string, string>();
+    if (art === 'lv') { for (const z of baum) if (z.art === 'pos' && z.menge && Number(z.menge)) quelle.set(z.id, z.menge); }
+    else {
+      const jeKey = new Map(summenblatt(vorlage, { umfang: 'ohne-abgrenzung' }).zeilen.map((x) => [x.key, x.geprueft !== '0.000' ? x.geprueft : x.original]));
+      for (const z of baum) if (z.art === 'pos') { const m = jeKey.get(z.key); if (m && Number(m)) quelle.set(z.id, m); }
+    }
+    if (!quelle.size) { meldung(art === 'lv' ? 'Das Vorlageprojekt enthält keine LV-Mengen.' : 'Das Vorlageprojekt enthält keine Abrechnungsmengen.', true); return; }
+    setMengen((m) => { const n = { ...m }; for (const [id, v] of quelle) n[id] = formatDecimal(v, 3); return n; });
+    markierenAus([...quelle.keys()], true);
+    meldung(`${quelle.size} ${art === 'lv' ? 'LV-Mengen' : 'Abrechnungsmengen'} übernommen und Positionen markiert.`);
+  };
+  const aktuelle = zeilen[aktZeile];
+  const tasten = (e: React.KeyboardEvent) => {
+    if ((e.target as HTMLElement).tagName === 'INPUT') return;
+    if (e.key === 'F6' && aktuelle) { e.preventDefault(); umschalten(aktuelle); }
+    else if (e.key === 'F5') { e.preventDefault(); setDialog('demarkieren'); }
+    else if (e.key === 'F9') { e.preventDefault(); setLangtextAn((x) => !x); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); setAktZeile((i) => Math.min(zeilen.length - 1, i + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setAktZeile((i) => Math.max(0, i - 1)); }
+    else if (e.key === 'Enter' && aktuelle) { e.preventDefault(); umschalten(aktuelle); setAktZeile((i) => Math.min(zeilen.length - 1, i + 1)); }
+  };
+  const fensterMenues = [
+    { titel: 'Bearbeiten', punkte: [
+      { text: 'Markieren', kurz: 'F6', gesperrt: !schreibrecht || register !== 2 || !aktuelle, onClick: () => aktuelle && umschalten(aktuelle) },
+      { text: 'Markierungen löschen …', kurz: 'F5', gesperrt: !markiert.size, onClick: () => setDialog('demarkieren') },
+      { text: 'Darüberliegende Gruppen nachmarkieren', onClick: () => { setO({ ...o, gruppenMarkieren: true }); meldung('Darüberliegende Gruppen werden wieder automatisch markiert.'); } },
+      { text: 'Positionen übernehmen', trenner: true, gesperrt: !schreibrecht || !markiert.size || busy, onClick: () => void uebernehmen() },
+      { text: 'LV Zusammenfügen', gesperrt: !schreibrecht || !vorlage, onClick: zusammenfuegen },
+      { text: 'Gruppennummern voranstellen', trenner: true, gesperrt: true },
+      { text: 'HG/OG Nummern ändern', gesperrt: true },
+    ] },
+    { titel: 'Datenaustausch', punkte: [
+      { text: 'LV-Mengen übernehmen', gesperrt: !schreibrecht || !vorlage, onClick: () => mengenUebernehmen('lv') },
+      { text: 'Abrechnungsmengen übernehmen', gesperrt: !schreibrecht || !vorlage?.abrechnung?.aufmassblaetter?.length, onClick: () => mengenUebernehmen('abrechnung') },
+      { text: 'Mengen aus B2063 importieren', trenner: true, gesperrt: true },
+      { text: 'Objektmengen übernehmen', gesperrt: true },
+      { text: 'Nemetschek CAD Mengenermittlung importieren', gesperrt: true },
+      { text: 'Fehlende Gruppenüberschriften ergänzen', trenner: true, gesperrt: true },
+    ] },
+    { titel: 'Ansicht', punkte: [
+      { text: `${langtextAn ? '✓ ' : ''}LV-Langtext`, kurz: 'F9', onClick: () => setLangtextAn(!langtextAn) },
+      { text: `${nurMarkierte ? '✓ ' : ''}Nur markierte Positionen sichtbar`, onClick: () => { setNurMarkierte(!nurMarkierte); setRegister(2); } },
+      { text: 'Alle Gruppen aufklappen', trenner: true, onClick: () => alleAuf(true) },
+      { text: 'Alle Gruppen zuklappen', onClick: () => alleAuf(false) },
+    ] },
+    { titel: 'Schablone', punkte: [
+      { text: 'Öffnen …', onClick: () => setDialog('schablone-oeffnen') },
+      { text: 'Speichern unter …', gesperrt: !markiert.size || !aktivId, onClick: () => setDialog('schablone-speichern') },
+    ] },
+    { titel: '?', punkte: [
+      { text: 'Ausschreibung', onClick: () => meldung('Ausschreibung: im Register 1 Vorlageprojekte wählen, im Register 2 Positionen markieren (F6, Enter oder Menge), im Register 3 die Übernahmeoptionen festlegen.') },
+    ] },
+  ];
+  const schabloneAnwenden = (sc: Schablone) => {
+    const anwenden = () => { setMarkiert(new Set(sc.positionen)); setMengen(sc.mengen); setRegister(2); meldung(`Schablone ${sc.nr} „${sc.name}“: ${sc.positionen.length} Positionen markiert.`); };
+    if (sc.vorlageId !== aktivId) {
+      if (!vorlagen.includes(sc.vorlageId)) setVorlagen([...vorlagen, sc.vorlageId]);
+      setAktivId(sc.vorlageId);
+      setTimeout(anwenden, 600);
+    } else anwenden();
+    setDialog(null);
+  };
+
   const haken = (k: keyof Optionen, text: string, eingerueckt = false) => (
     <label className={`inline${eingerueckt ? ' einrueck' : ''}`}><input type="checkbox" checked={o[k]} onChange={(e) => setO({ ...o, [k]: e.target.checked })} /> {text}</label>
   );
 
   return (
     <main className="ausschreibung">
+      {menueSlot && createPortal(<Menuezeile menues={fensterMenues} />, menueSlot)}
+      {dialog === 'demarkieren' && <DemarkierenDialog onClose={() => setDialog(null)} onOk={(von, bis) => {
+        const ids = baum.filter((z) => z.art === 'pos' && (!von || z.nr >= von) && (!bis || z.nr <= bis.padEnd(z.nr.length, '\uffff'))).map((z) => z.id);
+        markierenAus(ids, false);
+        setMengen((m) => { const n = { ...m }; for (const i of ids) delete n[i]; return n; });
+        setDialog(null);
+      }} />}
+      {(dialog === 'schablone-oeffnen' || dialog === 'schablone-speichern') && (
+        <SchablonenDialog speichern={dialog === 'schablone-speichern'} name={name} onClose={() => setDialog(null)} onOeffnen={schabloneAnwenden}
+          neu={aktivId ? { vorlageId: aktivId, positionen: [...markiert], mengen } : undefined} meldung={meldung} />
+      )}
       <div className="ausschr-werkzeug">
         <button className="btn small primary" disabled={!schreibrecht || !markiert.size || busy} onClick={() => void uebernehmen()} title="Markierte Positionen ins LV übernehmen">
           Positionen übernehmen{markiert.size ? ` (${markiert.size})` : ''}
@@ -213,7 +302,8 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
         <div className="ausschr-inhalt">
           {!aktivId ? <p className="pad muted">Bitte zuerst im Register „1 - Vorlage“ ein Vorlageprojekt wählen.</p>
             : laedt || !vorlage ? <p className="pad muted">Vorlage wird geladen …</p> : (
-            <div className="lvt-box" tabIndex={0}>
+            <div className={`ausschr-positionen${langtextAn ? ' mit-langtext' : ''}`}>
+            <div className="lvt-box" tabIndex={0} onKeyDown={tasten}>
               <table className="lvt ausschr-tabelle">
                 <thead><tr><th className="lvt-nr" /><th className="mitte">+/-</th><th className="lvt-posnr">Pos.Nr.</th><th>Kurztext</th><th className="lvt-gr">GR</th><th className="mitte">P</th><th className="num">LV-Menge</th><th>EH</th></tr></thead>
                 <tbody>
@@ -242,6 +332,13 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
                 </tbody>
               </table>
               {zeilen.length >= 3000 && <p className="muted small pad">Es werden die ersten 3000 Zeilen gezeigt. Bitte Gruppen zuklappen oder die Suche verwenden.</p>}
+            </div>
+            {langtextAn && (
+              <aside className="ausschr-langtext" aria-label="LV-Langtext">
+                <div className="ausschr-langtext-kopf">LV-Langtext{aktuelle ? ` – ${aktuelle.nr}` : ''}<button className="btn tiny" onClick={() => setLangtextAn(false)}>✕</button></div>
+                <pre>{aktuelle?.art === 'pos' ? `${aktuelle.text}\n\n${aktuelle.langtext ?? ''}` : aktuelle?.text ?? ''}</pre>
+              </aside>
+            )}
             </div>
           )}
         </div>
@@ -272,6 +369,69 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
         </div>
       )}
     </main>
+  );
+}
+
+function DemarkierenDialog({ onOk, onClose }: { onOk: (von: string, bis: string) => void; onClose: () => void }) {
+  const [von, setVon] = useState('');
+  const [bis, setBis] = useState('');
+  return (
+    <div className="modal-bg" onMouseDown={(ev) => ev.target === ev.currentTarget && onClose()}>
+      <div className="modal druck-dialog klein" role="dialog" aria-label="Markierungen löschen">
+        <header><strong>Markierungen löschen</strong></header>
+        <div className="pad stack">
+          <p className="small muted">Ohne Grenzen werden die Markierungen aller Positionen entfernt.</p>
+          <div className="row"><label>von Position<input value={von} onChange={(e) => setVon(e.target.value.trim())} /></label><label>bis Position<input value={bis} onChange={(e) => setBis(e.target.value.trim())} /></label></div>
+        </div>
+        <footer className="row end"><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn primary" onClick={() => onOk(von, bis)}>Ok</button></footer>
+      </div>
+    </div>
+  );
+}
+
+function SchablonenDialog({ speichern, neu, name, onOeffnen, onClose, meldung }: {
+  speichern: boolean; neu?: Omit<Schablone, 'nr' | 'name'>; name: (id: string) => string;
+  onOeffnen: (s: Schablone) => void; onClose: () => void; meldung: (t: string, f?: boolean) => void;
+}) {
+  const [liste, setListe] = useState<Schablone[]>(schablonenLesen);
+  const [wahl, setWahl] = useState<string | null>(null);
+  const frei = () => { for (let i = 0; i < 1000; i++) { const n = String(i).padStart(3, '0'); if (!liste.some((s) => s.nr === n)) return n; } return ''; };
+  const [nr, setNr] = useState(frei);
+  const [bez, setBez] = useState('');
+  const schreiben = (l: Schablone[]) => { setListe(l); localStorage.setItem(SCHABLONEN, JSON.stringify(l)); };
+  const ok = () => {
+    if (speichern) {
+      if (!neu || !/^\d{1,3}$/.test(nr)) { meldung('Schablonennummer 0 bis 999 angeben.', true); return; }
+      const n = nr.padStart(3, '0');
+      schreiben([...liste.filter((s) => s.nr !== n), { nr: n, name: bez || `Schablone ${n}`, ...neu }].sort((a, b) => a.nr.localeCompare(b.nr)));
+      meldung(`Schablone ${n} gespeichert (${neu.positionen.length} Positionen).`);
+      onClose();
+    } else { const s = liste.find((x) => x.nr === wahl); if (s) onOeffnen(s); }
+  };
+  return (
+    <div className="modal-bg" onMouseDown={(ev) => ev.target === ev.currentTarget && onClose()}>
+      <div className="modal druck-dialog" role="dialog" aria-label={speichern ? 'Schablone speichern' : 'Schablone öffnen'}>
+        <header><strong>{speichern ? 'Schablone speichern unter' : 'Schablone öffnen'}</strong></header>
+        <div className="pad stack">
+          {speichern && <div className="row"><label>Nummer<input value={nr} onChange={(e) => setNr(e.target.value.trim())} /></label><label>Bezeichnung<input value={bez} onChange={(e) => setBez(e.target.value)} /></label></div>}
+          <div className="table-wrap kurz">
+            <table className="grid">
+              <thead><tr><th>Nr.</th><th>Bezeichnung</th><th>Vorlageprojekt</th><th className="num">Positionen</th><th /></tr></thead>
+              <tbody>
+                {liste.map((s) => (
+                  <tr key={s.nr} className={`clickable${wahl === s.nr ? ' sel' : ''}`} onClick={() => { setWahl(s.nr); if (speichern) { setNr(s.nr); setBez(s.name); } }} onDoubleClick={() => !speichern && onOeffnen(s)}>
+                    <td>{s.nr}</td><td>{s.name}</td><td className="muted">{name(s.vorlageId)}</td><td className="num">{s.positionen.length}</td>
+                    <td><button className="btn tiny" title="Schablone löschen" onClick={(e) => { e.stopPropagation(); schreiben(liste.filter((x) => x.nr !== s.nr)); }}>✕</button></td>
+                  </tr>
+                ))}
+                {!liste.length && <tr><td colSpan={5} className="muted">Noch keine Schablonen gespeichert.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <footer className="row end"><button className="btn" onClick={onClose}>Abbrechen</button><button className="btn primary" disabled={!speichern && !wahl} onClick={ok}>Ok</button></footer>
+      </div>
+    </div>
   );
 }
 
