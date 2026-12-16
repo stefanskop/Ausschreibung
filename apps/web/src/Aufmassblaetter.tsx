@@ -68,7 +68,8 @@ export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, o
   const [fZeitraum, setFZeitraum] = useState('');
   const [fStatus, setFStatus] = useState('');
   const [blattId, setBlattId] = useState<string | null>(startBlattId ?? null);
-  const [summeBis, setSummeBis] = useState('');
+  const [listeAn, setListeAn] = useState(() => localStorage.getItem('ausschreibung.ambl.liste') === '1');
+  const listeUmschalten = () => { localStorage.setItem('ausschreibung.ambl.liste', listeAn ? '0' : '1'); setListeAn(!listeAn); };
 
   const bauteile = [...new Set(blaetter.map((b) => b.bauteil ?? ''))].sort();
   const zeitraeume = [...new Set(blaetter.map(zeitraum))];
@@ -85,7 +86,6 @@ export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, o
     let id = '';
     if (mutate((d) => { id = neuesAufmassblatt(d, { bauteil: fBauteil && fBauteil !== '–' ? fBauteil : blatt?.bauteil, rechnungNr: rechnungen.at(-1)?.status === 'entwurf' ? rechnungen.at(-1)!.nr : undefined }).id; })) setBlattId(id);
   };
-  const summenQuery = summeBis === 'alle' ? '?abgrenzung=1' : summeBis ? `?nr=${summeBis}` : '';
   const idx = blatt ? gefiltert.indexOf(blatt) : -1;
   const gehe = (i: number) => { const x = gefiltert[Math.max(0, Math.min(gefiltert.length - 1, i))]; if (x) setBlattId(x.id); };
   const befehl = (id: string) => () => window.dispatchEvent(new CustomEvent('lveditor:befehl', { detail: id }));
@@ -104,6 +104,7 @@ export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, o
       { text: 'Letztes Aufmaßblatt', gesperrt: idx < 0 || idx >= gefiltert.length - 1, onClick: () => gehe(gefiltert.length - 1) },
       { text: 'Alle Blätter drucken', trenner: true, onClick: () => window.open(api.exportUrl(lv.id, 'aufmassblaetter-pdf'), '_blank') },
       { text: 'Summenblatt …', onClick: befehl('summenblatt') },
+      { text: 'Summenblatt als Excel', onClick: () => window.open(api.exportUrl(lv.id, 'summenblatt-xlsx'), '_blank') },
       { text: 'Anmerkungen drucken', onClick: () => window.open(api.exportUrl(lv.id, 'liste-pdf', '?art=aufmass'), '_blank') },
     ] },
     { titel: 'Bearbeiten', punkte: [
@@ -118,6 +119,7 @@ export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, o
     ] },
     { titel: 'Fenster', punkte: [
       { text: 'Aufmaßblattverzeichnis', gesperrt: !onVerzeichnis, onClick: () => onVerzeichnis?.() },
+      { text: `${listeAn ? '✓ ' : ''}Blattliste mit Filtern`, trenner: true, onClick: listeUmschalten },
     ] },
     { titel: '?', punkte: [
       { text: 'AMBL bearbeiten', onClick: () => meldung('AMBL bearbeiten: links die Blätter (nach Bauteil gruppiert), rechts der Blattkopf und die Ansätze. Korrekturen werden rot, ausgeschiedene Ansätze durchgestrichen angezeigt.') },
@@ -131,22 +133,9 @@ export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, o
       {menueSlot && createPortal(<Menuezeile menues={fensterMenues} />, menueSlot)}
       <div className="row center">
         <span className="muted small">{blaetter.length} Blätter{offen ? `, ${offen} Zeilen ungeprüft` : ''}{korrekturen ? `, ${korrekturen} Korrekturen` : ''}</span>
-        <span className="spacer" />
-        <label className="inline small">Summenblatt
-          <select value={summeBis} onChange={(e) => setSummeBis(e.target.value)}>
-            <option value="">alle Blätter</option>
-            <option value="alle">alle inkl. Abgrenzung</option>
-            {rechnungen.map((r) => <option key={r.id} value={r.nr}>bis {r.art === 'schluss' ? 'Schlussrechnung' : `${r.nr}. TR`}</option>)}
-          </select>
-        </label>
-        <a className="btn small" href={api.exportUrl(lv.id, 'summenblatt-pdf', summenQuery)} target="_blank" rel="noreferrer">Summenblatt PDF</a>
-        <a className="btn small" href={api.exportUrl(lv.id, 'summenblatt-xlsx', summenQuery)} title="Summenblatt, alle Zeilen und Korrekturprotokoll">Excel</a>
-        <a className="btn small" href={api.exportUrl(lv.id, 'aufmassblaetter-pdf')} target="_blank" rel="noreferrer">Alle Blätter PDF</a>
-        <a className="btn small" href={api.exportUrl(lv.id, 'liste-pdf', '?art=aufmass')} target="_blank" rel="noreferrer" title="Anmerkungen der Blätter und Prüfvermerke als fortlaufende Liste">Anmerkungen PDF</a>
-        {schreibrecht && <button className="btn small primary" onClick={neu}>+ Aufmaßblatt</button>}
       </div>
-      <div className="blatt-grid">
-        <aside className="blatt-liste">
+      <div className={`blatt-grid${listeAn ? '' : ' ohne-liste'}`}>
+        {listeAn && <aside className="blatt-liste">
           <div className="filter">
             <select value={fBauteil} onChange={(e) => setFBauteil(e.target.value)} aria-label="Bauteil">
               <option value="">alle Bauteile</option>
@@ -179,7 +168,7 @@ export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, o
               })}
             </div>
           ))}
-        </aside>
+        </aside>}
         {blatt ? <BlattEditor key={blatt.id} lv={lv} blatt={blatt} positionen={positionen} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung}
           bauteile={bauteile.filter(Boolean)} hervorheben={position} korrektur={blatt.id === startBlattId ? korrektur : undefined} onGeloescht={() => setBlattId(null)}
           nav={{ index: Math.max(0, gefiltert.findIndex((b) => b.id === blatt.id)), anzahl: gefiltert.length, gehe: (i) => { const b = gefiltert[Math.max(0, Math.min(gefiltert.length - 1, i))]; if (b) setBlattId(b.id); } }} /> : <div />}
@@ -318,7 +307,7 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
           </colgroup>
           <thead>
             <tr>
-              <th className="lvt-nr" /><th>Pos-Nummer</th><th>Beschreibung</th><th title="Variable">Var.</th><th>Ansatzformel</th><th className="num">Ergebnis</th><th title="Hilfsansatz">H</th>
+              <th className="lvt-nr" /><th>Pos-Nummer</th><th>Ansatzformel</th><th>Beschreibung</th><th title="Variable">Var.</th><th className="num">Ergebnis</th><th title="Hilfsansatz">H</th>
               {pruefung && <><th>Korrektur</th><th className="num">geprüft</th><th title="Zeile streichen">Str.</th><th title="Zeile geprüft">✓</th><th>Prüfvermerk</th></>}
               <th />
             </tr>
@@ -332,9 +321,9 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
                 <tr key={z.id} className={`${z.hilfe ? 'hilfsansatz' : ''} ${z.gestrichen ? 'gestrichen' : ''} ${hervorheben === z.position ? 'markiert' : ''}`}>
                   <td className="lvt-nr">{zi + 1}</td>
                   <td><input className={`w7 mono ${unbekannt(z.position) ? 'fehlerhaft' : ''}`} list="blatt-positionen" disabled={ro} defaultValue={z.position} title={p ? `${p.stichwort} (${p.einheit})` : 'Position nicht im LV'} onBlur={(ev) => ev.target.value.trim() && zeile(z.id, { position: ev.target.value.trim() })} /></td>
+                  <td><input className={`breit mono ${e?.original.fehler ? 'fehlerhaft' : ''} ${korr ? 'durchgestrichen' : ''}`} disabled={ro} defaultValue={z.formel} title={e?.original.fehler} onBlur={(ev) => zeile(z.id, { formel: ev.target.value })} /></td>
                   <td><input className="breit" disabled={ro} defaultValue={z.text ?? ''} placeholder={p?.stichwort} onBlur={(ev) => zeile(z.id, { text: ev.target.value || undefined })} /></td>
                   <td><input className="var-name mono" disabled={ro} defaultValue={z.variable ?? ''} placeholder="–" onBlur={(ev) => zeile(z.id, { variable: ev.target.value.trim() || undefined })} /></td>
-                  <td><input className={`breit mono ${e?.original.fehler ? 'fehlerhaft' : ''} ${korr ? 'durchgestrichen' : ''}`} disabled={ro} defaultValue={z.formel} title={e?.original.fehler} onBlur={(ev) => zeile(z.id, { formel: ev.target.value })} /></td>
                   <td className={`num ${korr ? 'durchgestrichen muted' : ''}`}>{e?.original.fehler ? <span className="fehlertext" title={e.original.fehler}>Fehler</span> : z.hilfe ? `(${d3(e?.original.wert)})` : d3(e?.original.wert)} <span className="muted small">{p?.einheit}</span></td>
                   <td><input type="checkbox" disabled={ro} checked={!!z.hilfe} onChange={(ev) => zeile(z.id, { hilfe: ev.target.checked || undefined })} /></td>
                   {pruefung && <>
@@ -352,14 +341,14 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
               <tr className="neue-zeile">
                 <td className="lvt-nr">{blatt.zeilen.length + 1}</td>
                 <td><input className={`w7 mono ${neuPos && unbekannt(neuPos) ? 'fehlerhaft' : ''}`} list="blatt-positionen" value={neuPos} placeholder="Pos." aria-label="Position der neuen Zeile" onChange={(e) => setNeuPos(e.target.value)} /></td>
-                <td><input className="breit" value={neuText} placeholder="Beschreibung" aria-label="Beschreibung der neuen Zeile" onChange={(e) => setNeuText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') hinzu(); }} /></td>
-                <td />
                 <td>
                   <span className="mengen-feld">
                     <input className="breit mono" value={neuFormel} placeholder="z.B. 2*4,50*0,30" aria-label="Rechenansatz der neuen Zeile" onChange={(e) => setNeuFormel(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') hinzu(); }} />
                     <button className={`btn tiny ${katalog ? 'primary' : ''}`} title="Formelkatalog" onClick={() => setKatalog(!katalog)}>ƒ</button>
                   </span>
                 </td>
+                <td><input className="breit" value={neuText} placeholder="Beschreibung" aria-label="Beschreibung der neuen Zeile" onChange={(e) => setNeuText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') hinzu(); }} /></td>
+                <td />
                 <td colSpan={pruefung ? 7 : 2}><button className="btn tiny" disabled={!neuPos.trim() || !neuFormel.trim()} onClick={hinzu}>+ Zeile</button> {neuPos && positionen.get(neuPos) && <span className="muted small">{positionen.get(neuPos)!.stichwort}</span>}</td>
                 <td />
               </tr>

@@ -844,3 +844,10 @@ input, select, textarea { font-family: inherit; }
 .ausschr-langtext pre { margin: 0; padding: 8px; white-space: pre-wrap; font: 12.5px Arial, sans-serif; overflow: auto; flex: 1; }
 .lvt td.lvt-mb { max-width: 220px; color: #444; }
 .abrechnung-fenster { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 0; } .abrechnung-fenster > * { flex: 1; min-height: 0; }
+.blatt-grid.ohne-liste { grid-template-columns: minmax(0, 1fr); margin-top: 0; }
+.blatt-tabelle th:nth-child(3), .blatt-tabelle td:nth-child(3) { width: 34%; }
+.blatt-tabelle th:nth-child(4), .blatt-tabelle td:nth-child(4) { width: 30%; }
+.blatt-tabelle th:nth-child(5), .blatt-tabelle td:nth-child(5) { width: 64px; }
+.blatt-tabelle td:nth-child(4) input { background: #f4f4f4; }
+.blatt-tabelle input.var-name { width: 5em; }
+.blatt-tabelle .mengen-feld { display: flex; width: 100%; } .blatt-tabelle .mengen-feld input { flex: 1; }
