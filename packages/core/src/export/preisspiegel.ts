@@ -8,7 +8,7 @@ import { mittellohn, positionsPreis } from '../kalkulation.js';
 import { positionsSchluessel, preisspiegel, type Mengenbasis, type Preisspiegel } from '../vergabe.js';
 import { allePositionen } from '../lv-ops.js';
 import { pdfAusDefinition } from './pdf.js';
-import { abcAnalyse } from '../wertung.js';
+import { abcAnalyse, identePositionen } from '../wertung.js';
 
 const PZ: Record<string, string> = { eventualposition: 'E', wahlposition: 'W' };
 const num = (v?: string) => (v === undefined ? undefined : Number(v));
@@ -377,4 +377,38 @@ export async function exportVariantenPdf(lv: Leistungsverzeichnis, optionen: { m
     content.push({ text: 'Je Zelle: Gesamtpreis netto mit dieser Variante, darunter Mehr-/Minderkosten gegenüber der Normalausführung und Rang.', color: '#6b7280', margin: [0, 6, 0, 0] });
   }
   return pdfAusDefinition({ pageSize: 'A4', pageOrientation: ps.bieter.length > 4 ? 'landscape' : 'portrait', pageMargins: [40, 40, 40, 50], content, footer: fussPdf('Alternative Varianten'), defaultStyle: { font: 'Roboto', fontSize: 8.5 } });
+}
+
+/**
+ * Idente Positionen (in HG/OG): gleiche Leistung an mehreren Stellen des LV mit den Einheitspreisen je Bieter;
+ * uneinheitlich bepreiste Leistungen eines Bieters sind rot markiert.
+ */
+export async function exportIdentePdf(lv: Leistungsverzeichnis, optionen: { nurHgOg?: boolean } = {}): Promise<Buffer> {
+  const gruppen = identePositionen(lv, optionen);
+  const titel = optionen.nurHgOg ? 'Idente Positionen in HG/OG' : 'Idente Positionen';
+  const content: unknown[] = pdfKopf(lv, titel, optionen.nurHgOg
+    ? 'Gleiche Leistungen (Einheit, Stichwort, Grund- und Langtext) in verschiedenen Obergruppen bzw. Hauptgruppen'
+    : 'Gleiche Leistungen (Einheit, Stichwort, Grund- und Langtext) an mehreren Stellen des LV');
+  if (optionen.nurHgOg && !lv.gruppierung?.obergruppen.length) content.push({ text: 'Das LV ist nicht in Ober- und Hauptgruppen gegliedert (Bearbeiten › Gliederung HG/OG).', italics: true });
+  else if (!gruppen.length) content.push({ text: 'Keine identen Positionen gefunden.', italics: true });
+  const bieter = gruppen[0]?.bieter.map((b) => b.name) ?? [];
+  for (const g of gruppen) {
+    const body: unknown[][] = [[
+      { text: 'Pos.-Nr.', bold: true }, ...(g.gruppen ? [{ text: 'HG/OG', bold: true }] : []),
+      ...bieter.map((n) => ({ text: n, bold: true, alignment: 'right' })),
+    ]];
+    g.positionen.forEach((key, j) => body.push([
+      key, ...(g.gruppen ? [g.gruppen[j] ?? ''] : []),
+      ...g.bieter.map((b) => ({ text: b.eps[j] !== undefined ? formatDecimal(b.eps[j]!, 2) : '–', alignment: 'right', color: b.uneinheitlich ? '#b91c1c' : undefined, bold: b.uneinheitlich })),
+    ]));
+    if (g.bieter.some((b) => b.uneinheitlich)) body.push([
+      { text: 'Spanne', italics: true }, ...(g.gruppen ? [''] : []),
+      ...g.bieter.map((b) => ({ text: b.spanneProzent ? `${formatDecimal(b.spanneProzent, 1)} %` : '', alignment: 'right', italics: true })),
+    ]);
+    content.push(
+      { text: `${g.stichwort}${g.einheit ? ` (${g.einheit})` : ''}`, bold: true, margin: [0, 8, 0, 3] },
+      { table: { headerRows: 1, widths: [60, ...(g.gruppen ? [70] : []), ...bieter.map(() => '*')], body }, layout: 'lightHorizontalLines' },
+    );
+  }
+  return pdfAusDefinition({ pageSize: 'A4', pageOrientation: bieter.length > 5 ? 'landscape' : 'portrait', pageMargins: [40, 40, 40, 50], content, footer: fussPdf(titel), defaultStyle: { font: 'Roboto', fontSize: 8.5 } });
 }

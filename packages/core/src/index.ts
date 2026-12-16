@@ -45,3 +45,4 @@ export * from './termine.js';
 export * from './ausschreibungslisten.js';
 export * from './kontrahenten.js';
 export * from './zeichnung.js';
+export * from './gruppen.js';

@@ -63,7 +63,7 @@ import {
 import { exportXlsx } from '@ausschreibung/core/export/xlsx';
 import { exportPdf } from '@ausschreibung/core/export/pdf';
 import { exportDocx } from '@ausschreibung/core/export/docx';
-import { exportAbcXlsx, exportAbweichungsanalysePdf, exportVariantenPdf, exportPreisspiegelLgPdf, exportPreisspiegelPdf, exportPreisspiegelXlsx } from '@ausschreibung/core/export/preisspiegel';
+import { exportAbcXlsx, exportAbweichungsanalysePdf, exportIdentePdf, exportVariantenPdf, exportPreisspiegelLgPdf, exportPreisspiegelPdf, exportPreisspiegelXlsx } from '@ausschreibung/core/export/preisspiegel';
 import { exportLeistungsmeldungXlsx, exportRechnungPdf } from '@ausschreibung/core/export/rechnung';
 import { exportEbInterface } from '@ausschreibung/core/export/ebinterface';
 import { exportAngebotsbuchXlsx, exportControllingXlsx, exportNuPreisspiegelXlsx, exportStundenvorgabeXlsx, exportVorgabeLvPdf, exportVorgabescheinePdf, exportDeckungsbeitragXlsx } from '@ausschreibung/core/export/unternehmer';
@@ -1405,6 +1405,8 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           return send(await exportAbweichungsanalysePdf(lv, { mengenbasis: (req.query as Record<string, string>).mengen === 'prognose' ? 'prognose' : undefined }), 'application/pdf', 'pdf', 'Abweichungsanalyse');
         case 'varianten-pdf':
           return send(await exportVariantenPdf(lv, { mengenbasis: (req.query as Record<string, string>).mengen === 'prognose' ? 'prognose' : undefined }), 'application/pdf', 'pdf', 'Varianten');
+        case 'idente-pdf':
+          return send(await exportIdentePdf(lv, { nurHgOg: (req.query as Record<string, string>).hgog === '1' }), 'application/pdf', 'pdf', 'Idente Positionen');
         case 'abc-xlsx': {
           const q = req.query as Record<string, string | undefined>;
           return send(await exportAbcXlsx(lv, { bieterId: q.bieter || undefined, grenzeA: q.a || undefined, grenzeB: q.b || undefined, mengenbasis: q.mengen === 'prognose' ? 'prognose' : undefined }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'ABC-Analyse');

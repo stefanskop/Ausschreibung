@@ -6,6 +6,7 @@ import { toPlainText } from './richtext.js';
  * - ABC-Analyse (welche Positionen machen den Großteil der Summe aus)
  */
 import { zaehltZurSumme } from './calc.js';
+import { gruppenBezeichnung, obergruppeVon } from './gruppen.js';
 import { allePositionen } from './lv-ops.js';
 import type { Leistungsverzeichnis, Position } from './model.js';
 import { betrag, divRound, fromScaled, toScaled } from './util/decimal.js';
@@ -342,6 +343,8 @@ export interface IdenteGruppe {
   stichwort: string;
   einheit?: string;
   positionen: string[];
+  /** Obergruppe/Hauptgruppe je Position („HG 1 / OG 2“), nur bei gegliedertem LV */
+  gruppen?: string[];
   /** Je Bieter die Einheitspreise der Positionen (gleiche Reihenfolge); uneinheitlich = unterschiedliche Preise */
   bieter: { name: string; eps: (string | undefined)[]; uneinheitlich: boolean; spanneProzent?: string }[];
 }
@@ -350,7 +353,9 @@ export interface IdenteGruppe {
  * Gleiche Leistungen in verschiedenen Leistungs- oder Unterleistungsgruppen (gleiche Einheit und gleicher Text
  * bzw. gleiche Standardposition): zeigt, ob ein Bieter sie unterschiedlich bepreist hat.
  */
-export function identePositionen(lv: Leistungsverzeichnis): IdenteGruppe[] {
+export function identePositionen(lv: Leistungsverzeichnis, opt: { nurHgOg?: boolean } = {}): IdenteGruppe[] {
+  const mitGruppen = !!lv.gruppierung?.obergruppen.length;
+  const lgVon = new Map<string, string>();
   const ps = preisspiegel(lv);
   const zeilen = new Map(ps.zeilen.map((z) => [z.schluessel, z]));
   const gruppen = new Map<string, { stichwort: string; einheit?: string; keys: string[] }>();
@@ -361,6 +366,7 @@ export function identePositionen(lv: Leistungsverzeichnis): IdenteGruppe[] {
     if (text.replace(/\|/g, '').length < 3) continue;
     const id = `${k.pos.einheit.toLowerCase()}|${text}`;
     const key = positionsSchluessel(k.nr, k.pos.mfv);
+    lgVon.set(key, k.lg.nr);
     const g = gruppen.get(id) ?? { stichwort: k.pos.stichwort ?? [k.pos.stichwortKurz, k.pos.stichwortLuecke].filter(Boolean).join(' '), einheit: k.pos.einheit, keys: [] };
     g.keys.push(key);
     gruppen.set(id, g);
@@ -368,6 +374,8 @@ export function identePositionen(lv: Leistungsverzeichnis): IdenteGruppe[] {
   const out: IdenteGruppe[] = [];
   for (const g of gruppen.values()) {
     if (g.keys.length < 2) continue;
+    const ogs = g.keys.map((k) => obergruppeVon(lv, lgVon.get(k) ?? '')?.nr);
+    if (opt.nurHgOg && new Set(ogs.filter(Boolean)).size < 2) continue;
     const bieter = ps.bieter.map((b, i) => {
       const eps = g.keys.map((k) => zeilen.get(k)?.zellen[i]?.ep);
       const werte = eps.filter((x): x is string => x !== undefined).map((x) => toScaled(x, 2));
@@ -375,7 +383,7 @@ export function identePositionen(lv: Leistungsverzeichnis): IdenteGruppe[] {
       const max = werte.length ? werte.reduce((a, c) => (c > a ? c : a)) : 0n;
       return { name: b.name, eps, uneinheitlich: min !== max, spanneProzent: min > 0n && min !== max ? fromScaled(divRound((max - min) * 10000n, min), 2) : undefined };
     });
-    out.push({ stichwort: g.stichwort, einheit: g.einheit, positionen: g.keys, bieter });
+    out.push({ stichwort: g.stichwort, einheit: g.einheit, positionen: g.keys, ...(mitGruppen ? { gruppen: g.keys.map((k) => gruppenBezeichnung(lv, lgVon.get(k) ?? '')) } : {}), bieter });
   }
   return out.sort((a, b) => Number(b.bieter.some((x) => x.uneinheitlich)) - Number(a.bieter.some((x) => x.uneinheitlich)));
 }
