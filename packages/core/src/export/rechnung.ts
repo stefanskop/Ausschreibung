@@ -4,12 +4,13 @@
  */
 import type { Leistungsverzeichnis } from '../model.js';
 import { abrechnungsstand, eingereichteMenge, zaehltInAbrechnung } from '../abrechnung.js';
-import { betrag, formatDecimal } from '../util/decimal.js';
+import { betrag, formatDecimal, fromScaled, toScaled } from '../util/decimal.js';
 import { pdfAusDefinition } from './pdf.js';
 import ExcelJS from 'exceljs';
 import { beteiligterKurz, beteiligterLesen } from '../beteiligte.js';
 import { HAFTBRIEF_ARTEN, rechnungsFristen } from '../rechnungswesen.js';
 import { allePositionen } from '../lv-ops.js';
+import { toPlainText } from '../richtext.js';
 
 export interface RechnungDruckOptionen {
   /** nur Deckblatt mit Rechnungsaufbau */
@@ -31,7 +32,43 @@ export interface RechnungDruckOptionen {
   preiseUnterdruecken?: boolean;
   /** Nummer der ersten Seite */
   ersteSeite?: number;
+  /** Deckblatt: mit Kopfdaten (Standard) oder ohne Kopfdaten und Unterschriften */
+  deckblatt?: 'mit' | 'ohne';
+  /** Druckmaske: Positionen einzeilig (Standard) oder zweizeilig (Kurztext in eigener Zeile) */
+  druckmaske?: 'einzeilig' | 'zweizeilig';
+  /** Rechnungskopf: Anschrift des Auftragnehmers oder Auftraggebers als Briefkopf */
+  rechnungskopf?: 'keiner' | 'auftragnehmer' | 'auftraggeber';
+  /** Langtexte unter den Positionen mitdrucken */
+  langtexte?: boolean;
+  /** Fehlerprotokoll (Mehrmengen, fehlende Prüfmengen, Preisgleitung) anhängen */
+  fehlerprotokoll?: boolean;
+  /** Abstand vor jeder Mengenposition in mm */
+  abstandMm?: number;
+  /** Deckungsrücklass nach Umsatzsteuer in Prozent vom Bruttobetrag */
+  ruecklassNachUstProzent?: string;
+  /** Korrektur (brutto, davon USt), bis zu zwei Zeilen */
+  korrekturen?: { brutto: string; ust?: string }[];
+  /** Skontobetrag, der vom Endbetrag abgezogen wird */
+  skonto?: string;
 }
+
+/** Zahlungsbetrag: Brutto − Deckungsrücklass nach USt (kaufmännisch gerundet) + Korrekturen − Skonto */
+export function zahlungsbetrag(brutto: string, o: Pick<RechnungDruckOptionen, 'ruecklassNachUstProzent' | 'korrekturen' | 'skonto'>): { ruecklassNachUst: string; betrag: string; mitAbzuegen: boolean } {
+  const sc = (v?: string) => toScaled(v?.trim() ? v.trim().replace(',', '.') : '0', 2);
+  const p = o.ruecklassNachUstProzent?.trim() ? toScaled(o.ruecklassNachUstProzent.replace(',', '.'), 3) : 0n;
+  const b = toScaled(brutto, 2);
+  const z = b * p;
+  const rnu = z / 100000n + ((z % 100000n) * 2n >= 100000n ? 1n : 0n);
+  const korr = (o.korrekturen ?? []).reduce((s, k) => s + sc(k.brutto), 0n);
+  const skonto = sc(o.skonto);
+  return { ruecklassNachUst: fromScaled(rnu, 2), betrag: fromScaled(b - rnu + korr - skonto, 2), mitAbzuegen: rnu !== 0n || korr !== 0n || skonto !== 0n };
+}
+
+/** Projektinfovariablen für Textzeile und Endsummentext */
+export const PROJEKTINFO_VARIABLEN: Record<string, string> = {
+  '{Vorhaben}': 'Bauvorhaben', '{LV}': 'LV-Code und Bezeichnung', '{Rechnung}': 'Rechnungsart und Nummer',
+  '{Datum}': 'Rechnungsdatum', '{LeistungBis}': 'Leistung bis', '{RechnungsnummerAN}': 'Rechnungsnummer des Auftragnehmers',
+};
 
 export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, optionen: RechnungDruckOptionen = {}): Promise<Buffer> {
   const a = lv.abrechnung;
@@ -43,6 +80,18 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
   const f = (v?: string, d = 2) => (v === undefined ? '' : formatDecimal(v, d));
   const titel = `${optionen.rechnungsart?.trim() ? `${optionen.rechnungsart.trim()}${r.art === 'schluss' ? '' : ` Nr. ${r.nr}`}` : r.art === 'schluss' ? 'Schlussrechnung' : `${r.nr}. Teilrechnung`}${r.status === 'geprueft' ? ' – geprüft' : ''}`;
   const ohnePreis = !!optionen.preiseUnterdruecken;
+  const dat = (d?: string) => (d ? d.split('-').reverse().join('.') : '');
+  const variablen = (t?: string) => t?.trim() ? t.trim().replace(/\{(Vorhaben|LV|Rechnung|Datum|LeistungBis|RechnungsnummerAN)\}/g, (_, k: string) => ({
+    Vorhaben: lv.kenndaten.vorhaben ?? '', LV: [lv.kenndaten.lvCode, lv.kenndaten.lvBezeichnung].filter(Boolean).join(' '),
+    Rechnung: r.art === 'schluss' ? 'Schlussrechnung' : `${r.nr}. Teilrechnung`, Datum: dat(r.datum), LeistungBis: dat(r.leistungBis), RechnungsnummerAN: r.rechnungsNrAn ?? '',
+  })[k] ?? '') : undefined;
+  optionen = { ...optionen, textzeile: variablen(optionen.textzeile), endsummeText: variablen(optionen.endsummeText) };
+  const sc = (v?: string) => toScaled(v?.trim() ? v.trim().replace(',', '.') : '0', 2);
+  const zb = zahlungsbetrag(e.brutto, optionen);
+  const rnu = toScaled(zb.ruecklassNachUst, 2), rnuProzent = toScaled(optionen.ruecklassNachUstProzent?.replace(',', '.') || '0', 3);
+  const korr = (optionen.korrekturen ?? []).filter((k) => k.brutto?.trim());
+  const skontoS = sc(optionen.skonto);
+  const mitAbzuegen = zb.mitAbzuegen;
 
   const aufbau: unknown[][] = [
     ['Leistung LV-Positionen (kumuliert)', { text: f(e.leistungPositionen), alignment: 'right' }],
@@ -55,7 +104,11 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
     ['Abzüglich bisherige Rechnungen', { text: f(e.bisherige), alignment: 'right' }],
     [{ text: 'Rechnungsbetrag netto', bold: true }, { text: f(e.netto), alignment: 'right', bold: true }],
     [`Umsatzsteuer ${f(e.ustProzent, 0)} %`, { text: f(e.ust), alignment: 'right' }],
-    [{ text: optionen.endsummeText?.trim() || 'Rechnungsbetrag brutto', bold: true }, { text: f(e.brutto), alignment: 'right', bold: true }],
+    [{ text: mitAbzuegen ? 'Rechnungsbetrag brutto' : optionen.endsummeText?.trim() || 'Rechnungsbetrag brutto', bold: true }, { text: f(e.brutto), alignment: 'right', bold: true }],
+    ...(rnu !== 0n ? [[`Deckungsrücklass nach USt ${f(fromScaled(rnuProzent, 3), 2)} %`, { text: f(fromScaled(-rnu, 2)), alignment: 'right' }]] : []),
+    ...korr.map((k) => [`Korrektur${k.ust?.trim() ? ` (davon USt ${f(k.ust.trim().replace(',', '.'))})` : ''}`, { text: f(fromScaled(sc(k.brutto), 2)), alignment: 'right' }]),
+    ...(skontoS !== 0n ? [['Skonto', { text: f(fromScaled(-skontoS, 2)), alignment: 'right' }]] : []),
+    ...(mitAbzuegen ? [[{ text: optionen.endsummeText?.trim() || 'Zahlungsbetrag', bold: true }, { text: f(zb.betrag), alignment: 'right', bold: true }]] : []),
   ];
   if (e.betragAn !== undefined) {
     aufbau.push(['Rechnungsbetrag netto laut Auftragnehmer', { text: f(e.betragAn), alignment: 'right' }]);
@@ -68,15 +121,23 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
     { text: 'bisher', bold: true, alignment: 'right' }, { text: 'eingereicht', bold: true, alignment: 'right' },
     { text: 'geprüft', bold: true, alignment: 'right' }, { text: 'Betrag kum.', bold: true, alignment: 'right' },
   ]];
+  const zweizeilig = optionen.druckmaske === 'zweizeilig';
+  const abstand = Math.max(0, Math.min(10, optionen.abstandMm ?? 0)) * 2.835;
+  const langtexte = new Map<string, string>();
+  if (optionen.langtexte) for (const k of allePositionen(lv)) { const t = toPlainText(k.pos.langtext).trim(); if (t) langtexte.set(k.nr + (k.pos.mfv ?? ''), t); }
+  const fehlende: string[] = [];
   for (const p of optionen.gliederung === 'lg' ? [] : stand.positionen) {
     const m = p.mengen[idx];
     if (m === undefined) continue;
     const rm = r.mengen[p.key];
+    if (rm && rm.geprueft === undefined && eingereichteMenge(r, p.key, lv) !== undefined) fehlende.push(p.nr);
     const bisher = idx > 0 ? p.mengen[idx - 1] : undefined;
     const ueber = p.auftragsmenge !== undefined && Number(m) > Number(p.auftragsmenge);
+    const nrText = `${p.nr}${p.nachtrag ? ` ${p.nachtrag}` : ''}`;
+    if (zweizeilig) zeilen.push([{ text: nrText, fontSize: 7, bold: true, margin: [0, abstand, 0, 0] }, { text: p.stichwort, fontSize: 7, colSpan: 8, margin: [0, abstand, 0, 0] }, {}, {}, {}, {}, {}, {}, {}]);
     zeilen.push([
-      { text: `${p.nr}${p.nachtrag ? ` ${p.nachtrag}` : ''}`, fontSize: 7 },
-      { text: p.stichwort, fontSize: 7 },
+      { text: zweizeilig ? '' : nrText, fontSize: 7, margin: [0, zweizeilig ? 0 : abstand, 0, 0] },
+      { text: zweizeilig ? '' : p.stichwort, fontSize: 7, margin: [0, zweizeilig ? 0 : abstand, 0, 0] },
       { text: p.einheit ?? '', fontSize: 7 },
       { text: ohnePreis ? '' : f(p.ep), alignment: 'right', fontSize: 7 },
       { text: f(p.auftragsmenge, 3), alignment: 'right', fontSize: 7 },
@@ -85,6 +146,8 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
       { text: f(rm?.geprueft, 3), alignment: 'right', fontSize: 7, color: ueber ? '#b91c1c' : undefined },
       { text: ohnePreis ? '' : f(betrag(m, p.ep ?? '0')), alignment: 'right', fontSize: 7 },
     ]);
+    const lt = langtexte.get(p.key);
+    if (lt) zeilen.push([{ text: '' }, { text: lt, fontSize: 6.5, color: '#374151', colSpan: 8 }, {}, {}, {}, {}, {}, {}, {}]);
   }
   const lgZeilen: unknown[][] = [[{ text: 'LG', bold: true }, { text: 'Bezeichnung', bold: true }, { text: 'Leistung kumuliert', bold: true, alignment: 'right' }, { text: 'davon diese Rechnung', bold: true, alignment: 'right' }]];
   if (optionen.gliederung === 'lg') {
@@ -117,10 +180,14 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
   const hb = r.haftbriefId ? a.haftbriefe?.find((h) => h.id === r.haftbriefId) : undefined;
   if (optionen.rechnungsnummer?.trim()) kopf.unshift(['Rechnungsnummer', optionen.rechnungsnummer.trim()]);
   const mitZs = optionen.zusammenstellung !== false;
+  const ohneKopf = optionen.deckblatt === 'ohne';
+  const briefkopfQuelle = optionen.rechnungskopf === 'auftragnehmer' ? lv.kenndaten.bieter : optionen.rechnungskopf === 'auftraggeber' ? lv.kenndaten.auftraggeber : undefined;
+  const briefkopf = briefkopfQuelle ? beteiligterKurz(beteiligterLesen(briefkopfQuelle)) : '';
   const deckblatt: unknown[] = [
+    briefkopf ? { text: briefkopf, fontSize: 8, color: '#374151', margin: [0, 0, 0, 10] } : '',
     { text: titel, fontSize: 16, bold: true, margin: [0, 0, 0, optionen.textzeile ? 2 : 8] },
     optionen.textzeile?.trim() ? { text: optionen.textzeile.trim(), margin: [0, 0, 0, 8] } : '',
-    kopf.length ? { table: { widths: [120, '*'], body: kopf.map(([k, v]) => [{ text: k, color: '#6b7280' }, v]) }, layout: 'noBorders', margin: [0, 0, 0, 12] } : '',
+    kopf.length && !ohneKopf ? { table: { widths: [120, '*'], body: kopf.map(([k, v]) => [{ text: k, color: '#6b7280' }, v]) }, layout: 'noBorders', margin: [0, 0, 0, 12] } : '',
     mitZs ? { table: { widths: ['*', 120], body: aufbau }, layout: 'lightHorizontalLines', margin: [0, 0, 0, 10], ...(optionen.zusammenstellungNeueSeite ? { pageBreak: 'before' } : {}) } : '',
     hb ? { text: `Haftbrief: ${HAFTBRIEF_ARTEN[hb.art]}, ${hb.bank}${hb.nummer ? ` Nr. ${hb.nummer}` : ''}, ${f(hb.betrag)} €${hb.gueltigBis ? `, gültig bis ${datum(hb.gueltigBis)}` : ''}`, fontSize: 8, margin: [0, 0, 0, 6] } : '',
     pgPerioden.length ? {
@@ -135,7 +202,7 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
     } : '',
     e.mehrmengen.length ? { text: `Mehrmengen gegenüber Auftrag: ${e.mehrmengen.map((x) => x.pos).join(', ')}`, fontSize: 8, color: '#b91c1c', margin: [0, 0, 0, 8] } : '',
     r.anmerkung ? { text: `Anmerkung: ${r.anmerkung}`, margin: [0, 4, 0, 0], fontSize: 9 } : '',
-    { columns: [{ text: '\n\n____________________________\nsachlich richtig', fontSize: 8 }, { text: '\n\n____________________________\nrechnerisch richtig', fontSize: 8 }, { text: '\n\n____________________________\nzur Zahlung freigegeben', fontSize: 8 }], margin: [0, 18, 0, 0] },
+    ohneKopf ? '' : { columns: [{ text: '\n\n____________________________\nsachlich richtig', fontSize: 8 }, { text: '\n\n____________________________\nrechnerisch richtig', fontSize: 8 }, { text: '\n\n____________________________\nzur Zahlung freigegeben', fontSize: 8 }], margin: [0, 18, 0, 0] },
   ];
 
   const erste = Math.max(1, optionen.ersteSeite ?? 1);
@@ -153,6 +220,14 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
         { text: 'Positionen (kumulierte Mengen)', bold: true, margin: [0, 6, 0, 4], pageBreak: 'before' },
         { table: { headerRows: 1, widths: [48, '*', 22, 40, 42, 42, 46, 42, 52], body: zeilen }, layout: 'lightHorizontalLines' },
       ]),
+      ...(optionen.fehlerprotokoll ? [
+        { text: 'Fehlerprotokoll', bold: true, fontSize: 11, margin: [0, 6, 0, 4], pageBreak: 'before' },
+        { ul: [
+          ...e.mehrmengen.map((x) => `Position ${x.pos}: Menge über der Auftragsmenge`),
+          ...fehlende.map((x) => `Position ${x}: eingereichte Menge noch nicht geprüft`),
+          ...(a.preisgleitung?.aktiv ? e.preisgleitungPerioden.flatMap((p) => p.fehler.map((x) => `Preisgleitung Periode ${p.nr}: ${x}`)) : []),
+        ].concat(e.mehrmengen.length || fehlende.length ? [] : ['Keine Fehler gefunden.']), fontSize: 8 },
+      ] : []),
     ],
     defaultStyle: { font: 'Roboto', fontSize: 9 },
   });

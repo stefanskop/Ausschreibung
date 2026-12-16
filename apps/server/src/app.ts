@@ -1328,11 +1328,17 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           try {
             const q = req.query as Record<string, string | undefined>;
             const txt = (v?: string) => v?.trim().slice(0, 200) || undefined;
+            const betragParam = (v?: string) => (v && /^-?\d{1,12}([.,]\d{1,3})?$/.test(v.trim()) ? v.trim().replace(',', '.') : undefined);
             return send(await exportRechnungPdf(lv, Number(q.nr), {
               nurDeckblatt: q.deckblatt === '1', gliederung: q.gliederung === 'lg' ? 'lg' : undefined,
               rechnungsart: txt(q.art), rechnungsnummer: txt(q.rnr), textzeile: txt(q.text), endsummeText: txt(q.endsumme),
               zusammenstellung: q.zs !== '0', zusammenstellungNeueSeite: q.zsSeite === '1', preiseUnterdruecken: q.ohnePreise === '1',
               ersteSeite: q.seite ? Number(q.seite) || 1 : undefined,
+              deckblatt: q.kopfdaten === 'ohne' ? 'ohne' : undefined, druckmaske: q.maske === 'zweizeilig' ? 'zweizeilig' : undefined,
+              rechnungskopf: q.briefkopf === 'auftragnehmer' || q.briefkopf === 'auftraggeber' ? q.briefkopf : undefined,
+              langtexte: q.langtexte === '1', fehlerprotokoll: q.fehler === '1', abstandMm: q.abstand ? Number(q.abstand) || 0 : undefined,
+              ruecklassNachUstProzent: betragParam(q.rnu), skonto: betragParam(q.skonto),
+              korrekturen: [[q.k1, q.k1u], [q.k2, q.k2u]].filter(([b]) => betragParam(b)).map(([b, u]) => ({ brutto: betragParam(b)!, ust: betragParam(u) })),
             }), 'application/pdf', 'pdf', `Rechnung ${Number(q.nr)}`);
           } catch (e) {
             return reply.code(404).send({ fehler: (e as Error).message });

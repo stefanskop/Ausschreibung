@@ -6,7 +6,7 @@ import {
   rechnungAnlegen, rechnungsFristen, type Leistungsverzeichnis,
 } from '../src/index.js';
 import { exportEbInterface, einheitCode } from '../src/export/ebinterface.js';
-import { exportLeistungsmeldungXlsx, exportRechnungPdf } from '../src/export/rechnung.js';
+import { exportLeistungsmeldungXlsx, exportRechnungPdf, zahlungsbetrag } from '../src/export/rechnung.js';
 
 const fixture = readFileSync(join(__dirname, 'fixtures/beispiel.onlv'), 'utf8');
 const P1 = '011202B'; // LG 01, Auftrag 3,5 Stk × 100 = 350
@@ -118,5 +118,16 @@ describe('E-Rechnung und Ausgaben', () => {
     const pdf = await exportRechnungPdf(l, 2, { nurDeckblatt: true });
     expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
     expect((await exportLeistungsmeldungXlsx(l)).subarray(0, 2).toString()).toBe('PK');
+    const voll = await exportRechnungPdf(l, 2, {
+      deckblatt: 'ohne', druckmaske: 'zweizeilig', rechnungskopf: 'auftragnehmer', langtexte: true, fehlerprotokoll: true, abstandMm: 2,
+      ruecklassNachUstProzent: '3', korrekturen: [{ brutto: '-12,00', ust: '-2,00' }], skonto: '10', textzeile: '{Rechnung} {Vorhaben}', endsummeText: 'FORDERUNGSBETRAG',
+    });
+    expect(voll.subarray(0, 4).toString()).toBe('%PDF');
+  });
+
+  it('Zahlungsbetrag mit Rücklass nach USt, Korrektur und Skonto', () => {
+    expect(zahlungsbetrag('1200.00', {})).toEqual({ ruecklassNachUst: '0.00', betrag: '1200.00', mitAbzuegen: false });
+    expect(zahlungsbetrag('1200.00', { ruecklassNachUstProzent: '3', korrekturen: [{ brutto: '-12,00' }], skonto: '10' })).toEqual({ ruecklassNachUst: '36.00', betrag: '1142.00', mitAbzuegen: true });
+    expect(zahlungsbetrag('100.15', { ruecklassNachUstProzent: '2,5' }).ruecklassNachUst).toBe('2.50');
   });
 });
