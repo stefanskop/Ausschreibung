@@ -110,6 +110,13 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   const [verschiebenDialog, setVerschiebenDialog] = useState(false);
   const [version, setVersion] = useState(0);
   const startAusgefuehrt = useRef(false);
+  // Befehle aus Fenstermenüs (Aufmaßblattverzeichnis, AMBL bearbeiten): Einträge der Aufgabenleiste oder Sonderbefehle
+  const befehlRef = useRef<(b: string) => void>(() => {});
+  useEffect(() => {
+    const h = (e: Event) => befehlRef.current((e as CustomEvent<string>).detail);
+    window.addEventListener('lveditor:befehl', h);
+    return () => window.removeEventListener('lveditor:befehl', h);
+  }, []);
   const [oeffnen, setOeffnen] = useState(false);
   const [pruefsummen, setPruefsummen] = useState(false);
   /** Projektstadien: alle LVs desselben Bauvorhabens */
@@ -578,8 +585,17 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   const geh = (id: string) => leiste.flatMap((g) => g.eintraege).find((x) => x.id === id);
   // Fenstertitel wie im Original: „[Leistungsverzeichnis (EUR)]“, sonst der aktive Eintrag
   const aktiverEintrag = leiste.flatMap((g) => g.eintraege).find((x) => x.aktiv);
-  const fensterTitel = ansicht === 'tabelle' || ansicht === 'lv' ? `${istLb ? 'Leistungsbuch' : 'Leistungsverzeichnis'} (${lv.kenndaten.waehrung ?? 'EUR'})`
+  const fensterTitel = ansicht === 'abrechnung' && abrAnsicht === 'verzeichnis' ? 'Aufmaßblattverzeichnis - Abrechnungs- und Korrekturmodus'
+    : ansicht === 'abrechnung' && abrAnsicht === 'blaetter' ? 'AMBL bearbeiten'
+    : ansicht === 'tabelle' || ansicht === 'lv' ? `${istLb ? 'Leistungsbuch' : 'Leistungsverzeichnis'} (${lv.kenndaten.waehrung ?? 'EUR'})`
     : aktiverEintrag ? (aktiverEintrag.id.startsWith('quick') ? 'Quick Info' : aktiverEintrag.text) : 'Leistungsverzeichnis';
+  befehlRef.current = (b: string) => {
+    if (b === 'abr-mengen') abrMengen(false);
+    else if (b === 'abr-mengen-mb') abrMengen(true);
+    else if (b === 'rueckgaengig') rueckgaengig();
+    else if (b === 'wiederherstellen') wiederherstellen();
+    else geh(b)?.onClick();
+  };
   if (startEintrag && !startAusgefuehrt.current) {
     startAusgefuehrt.current = true;
     const e = geh(startEintrag);
@@ -805,7 +821,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
         </Titelzeile>
         <div className="menueleiste">
           <span className="menue-logo" aria-hidden>▦</span>
-          {ansicht === 'ausschreibung' ? <span id="fenster-menue" className="fenster-menue" /> : <Menuezeile menues={lvFensterMenues ?? menues} />}
+          {ansicht === 'ausschreibung' || (ansicht === 'abrechnung' && (abrAnsicht === 'verzeichnis' || abrAnsicht === 'blaetter')) ? <span key={`${ansicht}-${abrAnsicht}`} id="fenster-menue" className="fenster-menue" /> : <Menuezeile menues={lvFensterMenues ?? menues} />}
           <span className="spacer" />
           {anwesend.length > 0 && (
             <span className="presence" title="Hat dieses LV ebenfalls geöffnet">

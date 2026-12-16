@@ -115,6 +115,14 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung, ansicht: ansicht
   const positionen = stand.positionen.filter((p) => !nurBelegt || p.mengen[idx] !== undefined || (r?.mengen[p.key] !== undefined));
   const ausmassFuer = ausmassPos && r ? stand.positionen.find((p) => p.key === ausmassPos) : undefined;
 
+  // Aufmaßblattverzeichnis und AMBL bearbeiten sind eigene Fenster wie im Original (ohne Kopf und Register)
+  if (ansicht === 'verzeichnis' || ansicht === 'blaetter') return (
+    <main className="abrechnung abrechnung-fenster">
+      {ansicht === 'verzeichnis' && <AufmassVerzeichnis lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} onOeffnen={(id, korrektur) => { setBlattStart({ id, korrektur }); setBlattPosition(undefined); setAnsicht('blaetter'); }} />}
+      {ansicht === 'blaetter' && <Aufmassblaetter key={blattStart ? `${blattStart.id}:${blattStart.korrektur}` : 'alle'} lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} position={blattPosition} onPositionZuruecksetzen={() => setBlattPosition(undefined)} startBlattId={blattStart?.id} korrektur={blattStart?.korrektur} onVerzeichnis={() => setAnsicht('verzeichnis')} />}
+    </main>
+  );
+
   return (
     <main className="pad abrechnung">
       <section className="kacheln">
@@ -131,8 +139,8 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung, ansicht: ansicht
 
       <nav className="tabs unteransicht">
         <button className={ansicht === 'rechnungen' ? 'active' : ''} onClick={() => setAnsicht('rechnungen')}>Rechnungen, Regie, Nachträge</button>
-        <button className={ansicht === 'verzeichnis' ? 'active' : ''} onClick={() => setAnsicht('verzeichnis')}>Aufmaßblattverzeichnis{hatBlaetter ? ` (${a.aufmassblaetter!.length})` : ''}</button>
-        <button className={ansicht === 'blaetter' ? 'active' : ''} onClick={() => setAnsicht('blaetter')}>Aufmaßblatt bearbeiten</button>
+        <button onClick={() => setAnsicht('verzeichnis')}>Aufmaßblattverzeichnis{hatBlaetter ? ` (${a.aufmassblaetter!.length})` : ''}</button>
+        <button onClick={() => setAnsicht('blaetter')}>Aufmaßblatt bearbeiten</button>
         <button className={ansicht === 'vergleich' ? 'active' : ''} onClick={() => setAnsicht('vergleich')}>Mengenvergleich</button>
         <button className={ansicht === 'tarif' ? 'active' : ''} onClick={() => setAnsicht('tarif')} title="Kontrahenten- und Jahresbauverträge: Einzelaufträge nach Tarifpreisen abrechnen">Tarifrechnungen{lv.kontrahenten?.rechnungen.length ? ` (${lv.kontrahenten.rechnungen.length})` : ''}</button>
         <button className={ansicht === 'einstellungen' ? 'active' : ''} onClick={() => setAnsicht('einstellungen')}>Rechnungsangaben, Preisgleitung, Haftbriefe</button>
@@ -144,8 +152,6 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung, ansicht: ansicht
       )}
       {ansicht === 'einstellungen' && <RechnungsEinstellungen lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} />}
 
-      {ansicht === 'verzeichnis' && <section><AufmassVerzeichnis lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} onOeffnen={(id, korrektur) => { setBlattStart({ id, korrektur }); setBlattPosition(undefined); setAnsicht('blaetter'); }} /></section>}
-      {ansicht === 'blaetter' && <section><Aufmassblaetter key={blattStart ? `${blattStart.id}:${blattStart.korrektur}` : 'alle'} lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} position={blattPosition} onPositionZuruecksetzen={() => setBlattPosition(undefined)} startBlattId={blattStart?.id} korrektur={blattStart?.korrektur} /></section>}
       {ansicht === 'vergleich' && <section><Mengenvergleich lv={lv} /></section>}
       {ansicht === 'tarif' && <Tarifrechnungen lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} />}
 

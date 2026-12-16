@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Menuezeile } from './Aufgabenleiste';
 import {
   allePositionen, bautagebuchMengenOffen, bautagebuchMengenUebernehmen, blattAuswerten, formatDecimal, FORMELKATALOG, katalogAnsatz, korrekturprotokoll, leereAbrechnung, mengenvergleich,
   neueBlattZeile, neuesAufmassblatt, newId, normalizeDecimal, positionsSchluessel, summenblatt, ungepruefteZeilen,
@@ -18,6 +20,8 @@ interface Props {
   /** Dieses Blatt beim Öffnen wählen (aus dem Verzeichnis), wahlweise im Korrekturmodus */
   startBlattId?: string;
   korrektur?: boolean;
+  /** Fenster › Aufmaßblattverzeichnis */
+  onVerzeichnis?: () => void;
 }
 
 const STATUS: Record<BlattStatus, string> = { offen: 'offen', eingereicht: 'eingereicht', geprueft: 'geprüft' };
@@ -56,7 +60,7 @@ async function bildVerkleinern(datei: File): Promise<string> {
   }
 }
 
-export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, onPositionZuruecksetzen, startBlattId, korrektur }: Props) {
+export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, onPositionZuruecksetzen, startBlattId, korrektur, onVerzeichnis }: Props) {
   const blaetter = lv.abrechnung?.aufmassblaetter ?? [];
   const rechnungen = [...(lv.abrechnung?.rechnungen ?? [])].sort((a, b) => a.nr - b.nr);
   const positionen = usePositionen(lv);
@@ -82,9 +86,49 @@ export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, o
     if (mutate((d) => { id = neuesAufmassblatt(d, { bauteil: fBauteil && fBauteil !== '–' ? fBauteil : blatt?.bauteil, rechnungNr: rechnungen.at(-1)?.status === 'entwurf' ? rechnungen.at(-1)!.nr : undefined }).id; })) setBlattId(id);
   };
   const summenQuery = summeBis === 'alle' ? '?abgrenzung=1' : summeBis ? `?nr=${summeBis}` : '';
+  const idx = blatt ? gefiltert.indexOf(blatt) : -1;
+  const gehe = (i: number) => { const x = gefiltert[Math.max(0, Math.min(gefiltert.length - 1, i))]; if (x) setBlattId(x.id); };
+  const befehl = (id: string) => () => window.dispatchEvent(new CustomEvent('lveditor:befehl', { detail: id }));
+  const blattLoeschen = () => {
+    if (!blatt || !confirm(`Aufmaßblatt ${blatt.nr} löschen?`)) return;
+    mutate((d) => { if (d.abrechnung?.aufmassblaetter) d.abrechnung.aufmassblaetter = d.abrechnung.aufmassblaetter.filter((x) => x.id !== blatt.id); });
+    setBlattId(null);
+  };
+  const fensterMenues = [
+    { titel: 'Aufmaßblatt', punkte: [
+      { text: 'Neu', gesperrt: !schreibrecht, onClick: neu },
+      { text: 'Löschen', gesperrt: !schreibrecht || !blatt, onClick: blattLoeschen },
+      { text: 'Erstes Aufmaßblatt', trenner: true, gesperrt: idx <= 0, onClick: () => gehe(0) },
+      { text: 'Voriges Aufmaßblatt', gesperrt: idx <= 0, onClick: () => gehe(idx - 1) },
+      { text: 'Nächstes Aufmaßblatt', gesperrt: idx < 0 || idx >= gefiltert.length - 1, onClick: () => gehe(idx + 1) },
+      { text: 'Letztes Aufmaßblatt', gesperrt: idx < 0 || idx >= gefiltert.length - 1, onClick: () => gehe(gefiltert.length - 1) },
+      { text: 'Alle Blätter drucken', trenner: true, onClick: () => window.open(api.exportUrl(lv.id, 'aufmassblaetter-pdf'), '_blank') },
+      { text: 'Summenblatt …', onClick: befehl('summenblatt') },
+      { text: 'Anmerkungen drucken', onClick: () => window.open(api.exportUrl(lv.id, 'liste-pdf', '?art=aufmass'), '_blank') },
+    ] },
+    { titel: 'Bearbeiten', punkte: [
+      { text: 'Rückgängig', kurz: 'Strg+Z', gesperrt: !schreibrecht, onClick: befehl('rueckgaengig') },
+      { text: 'Wiederherstellen', kurz: 'Strg+Y', gesperrt: !schreibrecht, onClick: befehl('wiederherstellen') },
+      { text: 'Abrechnungsmengen ins LV übernehmen', trenner: true, gesperrt: !schreibrecht || !blaetter.length, onClick: befehl('abr-mengen') },
+    ] },
+    { titel: 'Suchen', punkte: [
+      { text: 'Blätter mit Position …', onClick: () => document.querySelector<HTMLInputElement>('.blatt-liste select')?.focus() },
+      ...bauteile.map((bt) => ({ text: `Bauteil ${bt || '(ohne)'}`, onClick: () => setFBauteil(bt || '–') })),
+      { text: 'Alle Blätter', trenner: true, onClick: () => { setFBauteil(''); setFZeitraum(''); setFStatus(''); onPositionZuruecksetzen?.(); } },
+    ] },
+    { titel: 'Fenster', punkte: [
+      { text: 'Aufmaßblattverzeichnis', gesperrt: !onVerzeichnis, onClick: () => onVerzeichnis?.() },
+    ] },
+    { titel: '?', punkte: [
+      { text: 'AMBL bearbeiten', onClick: () => meldung('AMBL bearbeiten: links die Blätter (nach Bauteil gruppiert), rechts der Blattkopf und die Ansätze. Korrekturen werden rot, ausgeschiedene Ansätze durchgestrichen angezeigt.') },
+    ] },
+  ];
+  const [menueSlot, setMenueSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setMenueSlot(document.getElementById('fenster-menue')); }, []);
 
   return (
     <div className="blaetter">
+      {menueSlot && createPortal(<Menuezeile menues={fensterMenues} />, menueSlot)}
       <div className="row center">
         <span className="muted small">{blaetter.length} Blätter{offen ? `, ${offen} Zeilen ungeprüft` : ''}{korrekturen ? `, ${korrekturen} Korrekturen` : ''}</span>
         <span className="spacer" />
