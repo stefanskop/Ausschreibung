@@ -1029,3 +1029,12 @@ tr.zs-og td { font-style: italic; }
 .aufgabenleiste.symbolansicht ul { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 4px; }
 .aufgabenleiste.symbolansicht ul li button { flex-direction: column; text-align: center; height: 58px; justify-content: center; white-space: normal; font-size: 11px; line-height: 1.15; }
 .aufgabenleiste.symbolansicht ul li button .leiste-pfeil { font-size: 18px; margin: 0 0 2px; }
+
+/* E-Rechnung */
+.er-dialog { width: 640px; max-width: 97vw; height: auto; max-height: 90vh; }
+.er-dialog header { display: flex; justify-content: space-between; }
+.er-inhalt { padding: 10px; font-size: 13px; min-height: 300px; overflow: auto; }
+.er-felder { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.er-felder label { display: grid; grid-template-columns: 160px 1fr; align-items: center; }
+.er-felder .er-haken { display: flex; gap: 6px; }
+.er-log { font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; border: 1px solid #d4d4d4; padding: 6px; min-height: 260px; background: #fff; }

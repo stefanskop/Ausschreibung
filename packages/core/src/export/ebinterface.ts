@@ -13,6 +13,7 @@ import { rechnungsFristen } from '../rechnungswesen.js';
 import { betrag, fromScaled, normalizeDecimal, toScaled } from '../util/decimal.js';
 import { positionsSchluessel } from '../vergabe.js';
 import { escapeText } from '../xml/tree.js';
+import { rechnungSummen } from '../rechnungsverwaltung.js';
 
 export const EBINTERFACE_NS = 'http://www.ebinterface.at/schema/6p1/';
 
@@ -32,12 +33,26 @@ export function einheitCode(e?: string): string {
 const e = (name: string, inhalt: string | undefined, attrs = '') => (inhalt === undefined || inhalt === '' ? '' : `<${name}${attrs}>${escapeText(inhalt)}</${name}>`);
 const fix = (v: bigint, s = 2) => fromScaled(v, s);
 
-function adresse(b: Beteiligter | undefined): string {
-  if (!b) return '';
-  const name = b.art === 'firma' ? b.name : [b.vorname, b.nachname].filter(Boolean).join(' ');
-  if (!name || !b.ort || !b.plz) return '';
+/** Angaben einer Partei im Übertragungsdialog (gelten nur für die aktuelle Ausgabe) */
+export interface EbPartei { name?: string; strasse?: string; land?: string; plz?: string; ort?: string; email?: string; uid?: string; kundennummer?: string }
+/** Änderungen im Übertragungsdialog „E-Rechnung“ – überschreiben die Projektdaten nur für diese Ausgabe */
+export interface EbUeberschreibungen {
+  steller?: EbPartei; empfaenger?: EbPartei;
+  rechnungsnummer?: string; rechnungsdatum?: string; leistungVon?: string; leistungBis?: string; auftragsreferenz?: string;
+  bank?: string; bic?: string; iban?: string;
+}
+
+/** Partei aus den Projektdaten (Beteiligter, UID) als Vorbelegung des Dialogs */
+export function ebPartei(b: Beteiligter | undefined, uid?: string): EbPartei {
+  if (!b) return { uid };
   const land = LAND[b.land ?? 'AUT'] ?? (b.land?.length === 2 ? b.land : 'AT');
-  return `<Address>${e('Name', name)}${e('Street', b.strasse)}${e('Town', b.ort)}${e('ZIP', b.plz)}<Country CountryCode="${land}">${escapeText(LANDNAME[land] ?? land)}</Country>${e('Phone', b.telefon)}${e('Email', b.email)}</Address>`;
+  return { name: b.art === 'firma' ? b.name : [b.vorname, b.nachname].filter(Boolean).join(' '), strasse: b.strasse, land, plz: b.plz, ort: b.ort, email: b.email, uid };
+}
+
+function adresse(p: EbPartei | undefined, telefon?: string): string {
+  if (!p?.name || !p.ort || !p.plz) return '';
+  const land = (p.land?.trim().toUpperCase() || 'AT').slice(0, 2);
+  return `<Address>${e('Name', p.name)}${e('Street', p.strasse)}${e('Town', p.ort)}${e('ZIP', p.plz)}<Country CountryCode="${land}">${escapeText(LANDNAME[land] ?? land)}</Country>${e('Phone', telefon)}${e('Email', p.email)}</Address>`;
 }
 
 export interface EbInterfaceErgebnis {
@@ -46,7 +61,7 @@ export interface EbInterfaceErgebnis {
   hinweise: string[];
 }
 
-export function exportEbInterface(lv: Leistungsverzeichnis, nr: number): EbInterfaceErgebnis {
+export function exportEbInterface(lv: Leistungsverzeichnis, nr: number, ue: EbUeberschreibungen = {}): EbInterfaceErgebnis {
   const a = lv.abrechnung;
   const r = a?.rechnungen.find((x) => x.nr === nr);
   if (!a || !r) throw new Error(`Rechnung ${nr} nicht gefunden`);
@@ -55,7 +70,10 @@ export function exportEbInterface(lv: Leistungsverzeichnis, nr: number): EbInter
   const erg = stand.rechnungen[idx]!;
   const vorErg = idx > 0 ? stand.rechnungen[idx - 1] : undefined;
   const vorR = idx > 0 ? [...a.rechnungen].sort((x, y) => x.nr - y.nr)[idx - 1] : undefined;
-  const ang = a.rechnungsangaben ?? {};
+  const leer = (v?: string) => (v?.trim() ? v.trim() : undefined);
+  const angP = a.rechnungsangaben ?? {};
+  const ang = { ...angP, iban: leer(ue.iban) ?? angP.iban, bic: leer(ue.bic) ?? angP.bic, bank: leer(ue.bank) ?? angP.bank, auftragsreferenz: leer(ue.auftragsreferenz) ?? angP.auftragsreferenz,
+    uidAuftragnehmer: leer(ue.steller?.uid) ?? angP.uidAuftragnehmer, uidAuftraggeber: leer(ue.empfaenger?.uid) ?? angP.uidAuftraggeber };
   const hinweise: string[] = [];
   if (!ang.uidAuftragnehmer) hinweise.push('UID des Auftragnehmers fehlt (Platzhalter ATU00000000).');
   if (!ang.auftragsreferenz) hinweise.push('Auftragsreferenz fehlt (bei öffentlichen Auftraggebern Pflicht).');
@@ -109,21 +127,33 @@ export function exportEbInterface(lv: Leistungsverzeichnis, nr: number): EbInter
   const rest = gesamtDiff - summeZeilen - posten.reduce((s, p) => s + p.betrag, 0n);
   if (rest !== 0n) posten.push({ text: 'Ausgleich aus kumulierter Abrechnung (Korrekturen früherer Rechnungen, Rundung)', betrag: rest });
   posten.push({ text: `${erg.ruecklassArt} ${erg.ruecklassProzent} %`, betrag: d(erg.ruecklass, vorErg?.ruecklass) });
+  // Zusatzzeilen der Rechnungsverwaltung (vor USt, auf den Rechnungsbetrag dieser Rechnung)
+  const sb = rechnungSummen(lv, nr);
+  for (const z of sb.zusatz.zeilen) posten.push({ text: z.text, betrag: toScaled(z.betrag, 2), prozent: z.k === '%' ? normalizeDecimal(z.wert.replace('-', '')) : undefined });
   const zuAb = posten.filter((p) => p.betrag !== 0n).map((p) => {
     const tag = p.betrag < 0n ? 'Reduction' : 'Surcharge';
     const betragAbs = p.betrag < 0n ? -p.betrag : p.betrag;
     return `<${tag}><BaseAmount>${fix(summeZeilen < 0n ? -summeZeilen : summeZeilen)}</BaseAmount><Amount>${fix(betragAbs)}</Amount>${e('Comment', p.text)}${taxItem(betragAbs)}</${tag}>`;
   });
 
-  const netto = toScaled(erg.netto, 2);
+  const netto = toScaled(sb.netto, 2);
   const fristen = rechnungsFristen(ang, r);
-  const ag = lv.kenndaten.auftraggeber ? beteiligterLesen(lv.kenndaten.auftraggeber) : undefined;
-  const an = lv.kenndaten.bieter ? beteiligterLesen(lv.kenndaten.bieter) : undefined;
-  if (!an?.name && !an?.nachname) hinweise.push('Auftragnehmer (Rechnungsleger) fehlt in den Projektdaten.');
-  const datum = r.datum ?? new Date().toISOString().slice(0, 10);
-  const lieferung = r.leistungVon && r.leistungBis
-    ? `<Delivery><Period><FromDate>${r.leistungVon}</FromDate><ToDate>${r.leistungBis}</ToDate></Period></Delivery>`
-    : `<Delivery><Date>${r.leistungBis ?? datum}</Date></Delivery>`;
+  const agB = lv.kenndaten.auftraggeber ? beteiligterLesen(lv.kenndaten.auftraggeber) : undefined;
+  const anB = lv.kenndaten.bieter ? beteiligterLesen(lv.kenndaten.bieter) : undefined;
+  const mische = (basis: EbPartei, x?: EbPartei): EbPartei => {
+    const o: EbPartei = { ...basis };
+    for (const [k, v] of Object.entries(x ?? {})) if (typeof v === 'string' && v.trim()) (o as Record<string, string>)[k] = v.trim();
+    return o;
+  };
+  const an = mische(ebPartei(anB), ue.steller);
+  const ag = mische(ebPartei(agB), ue.empfaenger);
+  if (!an.name) hinweise.push('Auftragnehmer (Rechnungsleger) fehlt in den Projektdaten.');
+  const iso = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+  const datum = iso(ue.rechnungsdatum) ?? r.datum ?? new Date().toISOString().slice(0, 10);
+  const lvon = iso(ue.leistungVon) ?? r.leistungVon, lbis = iso(ue.leistungBis) ?? r.leistungBis;
+  const lieferung = lvon && lbis
+    ? `<Delivery><Period><FromDate>${lvon}</FromDate><ToDate>${lbis}</ToDate></Period></Delivery>`
+    : `<Delivery><Date>${lbis ?? datum}</Date></Delivery>`;
   const zahlung = ang.iban
     ? `<PaymentMethod><UniversalBankTransaction><BeneficiaryAccount>${e('BankName', ang.bank)}${e('BIC', ang.bic)}${e('IBAN', ang.iban.replace(/\s+/g, ''))}${e('BankAccountOwner', ang.kontoinhaber?.slice(0, 70))}</BeneficiaryAccount></UniversalBankTransaction></PaymentMethod>`
     : '';
@@ -133,13 +163,13 @@ export function exportEbInterface(lv: Leistungsverzeichnis, nr: number): EbInter
   const titel = r.art === 'schluss' ? 'Schlussrechnung' : `${r.nr}. Teilrechnung`;
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n`
     + `<Invoice xmlns="${EBINTERFACE_NS}" GeneratingSystem="Ausschreibung" DocumentType="${r.art === 'schluss' ? 'FinalSettlement' : 'InvoiceForPartialDelivery'}" InvoiceCurrency="EUR" DocumentTitle="${escapeText(titel)}">`
-    + `${e('InvoiceNumber', r.rechnungsNrAn ?? String(r.nr))}<InvoiceDate>${datum}</InvoiceDate>${lieferung}`
-    + `<Biller>${e('VATIdentificationNumber', ang.uidAuftragnehmer ?? 'ATU00000000')}${adresse(an)}</Biller>`
-    + `<InvoiceRecipient>${e('VATIdentificationNumber', ang.uidAuftraggeber ?? '00000000')}<OrderReference>${e('OrderID', ang.auftragsreferenz ?? lv.kenndaten.lvCode ?? '-')}${e('ReferenceDate', ang.auftragsdatum)}${e('Description', [lv.kenndaten.vorhaben, lv.kenndaten.lvBezeichnung].filter(Boolean).join(' – ') || undefined)}</OrderReference>${adresse(ag)}</InvoiceRecipient>`
+    + `${e('InvoiceNumber', leer(ue.rechnungsnummer) ?? r.rechnungsNrAn ?? String(r.nr))}<InvoiceDate>${datum}</InvoiceDate>${lieferung}`
+    + `<Biller>${e('VATIdentificationNumber', ang.uidAuftragnehmer ?? 'ATU00000000')}${adresse(an, anB?.telefon)}</Biller>`
+    + `<InvoiceRecipient>${e('VATIdentificationNumber', ang.uidAuftraggeber ?? '00000000')}<OrderReference>${e('OrderID', ang.auftragsreferenz ?? lv.kenndaten.lvCode ?? '-')}${e('ReferenceDate', ang.auftragsdatum)}${e('Description', [lv.kenndaten.vorhaben, lv.kenndaten.lvBezeichnung].filter(Boolean).join(' – ') || undefined)}</OrderReference>${adresse(ag, agB?.telefon)}${e('BillersInvoiceRecipientID', leer(ue.empfaenger?.kundennummer))}</InvoiceRecipient>`
     + `<Details>${e('HeaderDescription', `${titel} (kumulierte Abrechnung, hier der Zuwachs dieser Rechnung)`)}<ItemList>${zeilen.join('') || '<ListLineItem><Description>Keine Leistung in dieser Periode</Description><Quantity Unit="C62">0</Quantity><UnitPrice>0</UnitPrice>' + taxItem(0n) + '<LineItemAmount>0.00</LineItemAmount></ListLineItem>'}</ItemList></Details>`
     + (zuAb.length ? `<ReductionAndSurchargeDetails>${zuAb.join('')}</ReductionAndSurchargeDetails>` : '')
-    + `<Tax>${taxItem(netto).replace(`<TaxAmount>${fix(ust(netto))}</TaxAmount>`, `<TaxAmount>${erg.ust}</TaxAmount>`)}</Tax>`
-    + `<TotalGrossAmount>${erg.brutto}</TotalGrossAmount><PayableAmount>${erg.brutto}</PayableAmount>${zahlung}${bedingungen}`
+    + `<Tax>${taxItem(netto).replace(`<TaxAmount>${fix(ust(netto))}</TaxAmount>`, `<TaxAmount>${sb.ust}</TaxAmount>`)}</Tax>`
+    + `<TotalGrossAmount>${sb.brutto}</TotalGrossAmount><PayableAmount>${sb.brutto}</PayableAmount>${zahlung}${bedingungen}`
     + `</Invoice>\n`;
   return { xml, hinweise };
 }

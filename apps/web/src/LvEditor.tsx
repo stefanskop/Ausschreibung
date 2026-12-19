@@ -61,6 +61,7 @@ import { LvDruckDialog } from './LvDruckDialog';
 import { RechnungDruckDialog } from './RechnungDruckDialog';
 import { RechnungsverwaltungDialog } from './RechnungsverwaltungDialog';
 import { VersionsverwaltungDialog } from './VersionsverwaltungDialog';
+import { ERechnungDialog } from './ERechnungDialog';
 import { DirektfakturaDialog, KurzansichtDialog } from './DirektfakturaDialog';
 import { beteiligterLesen, gestellteRechnungEintragen } from '@ausschreibung/core';
 import { GruppierungDialog } from './GruppierungDialog';
@@ -147,6 +148,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   const [rechnungsverwaltung, setRechnungsverwaltung] = useState(false);
   const [direktfaktura, setDirektfaktura] = useState(false);
   const [versionenOffen, setVersionenOffen] = useState(false);
+  const [eRechnung, setERechnung] = useState<{ nr: number; art?: string } | null>(null);
   const [kurzansichtOffen, setKurzansichtOffen] = useState(false);
   const [psDruck, setPsDruck] = useState(false);
   const [gruppierungOffen, setGruppierungOffen] = useState(false);
@@ -897,12 +899,13 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       {gruppierungOffen && <GruppierungDialog lv={lv} schreibrecht={schreibrecht} mutate={mutate} onClose={() => setGruppierungOffen(false)} />}
       {psDruck && <PreisspiegelDruckDialog lv={lv} dirty={dirty} onClose={() => setPsDruck(false)} />}
       {rechnungDruck && <RechnungDruckDialog lv={lv} dirty={dirty} onClose={() => setRechnungDruck(false)} onVerwaltung={zeige('abrechnung', 'rechnungen')}
-        onRechnungsverwaltung={() => setRechnungsverwaltung(true)} onAufschlaege={zeige('abrechnung', 'einstellungen')}
+        onRechnungsverwaltung={() => setRechnungsverwaltung(true)} onERechnung={(nr, art) => setERechnung({ nr, art })} onAufschlaege={zeige('abrechnung', 'einstellungen')}
         onGestellt={async (g) => {
           if (!schreibrecht) return true;
           mutate((d) => { if (d.abrechnung) d.abrechnung.rechnungsverwaltung = gestellteRechnungEintragen(d.abrechnung.rechnungsverwaltung, g); });
           return speichern();
         }} />}
+      {eRechnung && <ERechnungDialog lv={lv} nr={eRechnung.nr} rechnungsart={eRechnung.art} onClose={() => setERechnung(null)} />}
       {versionenOffen && <VersionsverwaltungDialog lvId={lv.id} dirty={dirty} schreibrecht={schreibrecht} speichern={speichern} onWiederhergestellt={neuLaden}
         onKopie={(nid) => { setVersionenOffen(false); onOpen?.(nid); }} onClose={() => setVersionenOffen(false)} />}
       {direktfaktura && <DirektfakturaDialog lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onClose={() => setDirektfaktura(false)} />}
