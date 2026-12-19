@@ -11,6 +11,8 @@ import { beteiligterKurz, beteiligterLesen } from '../beteiligte.js';
 import { HAFTBRIEF_ARTEN, rechnungsFristen } from '../rechnungswesen.js';
 import { allePositionen } from '../lv-ops.js';
 import { toPlainText } from '../richtext.js';
+import { rechnungSummen } from '../rechnungsverwaltung.js';
+export { rechnungSummen };
 
 export interface RechnungDruckOptionen {
   /** nur Deckblatt mit Rechnungsaufbau */
@@ -50,6 +52,11 @@ export interface RechnungDruckOptionen {
   korrekturen?: { brutto: string; ust?: string }[];
   /** Skontobetrag, der vom Endbetrag abgezogen wird */
   skonto?: string;
+  /**
+   * abzüglich: bisherige Rechnungen netto (Standard, kumulative Rechnung), erhaltene Zahlungen bzw.
+   * gestellte Rechnungen aus der Rechnungsverwaltung (brutto, nach der USt) oder keine Abzüge
+   */
+  abzueglich?: 'bisherige' | 'zahlungen' | 'rechnungen' | 'keine';
 }
 
 /** Zahlungsbetrag: Brutto − Deckungsrücklass nach USt (kaufmännisch gerundet) + Korrekturen − Skonto */
@@ -86,12 +93,15 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
     Rechnung: r.art === 'schluss' ? 'Schlussrechnung' : `${r.nr}. Teilrechnung`, Datum: dat(r.datum), LeistungBis: dat(r.leistungBis), RechnungsnummerAN: r.rechnungsNrAn ?? '',
   })[k] ?? '') : undefined;
   optionen = { ...optionen, textzeile: variablen(optionen.textzeile), endsummeText: variablen(optionen.endsummeText) };
-  const sc = (v?: string) => toScaled(v?.trim() ? v.trim().replace(',', '.') : '0', 2);
-  const zb = zahlungsbetrag(e.brutto, optionen);
-  const rnu = toScaled(zb.ruecklassNachUst, 2), rnuProzent = toScaled(optionen.ruecklassNachUstProzent?.replace(',', '.') || '0', 3);
+  const sb = rechnungSummen(lv, nr, optionen);
+  const rv = a.rechnungsverwaltung;
+  const abzArt = optionen.abzueglich ?? 'bisherige';
+  const n0 = (v: string) => toScaled(v, 2) !== 0n;
+  const mitAbzuegen = n0(sb.ruecklassNachUst) || n0(sb.abzueglich) || n0(sb.korrekturen) || n0(sb.skonto) || sb.zahlungsbetrag !== sb.brutto;
+  const rnuProzent = toScaled(optionen.ruecklassNachUstProzent?.replace(',', '.') || '0', 3);
   const korr = (optionen.korrekturen ?? []).filter((k) => k.brutto?.trim());
-  const skontoS = sc(optionen.skonto);
-  const mitAbzuegen = zb.mitAbzuegen;
+  const sc = (v?: string) => toScaled(v?.trim() ? v.trim().replace(',', '.') : '0', 2);
+  const neg = (v: string) => f(fromScaled(-toScaled(v, 2), 2));
 
   const aufbau: unknown[][] = [
     ['Leistung LV-Positionen (kumuliert)', { text: f(e.leistungPositionen), alignment: 'right' }],
@@ -101,14 +111,19 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
     ...(a.preisgleitung?.aktiv ? [['Preisgleitung (kumuliert)', { text: f(e.preisgleitung), alignment: 'right' }]] : []),
     [{ text: 'Gesamtleistung netto', bold: true }, { text: f(e.gesamtleistung), alignment: 'right', bold: true }],
     [`${e.ruecklassArt} ${f(e.ruecklassProzent, 2)} %${e.ruecklassAbgeloest ? ` (${f(e.ruecklassAbgeloest)} durch Haftbrief abgelöst)` : ''}`, { text: f(e.ruecklass), alignment: 'right' }],
-    ['Abzüglich bisherige Rechnungen', { text: f(e.bisherige), alignment: 'right' }],
-    [{ text: 'Rechnungsbetrag netto', bold: true }, { text: f(e.netto), alignment: 'right', bold: true }],
-    [`Umsatzsteuer ${f(e.ustProzent, 0)} %`, { text: f(e.ust), alignment: 'right' }],
-    [{ text: mitAbzuegen ? 'Rechnungsbetrag brutto' : optionen.endsummeText?.trim() || 'Rechnungsbetrag brutto', bold: true }, { text: f(e.brutto), alignment: 'right', bold: true }],
-    ...(rnu !== 0n ? [[`Deckungsrücklass nach USt ${f(fromScaled(rnuProzent, 3), 2)} %`, { text: f(fromScaled(-rnu, 2)), alignment: 'right' }]] : []),
+    ...(sb.mitBisherigen ? [['Abzüglich bisherige Rechnungen', { text: f(e.bisherige), alignment: 'right' }]] : []),
+    ...(sb.zusatz.zeilen.length ? [
+      ['Zwischensumme netto', { text: f(sb.basis), alignment: 'right' }],
+      ...sb.zusatz.zeilen.map((z) => [`${z.text}${z.k === '%' && !z.text.includes('%') ? ` ${f(z.wert, 2)} %` : ''}`, { text: f(z.betrag), alignment: 'right' }]),
+    ] : []),
+    [{ text: 'Rechnungsbetrag netto', bold: true }, { text: f(sb.netto), alignment: 'right', bold: true }],
+    [`Umsatzsteuer ${f(e.ustProzent, 0)} %`, { text: f(sb.ust), alignment: 'right' }],
+    [{ text: mitAbzuegen ? 'Rechnungsbetrag brutto' : optionen.endsummeText?.trim() || 'Rechnungsbetrag brutto', bold: true }, { text: f(sb.brutto), alignment: 'right', bold: true }],
+    ...(n0(sb.ruecklassNachUst) ? [[`Deckungsrücklass nach USt ${f(fromScaled(rnuProzent, 3), 2)} %`, { text: neg(sb.ruecklassNachUst), alignment: 'right' }]] : []),
+    ...(abzArt === 'zahlungen' || abzArt === 'rechnungen' ? [[abzArt === 'zahlungen' ? 'Abzüglich erhaltene Zahlungen' : 'Abzüglich gestellte Rechnungen', { text: neg(sb.abzueglich), alignment: 'right' }]] : []),
     ...korr.map((k) => [`Korrektur${k.ust?.trim() ? ` (davon USt ${f(k.ust.trim().replace(',', '.'))})` : ''}`, { text: f(fromScaled(sc(k.brutto), 2)), alignment: 'right' }]),
-    ...(skontoS !== 0n ? [['Skonto', { text: f(fromScaled(-skontoS, 2)), alignment: 'right' }]] : []),
-    ...(mitAbzuegen ? [[{ text: optionen.endsummeText?.trim() || 'Zahlungsbetrag', bold: true }, { text: f(zb.betrag), alignment: 'right', bold: true }]] : []),
+    ...(n0(sb.skonto) ? [['Skonto', { text: neg(sb.skonto), alignment: 'right' }]] : []),
+    ...(mitAbzuegen ? [[{ text: optionen.endsummeText?.trim() || 'Zahlungsbetrag', bold: true }, { text: f(sb.zahlungsbetrag), alignment: 'right', bold: true }]] : []),
   ];
   if (e.betragAn !== undefined) {
     aufbau.push(['Rechnungsbetrag netto laut Auftragnehmer', { text: f(e.betragAn), alignment: 'right' }]);
@@ -202,6 +217,8 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
     } : '',
     e.mehrmengen.length ? { text: `Mehrmengen gegenüber Auftrag: ${e.mehrmengen.map((x) => x.pos).join(', ')}`, fontSize: 8, color: '#b91c1c', margin: [0, 0, 0, 8] } : '',
     r.anmerkung ? { text: `Anmerkung: ${r.anmerkung}`, margin: [0, 4, 0, 0], fontSize: 9 } : '',
+    rv?.zusatzText?.trim() ? { text: rv.zusatzText.trim(), margin: [0, 4, 0, 0], fontSize: 9 } : '',
+    ...sb.fehler.map((x) => ({ text: x, color: '#b91c1c', fontSize: 8, margin: [0, 2, 0, 0] })),
     ohneKopf ? '' : { columns: [{ text: '\n\n____________________________\nsachlich richtig', fontSize: 8 }, { text: '\n\n____________________________\nrechnerisch richtig', fontSize: 8 }, { text: '\n\n____________________________\nzur Zahlung freigegeben', fontSize: 8 }], margin: [0, 18, 0, 0] },
   ];
 
