@@ -984,3 +984,19 @@ tr.zs-og td { font-style: italic; }
 .rv-felder { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 20px; }
 .rv-felder label { display: grid; grid-template-columns: 130px 1fr; align-items: center; }
 .rv-felder .rv-text { grid-column: 1 / -1; align-items: start; }
+
+/* Direktfaktura */
+.df-dialog { width: 1000px; max-width: 97vw; height: 85vh; position: relative; }
+.df-dialog header { display: flex; justify-content: space-between; }
+.df-hinweis { margin: 6px 10px 0; }
+.df-kopf { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 8px 10px; border-bottom: 1px solid #d4d4d4; font-size: 13px; }
+.df-kopf label { display: flex; gap: 6px; align-items: center; }
+.df-kopf input:not([type]) { width: 90px; }
+.df-summe { margin-left: auto; }
+.df-tabelle { flex: 1; overflow: auto; font-size: 12px; }
+.df-tabelle table { width: 100%; }
+.df-tabelle input { width: 100px; border: 1px solid transparent; background: #fffbe6; }
+.df-tabelle input:disabled { background: transparent; }
+.df-kt { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.df-popup { right: 20px; top: 90px; }
+.df-popup label { display: grid; grid-template-columns: 110px 1fr; align-items: center; }
