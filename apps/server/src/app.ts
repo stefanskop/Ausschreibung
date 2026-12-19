@@ -65,7 +65,7 @@ import { exportPdf } from '@ausschreibung/core/export/pdf';
 import { exportDocx } from '@ausschreibung/core/export/docx';
 import { exportAbcXlsx, exportAbweichungsanalysePdf, exportIdentePdf, exportVariantenPdf, exportPreisspiegelLgPdf, exportPreisspiegelPdf, exportPreisspiegelXlsx } from '@ausschreibung/core/export/preisspiegel';
 import { exportLeistungsmeldungXlsx, exportRechnungPdf } from '@ausschreibung/core/export/rechnung';
-import { exportEbInterface } from '@ausschreibung/core/export/ebinterface';
+import { exportEbInterface, type EbPartei, type EbUeberschreibungen } from '@ausschreibung/core/export/ebinterface';
 import { exportAngebotsbuchXlsx, exportControllingXlsx, exportNuPreisspiegelXlsx, exportStundenvorgabeXlsx, exportVorgabeLvPdf, exportVorgabescheinePdf, exportDeckungsbeitragXlsx } from '@ausschreibung/core/export/unternehmer';
 import { angebotsbuchEintrag, angebotsbuchTermine, haftbriefEintraege, haftbriefTermine, kalenderIcs, type AngebotsbuchEintrag, type HaftbriefEintrag } from '@ausschreibung/core';
 import { exportLvVergleichPdf, exportLvVergleichXlsx, exportNachtragshistoriePdf, exportTopsXlsx, exportUebersetzungXlsx, uebersetzungAusXlsx } from '@ausschreibung/core/export/werkzeuge';
@@ -1047,6 +1047,32 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     reply.code(404).send({ fehler: `Unbekannte Stammdatenart: ${art}` });
     return false;
   };
+  // --- E-Rechnung: Übertragungsdialog (Änderungen gelten nur für diese Ausgabe) ---------------
+  app.post<{ Params: { id: string }; Body: EbUeberschreibungen & { nr?: number } }>('/api/lvs/:id/erechnung', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    const s = await laden(req.params.id, reply, req);
+    if (!s) return;
+    const { nr, ...ue } = req.body ?? {};
+    const t = (v: unknown, n = 120) => (typeof v === 'string' ? v.slice(0, n) : undefined);
+    const partei = (p: unknown): EbPartei | undefined => {
+      if (!p || typeof p !== 'object') return undefined;
+      const o = p as Record<string, unknown>;
+      return { name: t(o.name, 200), strasse: t(o.strasse), land: t(o.land, 2), plz: t(o.plz, 10), ort: t(o.ort), email: t(o.email), uid: t(o.uid, 20), kundennummer: t(o.kundennummer, 40) };
+    };
+    try {
+      const { xml, hinweise } = exportEbInterface(s.lv, Number(nr), {
+        steller: partei(ue.steller), empfaenger: partei(ue.empfaenger), rechnungsnummer: t(ue.rechnungsnummer, 35), rechnungsdatum: t(ue.rechnungsdatum, 10),
+        leistungVon: t(ue.leistungVon, 10), leistungBis: t(ue.leistungBis, 10), auftragsreferenz: t(ue.auftragsreferenz, 50), bank: t(ue.bank), bic: t(ue.bic, 11), iban: t(ue.iban, 40),
+      });
+      if (hinweise.length) reply.header('X-Hinweise', encodeURIComponent(hinweise.join(' | ')));
+      const name = safeFilename(`eRechnung ${Number(nr)} ${s.lv.kenndaten.lvCode ?? ''}`.trim());
+      return reply.header('Content-Type', 'application/xml; charset=utf-8')
+        .header('Content-Disposition', `attachment; filename="${name.replace(/[^\x20-\x7e]/g, '_')}.xml"; filename*=UTF-8''${encodeURIComponent(name)}.xml`).send(xml);
+    } catch (e) {
+      return reply.code(404).send({ fehler: (e as Error).message });
+    }
+  });
+
   // --- Versionsverwaltung (Projekt → Versionsverwaltung) ----------------------
   // Stände eines LV unter eindeutiger Bezeichnung; Wiederherstellen sichert den aktuellen Stand vorher als Version,
   // „Kopieren nach …“ legt ein neues LV an und lässt aktuellen Stand und Versionsliste unverändert.

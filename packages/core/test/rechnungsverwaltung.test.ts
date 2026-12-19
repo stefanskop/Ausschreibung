@@ -80,3 +80,15 @@ describe('Druckmasken und Datenbasis', () => {
     }
   });
 });
+
+describe('E-Rechnung mit Zusatzzeilen', () => {
+  it('ebInterface übernimmt Zusatzzeilen als Abschläge und den Betrag des Summenblocks', async () => {
+    const { exportEbInterface } = await import('../src/export/ebinterface.js');
+    const l = lv();
+    l.abrechnung!.rechnungsverwaltung = { ...leereRechnungsverwaltung(), zusatzzeilen: [{ k: 'B', wert: '-200' }, { k: '%', wert: '-2' }] };
+    const { xml } = exportEbInterface(l, 1);
+    expect(xml).toContain('<TotalGrossAmount>11524.80</TotalGrossAmount>');
+    expect(xml).toContain('<Amount>200.00</Amount>');
+    expect(xml).toContain('<Amount>196.00</Amount>');
+  });
+});

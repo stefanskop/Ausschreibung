@@ -46,3 +46,28 @@ describe('Versionsverwaltung (API)', async () => {
     expect(nachher[2]!.bezeichnung).toMatch(/^Vor Wiederherstellung/);
   });
 });
+
+describe('E-Rechnung Übertragungsdialog (API)', async () => {
+  const repo = new FileLvRepository(join(dir, 'lvs2'));
+  const app = await buildApp({ repo, projekte: new FileProjektRepository(join(dir, 'projekte2.json'), repo) });
+  it('übernimmt Änderungen nur für die Ausgabe', async () => {
+    const imp = (await app.inject({ method: 'POST', url: '/api/lvs/import?dateiname=lv.onlv', payload: fixture, headers: { 'content-type': 'application/octet-stream' } })).json();
+    const lv = imp.lv;
+    lv.abrechnung = { rechnungen: [{ id: 'r1', nr: 1, art: 'teil', status: 'eingereicht', mengen: { '011202B': { eingereicht: '1' } } }], regie: [], nachtraege: [] };
+    await app.inject({ method: 'PUT', url: `/api/lvs/${lv.id}`, payload: { lv, version: imp.version } });
+    const r = await app.inject({ method: 'POST', url: `/api/lvs/${lv.id}/erechnung`, payload: {
+      nr: 1, rechnungsnummer: '2026-03', rechnungsdatum: '2026-11-18',
+      steller: { name: 'Firma A', strasse: 'Musterweg 1', plz: '4020', ort: 'Linz', land: 'AT', uid: 'ATU12345678' },
+      empfaenger: { name: 'Firma B', plz: '1010', ort: 'Wien', kundennummer: 'ERB01' }, iban: 'AT611904300234573201',
+    } });
+    expect(r.statusCode).toBe(200);
+    const xml = r.body;
+    expect(xml).toContain('<InvoiceNumber>2026-03</InvoiceNumber>');
+    expect(xml).toContain('<InvoiceDate>2026-11-18</InvoiceDate>');
+    expect(xml).toContain('<Name>Firma A</Name>');
+    expect(xml).toMatch(/<\/Address><BillersInvoiceRecipientID>ERB01<\/BillersInvoiceRecipientID><\/InvoiceRecipient>/);
+    expect(xml).toContain('<IBAN>AT611904300234573201</IBAN>');
+    // Projektdaten unverändert
+    expect((await app.inject({ method: 'GET', url: `/api/lvs/${lv.id}` })).json().lv.abrechnung.rechnungsangaben).toBeUndefined();
+  });
+});

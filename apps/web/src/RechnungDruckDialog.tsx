@@ -39,13 +39,15 @@ const VARIABLEN: [string, string][] = [
 /** Unterstreicht den Buchstaben an Position i (Zugriffstaste wie im Original) */
 const T = ({ t, i }: { t: string; i: number }) => (i < 0 ? <>{t}</> : <>{t.slice(0, i)}<u>{t[i]}</u>{t.slice(i + 1)}</>);
 
-export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnungsverwaltung, onAufschlaege, onGestellt }: {
+export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnungsverwaltung, onAufschlaege, onGestellt, onERechnung }: {
   lv: Leistungsverzeichnis; dirty: boolean; onClose: () => void; onVerwaltung: () => void;
   /** Bearbeiten → Abrechnung → Rechnungsverwaltung (Zusatzzeilen, gestellte Rechnungen, Zahlungen) */
   onRechnungsverwaltung?: () => void;
   onAufschlaege?: () => void;
   /** Ausdruck mit Rechnungsnummer: Eintrag in „Gestellte Rechnungen“ (wird gespeichert, bevor gedruckt wird) */
   onGestellt?: (e: Omit<GestellteRechnung, 'id'>) => Promise<boolean>;
+  /** Übertragungsdialog E-Rechnung (nach der PDF-Erstellung) */
+  onERechnung?: (nr: number, art?: string) => void;
 }) {
   const rechnungen = [...(lv.abrechnung?.rechnungen ?? [])].sort((a, b) => a.nr - b.nr);
   const [nr, setNr] = useState(rechnungen.at(-1)?.nr ?? 0);
@@ -254,7 +256,7 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
             <footer className="rd-knoepfe">
               <button className="btn primary" onClick={() => void bildschirm()}><T t="Bildschirm" i={0} /></button>
               <button className="btn" onClick={() => void drucker()}>Drucker</button>
-              <button className="btn" title="E-Rechnung (ebInterface)" onClick={() => window.open(url('ebinterface'), '_blank')}>E-Rechnung</button>
+              <button className="btn" title="Rechnung als PDF erstellen und E-Rechnung (ebInterface) übertragen" onClick={() => { if (!onERechnung) { window.open(url('ebinterface'), '_blank'); return; } void bildschirm().then(() => onERechnung(nr, e.art)); }}>E-Rechnung</button>
               <button className="btn" onClick={onClose}><T t="Abbrechen" i={0} /></button>
             </footer>
           </div>
