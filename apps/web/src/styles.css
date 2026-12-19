@@ -1000,3 +1000,4 @@ tr.zs-og td { font-style: italic; }
 .df-kt { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .df-popup { right: 20px; top: 90px; }
 .df-popup label { display: grid; grid-template-columns: 110px 1fr; align-items: center; }
+.ambv-kopie { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; } .ambv-kopie input { width: 70px; }

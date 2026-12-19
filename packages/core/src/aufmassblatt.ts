@@ -162,6 +162,29 @@ export function blattUmnummerieren(lv: Leistungsverzeichnis, id: string, nr: str
   liste.sort((x, y) => x.nr.localeCompare(y.nr, 'de', { numeric: true }));
 }
 
+/**
+ * F4 im Verzeichnis: Blatt auf eine freie Nummer kopieren. Übernommen werden Kopf und Originalansätze;
+ * Korrekturen, Streichungen und Prüfvermerke bleiben beim Original, die Kopie ist ungeprüft.
+ */
+export function blattKopieren(lv: Leistungsverzeichnis, id: string, nr: string): Aufmassblatt {
+  const liste = lv.abrechnung?.aufmassblaetter ?? [];
+  const b = liste.find((x) => x.id === id);
+  if (!b) throw new Error('Aufmaßblatt nicht gefunden.');
+  const neu = nr.trim();
+  if (!neu) throw new Error('Die Aufmaßblattnummer darf nicht leer sein.');
+  if (liste.some((x) => x.nr === neu)) throw new Error(`Die Aufmaßblattnummer ${neu} ist bereits vergeben.`);
+  const k: Aufmassblatt = structuredClone(b);
+  k.id = newId('ab'); k.nr = neu; k.status = 'offen'; k.datum = new Date().toISOString().slice(0, 10);
+  delete k.geprueftAm; delete k.geprueftVon;
+  k.zeilen = k.zeilen.map((z) => {
+    const { korrektur: _k, gestrichen: _g, geprueft: _p, vermerk: _v, ...rest } = z;
+    return { ...rest, id: newId('az') };
+  });
+  liste.push(k);
+  liste.sort((x, y) => x.nr.localeCompare(y.nr, 'de', { numeric: true }));
+  return k;
+}
+
 /** „Aufmaßblatt je Position anlegen“: je Position des LV ein leeres Blatt mit Positionsnummer und Kurztext als Titel */
 export function blaetterJePosition(lv: Leistungsverzeichnis, daten: Partial<Omit<Aufmassblatt, 'id' | 'zeilen' | 'nr'>> = {}): number {
   let n = 0;

@@ -104,3 +104,23 @@ describe('Ausgaben der Bauabrechnung', () => {
     for (const b of [await exportSummenblattXlsx(lv), await exportMengenvergleichXlsx(lv)]) expect(b.subarray(0, 2).toString()).toBe('PK');
   });
 });
+
+describe('Aufmaßblatt kopieren (F4)', () => {
+  it('kopiert Originalansätze auf eine freie Nummer und verhindert doppelte Nummern', async () => {
+    const { blattKopieren, neuesAufmassblatt, neueBlattZeile, blattUmnummerieren } = await import('../src/index.js');
+    const l = { abrechnung: undefined } as unknown as import('../src/index.js').Leistungsverzeichnis;
+    const b = neuesAufmassblatt(l);
+    b.zeilen.push({ ...neueBlattZeile('030101B', '4,78*3,78'), korrektur: '4,5*3,78', geprueft: true });
+    b.status = 'geprueft';
+    neuesAufmassblatt(l);
+    const k = blattKopieren(l, b.id, '0010');
+    expect(k.status).toBe('offen');
+    expect(k.zeilen[0]).toMatchObject({ position: '030101B', formel: '4,78*3,78' });
+    expect(k.zeilen[0]!.korrektur).toBeUndefined();
+    expect(k.zeilen[0]!.id).not.toBe(b.zeilen[0]!.id);
+    expect(l.abrechnung!.aufmassblaetter!.map((x) => x.nr)).toEqual(['0001', '0002', '0010']);
+    expect(() => blattKopieren(l, b.id, '0002')).toThrow(/bereits vergeben/);
+    blattUmnummerieren(l, k.id, '0000');
+    expect(l.abrechnung!.aufmassblaetter![0]!.nr).toBe('0000');
+  });
+});
