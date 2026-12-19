@@ -1001,3 +1001,12 @@ tr.zs-og td { font-style: italic; }
 .df-popup { right: 20px; top: 90px; }
 .df-popup label { display: grid; grid-template-columns: 110px 1fr; align-items: center; }
 .ambv-kopie { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; } .ambv-kopie input { width: 70px; }
+
+/* Versionsverwaltung */
+.vv-dialog { width: 640px; max-width: 97vw; height: auto; max-height: 90vh; }
+.vv-dialog header { display: flex; justify-content: space-between; }
+.vv-inhalt { padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; overflow: auto; }
+.vv-bez { display: flex; gap: 8px; align-items: center; flex: 1; } .vv-bez input { flex: 1; }
+.vv-liste { max-height: 300px; min-height: 140px; overflow: auto; border: 1px solid #d4d4d4; }
+.vv-liste table { width: 100%; } .vv-liste tr { cursor: default; } .vv-liste tr.sel td { background: #0a64d6; color: #fff; }
+.vv-frage { display: flex; gap: 6px; align-items: center; padding: 6px 8px; border: 1px solid #e0c36c; background: #fff8e1; }
