@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Menuezeile } from './Aufgabenleiste';
-import { blaetterJePosition, blattUmnummerieren, neuesAufmassblatt, type Aufmassblatt, type Leistungsverzeichnis } from '@ausschreibung/core';
+import { blaetterJePosition, blattKopieren, blattUmnummerieren, neuesAufmassblatt, type Aufmassblatt, type Leistungsverzeichnis } from '@ausschreibung/core';
 import { api } from './api';
 
 /**
@@ -32,6 +32,7 @@ export function AufmassVerzeichnis({ lv, schreibrecht, mutate, meldung, onOeffne
   const [akt, setAkt] = useState(0);
   const [markiert, setMarkiert] = useState<Set<string>>(new Set());
   const [suche, setSuche] = useState('');
+  const [kopieNr, setKopieNr] = useState<string | null>(null);
   const [ebenen, setEbenen] = useState<Ebene[]>(() => { try { return JSON.parse(localStorage.getItem(GLIEDERUNG) ?? 'null') ?? STANDARD; } catch { return STANDARD; } });
   const [aufgebaut, setAufgebaut] = useState<Ebene[]>(ebenen);
   const [offen, setOffen] = useState<Set<string>>(new Set(['']));
@@ -58,6 +59,21 @@ export function AufmassVerzeichnis({ lv, schreibrecht, mutate, meldung, onOeffne
       return ok;
     } catch (e) { meldung((e as Error).message, true); return false; }
   };
+  const freieNummer = () => {
+    const max = Math.max(0, ...blaetter.map((x) => Number(x.nr.replace(/\D/g, '')) || 0));
+    return String(max + 1).padStart(4, '0');
+  };
+  const kopieren = () => {
+    if (!b || kopieNr === null) return;
+    try {
+      const probe = structuredClone(lv); const k = blattKopieren(probe, b.id, kopieNr);
+      if (mutate((d) => { blattKopieren(d, b.id, kopieNr); })) {
+        setAkt(Math.max(0, probe.abrechnung!.aufmassblaetter!.findIndex((x) => x.nr === k.nr)));
+        meldung(`Aufmaßblatt ${b.nr} nach ${k.nr} kopiert.`);
+      }
+      setKopieNr(null);
+    } catch (e) { meldung((e as Error).message, true); }
+  };
   const suchen = () => {
     const q = suche.trim().toLowerCase();
     if (!q) return;
@@ -73,6 +89,7 @@ export function AufmassVerzeichnis({ lv, schreibrecht, mutate, meldung, onOeffne
     if (e.key === 'F9' && b) { e.preventDefault(); onOeffnen(b.id, e.shiftKey); }
     else if (e.key === 'F5' && e.shiftKey && !ro) { e.preventDefault(); pLoeschen(); }
     else if ((e.key === 'F5' || (e.key === 'Delete' && e.altKey)) && !ro) { e.preventDefault(); loeschen(); }
+    else if (e.key === 'F4' && b && !ro) { e.preventDefault(); setKopieNr(freieNummer()); }
     else if (e.key === 'F2') { e.preventDefault(); document.querySelector<HTMLInputElement>('.ambv-suche')?.focus(); }
     else if (e.key === 'F3') { e.preventDefault(); suchen(); }
     else if (!imFeld && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
@@ -138,6 +155,7 @@ export function AufmassVerzeichnis({ lv, schreibrecht, mutate, meldung, onOeffne
     { titel: 'Bearbeiten', punkte: [
       { text: 'Neues Aufmaßblatt', gesperrt: ro, onClick: neu },
       { text: 'Aufmaßblatt löschen', kurz: 'F5', gesperrt: ro || !b, onClick: loeschen },
+      { text: 'Aufmaßblatt kopieren', kurz: 'F4', gesperrt: ro || !b, onClick: () => setKopieNr(freieNummer()) },
       { text: 'Aufmaßblatt bearbeiten', kurz: 'F9', trenner: true, gesperrt: !b, onClick: () => b && onOeffnen(b.id, false) },
       { text: 'Aufmaßblatt korrigieren', kurz: 'Umschalt+F9', gesperrt: !b, onClick: () => b && onOeffnen(b.id, true) },
       { text: 'Markierung Geprüft (P) löschen', kurz: 'Umschalt+F5', trenner: true, gesperrt: ro, onClick: pLoeschen },
@@ -173,6 +191,12 @@ export function AufmassVerzeichnis({ lv, schreibrecht, mutate, meldung, onOeffne
       <div className="ausschr-werkzeug">
         {!ro && <button className="btn tiny" title="Neues Aufmaßblatt" onClick={neu}>＋ Neu</button>}
         {!ro && <button className="btn tiny" title="Aufmaßblatt löschen (F5, Alt+Entf)" disabled={!b} onClick={loeschen}>✕</button>}
+        {!ro && <button className="btn tiny" title="Aufmaßblatt auf freie Nummer kopieren (F4)" disabled={!b} onClick={() => setKopieNr(freieNummer())}>Kopieren</button>}
+        {kopieNr !== null && b && <span className="ambv-kopie" role="group" aria-label="Aufmaßblatt kopieren">
+          {b.nr} nach <input autoFocus aria-label="Neue Aufmaßblattnummer" value={kopieNr} maxLength={8} onChange={(e) => setKopieNr(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') kopieren(); if (e.key === 'Escape') { e.stopPropagation(); setKopieNr(null); } }} />
+          <button className="btn tiny" onClick={kopieren}>OK</button><button className="btn tiny" onClick={() => setKopieNr(null)}>Abbrechen</button>
+        </span>}
         <button className="btn tiny" title="Aufmaßblatt bearbeiten (F9)" disabled={!b} onClick={() => b && onOeffnen(b.id, false)}>Bearbeiten</button>
         <button className="btn tiny" title="Aufmaßblatt korrigieren (Umschalt+F9)" disabled={!b} onClick={() => b && onOeffnen(b.id, true)}>Korrigieren</button>
         <span className="trenner" />

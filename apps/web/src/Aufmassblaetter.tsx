@@ -201,6 +201,8 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
   const rechnungen = [...(lv.abrechnung?.rechnungen ?? [])].sort((a, b) => a.nr - b.nr);
   const naechste = (rechnungen.at(-1)?.nr ?? 0) + 1;
   const ro = !schreibrecht;
+  // Geprüfte Blätter sind wie im Original für die Bearbeitung gesperrt (Häkchen „Geprüft“ entfernen hebt die Sperre auf)
+  const gesperrt = ro || blatt.status === 'geprueft';
 
   const aendern = (fn: (b: Aufmassblatt) => void) => mutate((d) => { d.abrechnung ??= leereAbrechnung(); const b = d.abrechnung.aufmassblaetter?.find((x) => x.id === blatt.id); if (b) fn(b); });
   const zeile = (id: string, patch: Partial<AufmassblattZeile>) => aendern((b) => { const z = b.zeilen.find((x) => x.id === id); if (z) Object.assign(z, patch); });
@@ -297,6 +299,7 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
           <label>Geprüft am<input type="date" disabled={ro} value={blatt.geprueftAm ?? ''} onChange={(e) => aendern((b) => { b.geprueftAm = e.target.value || undefined; })} /></label>
         </div>
       </details>
+      {blatt.status === 'geprueft' && !ro && <p className="small muted blatt-gesperrt">Das Blatt ist geprüft und für die Bearbeitung gesperrt. Zum Ändern das Häkchen „Geprüft“ entfernen. Alt+K erfasst eine Korrektur zur aktuellen Zeile.</p>}
 
       <div className="table-wrap">
         <table className="grid blatt-tabelle">
@@ -318,26 +321,37 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
               const p = positionen.get(z.position);
               const korr = !!z.korrektur?.trim() || z.gestrichen;
               return (
-                <tr key={z.id} className={`${z.hilfe ? 'hilfsansatz' : ''} ${z.gestrichen ? 'gestrichen' : ''} ${hervorheben === z.position ? 'markiert' : ''}`}>
+                <tr key={z.id} data-zeile={z.id} onKeyDown={(ev) => {
+                  // Alt+K: Korrektur zur Zeile erfassen (Korrekturansatz mit dem Original vorbelegen)
+                  if (!ev.altKey || ev.key.toLowerCase() !== 'k' || gesperrt) return;
+                  ev.preventDefault();
+                  setPruefung(true);
+                  setTimeout(() => {
+                    const f = document.querySelector<HTMLInputElement>(`tr[data-zeile="${z.id}"] input.korrektur`);
+                    if (!f) return;
+                    if (!f.value) f.value = z.formel;
+                    f.focus(); f.select();
+                  }, 0);
+                }} className={`${z.hilfe ? 'hilfsansatz' : ''} ${z.gestrichen ? 'gestrichen' : ''} ${hervorheben === z.position ? 'markiert' : ''}`}>
                   <td className="lvt-nr">{zi + 1}</td>
-                  <td><input className={`w7 mono ${unbekannt(z.position) ? 'fehlerhaft' : ''}`} list="blatt-positionen" disabled={ro} defaultValue={z.position} title={p ? `${p.stichwort} (${p.einheit})` : 'Position nicht im LV'} onBlur={(ev) => ev.target.value.trim() && zeile(z.id, { position: ev.target.value.trim() })} /></td>
-                  <td><input className={`breit mono ${e?.original.fehler ? 'fehlerhaft' : ''} ${korr ? 'durchgestrichen' : ''}`} disabled={ro} defaultValue={z.formel} title={e?.original.fehler} onBlur={(ev) => zeile(z.id, { formel: ev.target.value })} /></td>
-                  <td><input className="breit" disabled={ro} defaultValue={z.text ?? ''} placeholder={p?.stichwort} onBlur={(ev) => zeile(z.id, { text: ev.target.value || undefined })} /></td>
-                  <td><input className="var-name mono" disabled={ro} defaultValue={z.variable ?? ''} placeholder="–" onBlur={(ev) => zeile(z.id, { variable: ev.target.value.trim() || undefined })} /></td>
+                  <td><input className={`w7 mono ${unbekannt(z.position) ? 'fehlerhaft' : ''}`} list="blatt-positionen" disabled={gesperrt} defaultValue={z.position} title={p ? `${p.stichwort} (${p.einheit})` : 'Position nicht im LV'} onBlur={(ev) => ev.target.value.trim() && zeile(z.id, { position: ev.target.value.trim() })} /></td>
+                  <td><input className={`breit mono ${e?.original.fehler ? 'fehlerhaft' : ''} ${korr ? 'durchgestrichen' : ''}`} disabled={gesperrt} defaultValue={z.formel} title={e?.original.fehler} onBlur={(ev) => zeile(z.id, { formel: ev.target.value })} /></td>
+                  <td><input className="breit" disabled={gesperrt} defaultValue={z.text ?? ''} placeholder={p?.stichwort} onBlur={(ev) => zeile(z.id, { text: ev.target.value || undefined })} /></td>
+                  <td><input className="var-name mono" disabled={gesperrt} defaultValue={z.variable ?? ''} placeholder="–" onBlur={(ev) => zeile(z.id, { variable: ev.target.value.trim() || undefined })} /></td>
                   <td className={`num ${korr ? 'durchgestrichen muted' : ''}`}>{e?.original.fehler ? <span className="fehlertext" title={e.original.fehler}>Fehler</span> : z.hilfe ? `(${d3(e?.original.wert)})` : d3(e?.original.wert)} <span className="muted small">{p?.einheit}</span></td>
-                  <td><input type="checkbox" disabled={ro} checked={!!z.hilfe} onChange={(ev) => zeile(z.id, { hilfe: ev.target.checked || undefined })} /></td>
+                  <td><input type="checkbox" disabled={gesperrt} checked={!!z.hilfe} onChange={(ev) => zeile(z.id, { hilfe: ev.target.checked || undefined })} /></td>
                   {pruefung && <>
-                    <td><input className={`breit mono korrektur ${e?.geprueft.fehler ? 'fehlerhaft' : ''}`} disabled={ro} defaultValue={z.korrektur ?? ''} placeholder="–" title={e?.geprueft.fehler} onBlur={(ev) => zeile(z.id, { korrektur: ev.target.value.trim() || undefined, ...(ev.target.value.trim() ? { geprueft: true } : {}) })} /></td>
+                    <td><input className={`breit mono korrektur ${e?.geprueft.fehler ? 'fehlerhaft' : ''}`} disabled={gesperrt} defaultValue={z.korrektur ?? ''} placeholder="–" title={e?.geprueft.fehler} onBlur={(ev) => zeile(z.id, { korrektur: ev.target.value.trim() || undefined, ...(ev.target.value.trim() ? { geprueft: true } : {}) })} /></td>
                     <td className={`num ${korr ? 'korrigiert' : ''}`}>{e?.geprueft.fehler ? <span className="fehlertext">Fehler</span> : d3(e?.geprueft.wert)}</td>
-                    <td><input type="checkbox" disabled={ro} checked={!!z.gestrichen} onChange={(ev) => zeile(z.id, { gestrichen: ev.target.checked || undefined, ...(ev.target.checked ? { geprueft: true } : {}) })} /></td>
-                    <td><input type="checkbox" disabled={ro} checked={!!z.geprueft || blatt.status === 'geprueft'} onChange={(ev) => zeile(z.id, { geprueft: ev.target.checked || undefined })} /></td>
-                    <td><input className="breit" disabled={ro} defaultValue={z.vermerk ?? ''} onBlur={(ev) => zeile(z.id, { vermerk: ev.target.value.trim() || undefined })} /></td>
+                    <td><input type="checkbox" disabled={gesperrt} checked={!!z.gestrichen} onChange={(ev) => zeile(z.id, { gestrichen: ev.target.checked || undefined, ...(ev.target.checked ? { geprueft: true } : {}) })} /></td>
+                    <td><input type="checkbox" disabled={gesperrt} checked={!!z.geprueft || blatt.status === 'geprueft'} onChange={(ev) => zeile(z.id, { geprueft: ev.target.checked || undefined })} /></td>
+                    <td><input className="breit" disabled={gesperrt} defaultValue={z.vermerk ?? ''} onBlur={(ev) => zeile(z.id, { vermerk: ev.target.value.trim() || undefined })} /></td>
                   </>}
-                  <td>{!ro && <button className="btn tiny danger" title="Zeile löschen" onClick={() => aendern((b) => { b.zeilen = b.zeilen.filter((x) => x.id !== z.id); })}>×</button>}</td>
+                  <td>{!gesperrt && <button className="btn tiny danger" title="Zeile löschen" onClick={() => aendern((b) => { b.zeilen = b.zeilen.filter((x) => x.id !== z.id); })}>×</button>}</td>
                 </tr>
               );
             })}
-            {!ro && (
+            {!gesperrt && (
               <tr className="neue-zeile">
                 <td className="lvt-nr">{blatt.zeilen.length + 1}</td>
                 <td><input className={`w7 mono ${neuPos && unbekannt(neuPos) ? 'fehlerhaft' : ''}`} list="blatt-positionen" value={neuPos} placeholder="Pos." aria-label="Position der neuen Zeile" onChange={(e) => setNeuPos(e.target.value)} /></td>
