@@ -1047,6 +1047,67 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     reply.code(404).send({ fehler: `Unbekannte Stammdatenart: ${art}` });
     return false;
   };
+  // --- Versionsverwaltung (Projekt → Versionsverwaltung) ----------------------
+  // Stände eines LV unter eindeutiger Bezeichnung; Wiederherstellen sichert den aktuellen Stand vorher als Version,
+  // „Kopieren nach …“ legt ein neues LV an und lässt aktuellen Stand und Versionsliste unverändert.
+  interface LvVersion extends StammdatenDokument { lvId: string; bezeichnung: string; erstellt: string; von?: string; lv: Leistungsverzeichnis }
+  const versionenVon = async (lvId: string) => ((await stamm.liste('lvversion')) as LvVersion[]).filter((v) => v.lvId === lvId).sort((a, b) => a.erstellt.localeCompare(b.erstellt));
+  const versionAblegen = async (req: FastifyRequest, lv: Leistungsverzeichnis, bezeichnung: string) => {
+    const v: LvVersion = { id: newId('ver'), lvId: lv.id, mandantId: lv.mandantId, bezeichnung, erstellt: new Date().toISOString(), von: req.benutzer?.name, lv: structuredClone(lv) };
+    await stamm.speichern('lvversion', v);
+    return v;
+  };
+  const versionKurz = (v: LvVersion) => ({ id: v.id, bezeichnung: v.bezeichnung, erstellt: v.erstellt, von: v.von });
+  app.get<{ Params: { id: string } }>('/api/lvs/:id/versionen', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    if (!(await laden(req.params.id, reply, req))) return;
+    return (await versionenVon(req.params.id)).map(versionKurz);
+  });
+  app.post<{ Params: { id: string }; Body: { bezeichnung?: string } }>('/api/lvs/:id/versionen', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    const s = await laden(req.params.id, reply, req);
+    if (!s) return;
+    const bez = req.body?.bezeichnung?.trim().slice(0, 80);
+    if (!bez) return reply.code(400).send({ fehler: 'Bitte eine Bezeichnung für die Version eingeben.' });
+    if ((await versionenVon(s.lv.id)).some((v) => v.bezeichnung.toLowerCase() === bez.toLowerCase())) return reply.code(409).send({ fehler: `Die Bezeichnung „${bez}“ ist für dieses Projekt bereits vergeben.` });
+    return reply.code(201).send(versionKurz(await versionAblegen(req, s.lv, bez)));
+  });
+  app.post<{ Params: { id: string; vid: string } }>('/api/lvs/:id/versionen/:vid/wiederherstellen', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    const s = await laden(req.params.id, reply, req, true);
+    if (!s) return;
+    const v = (await stamm.get('lvversion', req.params.vid)) as LvVersion | undefined;
+    if (!v || v.lvId !== s.lv.id) return reply.code(404).send({ fehler: 'Version nicht gefunden' });
+    const vorher = (await versionenVon(s.lv.id)).map((x) => x.bezeichnung);
+    let bez = `Vor Wiederherstellung ${new Date().toLocaleString('de-AT', { dateStyle: 'short', timeStyle: 'short' })}`;
+    for (let i = 2; vorher.includes(bez); i++) bez = `${bez.replace(/ \(\d+\)$/, '')} (${i})`;
+    await versionAblegen(req, s.lv, bez);
+    const lv = structuredClone(v.lv);
+    lv.id = s.lv.id; lv.mandantId = s.lv.mandantId; lv.projektId = s.lv.projektId;
+    const neu = await repo.save(lv, s.version, bearbeiter(req));
+    hub.publish(lv.id, { typ: 'gespeichert', version: neu.version, von: req.benutzer?.name, verbindung: verbindungVon(req) });
+    return { ...neu, gesichertAls: bez };
+  });
+  app.post<{ Params: { id: string; vid: string } }>('/api/lvs/:id/versionen/:vid/kopieren', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    const s = await laden(req.params.id, reply, req);
+    if (!s) return;
+    const v = (await stamm.get('lvversion', req.params.vid)) as LvVersion | undefined;
+    if (!v || v.lvId !== s.lv.id) return reply.code(404).send({ fehler: 'Version nicht gefunden' });
+    const lv = structuredClone(v.lv);
+    lv.id = newId('lv'); lv.mandantId = s.lv.mandantId; lv.projektId = s.lv.projektId;
+    lv.kenndaten = { ...lv.kenndaten, lvBezeichnung: `${lv.kenndaten.lvBezeichnung ?? 'LV'} (Version ${v.bezeichnung})` };
+    return reply.code(201).send(await repo.save(lv, undefined, bearbeiter(req)));
+  });
+  app.delete<{ Params: { id: string; vid: string } }>('/api/lvs/:id/versionen/:vid', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    if (!(await laden(req.params.id, reply, req, true))) return;
+    const v = (await stamm.get('lvversion', req.params.vid)) as LvVersion | undefined;
+    if (!v || v.lvId !== req.params.id) return reply.code(404).send({ fehler: 'Version nicht gefunden' });
+    await stamm.loeschen('lvversion', v.id);
+    return reply.code(204).send();
+  });
+
   app.get<{ Params: { art: string } }>('/api/stammdaten/:art', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser') || !artPruefen(req.params.art, reply)) return;
     const liste = (await stamm.liste(req.params.art)).filter((d) => sieht(req, d));

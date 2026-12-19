@@ -60,6 +60,7 @@ import { QuickInfo, type QuickInfoBereich } from './QuickInfo';
 import { LvDruckDialog } from './LvDruckDialog';
 import { RechnungDruckDialog } from './RechnungDruckDialog';
 import { RechnungsverwaltungDialog } from './RechnungsverwaltungDialog';
+import { VersionsverwaltungDialog } from './VersionsverwaltungDialog';
 import { DirektfakturaDialog, KurzansichtDialog } from './DirektfakturaDialog';
 import { gestellteRechnungEintragen } from '@ausschreibung/core';
 import { GruppierungDialog } from './GruppierungDialog';
@@ -145,6 +146,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   const [rechnungDruck, setRechnungDruck] = useState(false);
   const [rechnungsverwaltung, setRechnungsverwaltung] = useState(false);
   const [direktfaktura, setDirektfaktura] = useState(false);
+  const [versionenOffen, setVersionenOffen] = useState(false);
   const [kurzansichtOffen, setKurzansichtOffen] = useState(false);
   const [psDruck, setPsDruck] = useState(false);
   const [gruppierungOffen, setGruppierungOffen] = useState(false);
@@ -608,6 +610,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
     else if (b === 'hgog') setGruppierungOffen(true);
     else if (b === 'rechnungsverwaltung') setRechnungsverwaltung(true);
     else if (b === 'direktfaktura') setDirektfaktura(true);
+    else if (b === 'versionen') setVersionenOffen(true);
     else if (b === 'kurzansicht') setKurzansichtOffen(true);
     else geh(b)?.onClick();
   };
@@ -630,6 +633,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       { text: 'Schließen', onClick: schliessen },
       { text: 'Speichern', kurz: 'Strg+S', gesperrt: !schreibrecht || !dirty, onClick: () => void speichern() },
       { text: 'Projektverwaltung', trenner: true, onClick: schliessen },
+      { text: 'Versionsverwaltung', onClick: () => setVersionenOffen(true) },
       { text: 'Projektstadien', trenner: true, unter: [
         ...stadien.map((x) => ({ text: `${x.id === lv.id ? '✓ ' : ''}${x.lvCode ?? ''} ${x.lvBezeichnung ?? ''} (${LV_ART_TEXT[x.art] ?? x.art})`, gesperrt: x.id === lv.id || !onOpen,
           onClick: () => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onOpen?.(x.id); } })),
@@ -897,6 +901,8 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
           mutate((d) => { if (d.abrechnung) d.abrechnung.rechnungsverwaltung = gestellteRechnungEintragen(d.abrechnung.rechnungsverwaltung, g); });
           return speichern();
         }} />}
+      {versionenOffen && <VersionsverwaltungDialog lvId={lv.id} dirty={dirty} schreibrecht={schreibrecht} speichern={speichern} onWiederhergestellt={neuLaden}
+        onKopie={(nid) => { setVersionenOffen(false); onOpen?.(nid); }} onClose={() => setVersionenOffen(false)} />}
       {direktfaktura && <DirektfakturaDialog lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onClose={() => setDirektfaktura(false)} />}
       {kurzansichtOffen && <KurzansichtDialog lv={lv} onClose={() => setKurzansichtOffen(false)} />}
       {rechnungsverwaltung && <RechnungsverwaltungDialog lv={lv} schreibrecht={schreibrecht} mutate={mutate} onClose={() => setRechnungsverwaltung(false)} />}
