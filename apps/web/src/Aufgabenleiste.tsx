@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { AdresslistenDialog, LEISTEN_SCHLUESSEL, QM_EREIGNIS, QuickMenueDialog, qmLesen, qmSchreiben, sortiert, type AdresslistenArt, type LeistenEinstellung } from './QuickMenue';
 
 /**
  * Aufgabenleiste: senkrechte, nach Arbeitsbereichen gegliederte Befehlsliste am linken Rand.
@@ -24,13 +25,13 @@ export interface LeistenGruppe {
   eintraege: LeistenEintrag[];
 }
 
-interface Einstellung { zu: string[]; versteckt: string[]; schmal: boolean }
+type Einstellung = LeistenEinstellung;
 
 function lesen(schluessel: string): Einstellung {
   try {
-    const e = JSON.parse(localStorage.getItem(`ausschreibung.leiste.${schluessel}`) ?? '{}') as Partial<Einstellung>;
-    // auf schmalen Bildschirmen startet die Leiste eingeklappt
-    return { zu: e.zu ?? [], versteckt: e.versteckt ?? [], schmal: e.schmal ?? window.innerWidth < 760 };
+    const e = JSON.parse(localStorage.getItem(LEISTEN_SCHLUESSEL(schluessel)) ?? '{}') as Partial<Einstellung>;
+    // auf schmalen Bildschirmen startet die Leiste eingeklappt, außer „Immer im Vordergrund“ ist gesetzt
+    return { zu: e.zu ?? [], versteckt: e.versteckt ?? [], schmal: e.schmal ?? (window.innerWidth < 760 && !qmLesen().vordergrund), reihenfolge: e.reihenfolge };
   } catch {
     return { zu: [], versteckt: [], schmal: false };
   }
@@ -39,17 +40,38 @@ function lesen(schluessel: string): Einstellung {
 export function Aufgabenleiste({ gruppen, schluessel }: { gruppen: LeistenGruppe[]; schluessel: string }) {
   const [e, setE] = useState<Einstellung>(() => lesen(schluessel));
   const [anpassen, setAnpassen] = useState(false);
-  // Extras › Quick-Menü anpassen
+  const [dialog, setDialog] = useState(false);
+  const [qm, setQm] = useState(qmLesen);
+  const [adressliste, setAdressliste] = useState<{ art: AdresslistenArt; mail?: string } | null>(null);
+  // Extras › Quick-Menü anpassen; Profiländerungen; Verknüpfen › Diverse Internetlinks/E-Mailadressen
   useEffect(() => {
-    const h = () => { setAnpassen((a) => !a); setE((x) => ({ ...x, schmal: false })); };
+    const h = () => setDialog(true);
+    const q = () => { setQm(qmLesen()); setE(lesen(schluessel)); };
+    const a = (ev: Event) => setAdressliste((ev as CustomEvent<{ art: AdresslistenArt; mail?: string }>).detail);
     window.addEventListener('ausschreibung:leiste-anpassen', h);
-    return () => window.removeEventListener('ausschreibung:leiste-anpassen', h);
-  }, []);
-  const setzen = (n: Einstellung) => { setE(n); localStorage.setItem(`ausschreibung.leiste.${schluessel}`, JSON.stringify(n)); };
+    window.addEventListener(QM_EREIGNIS, q);
+    window.addEventListener('ausschreibung:adressliste', a);
+    return () => { window.removeEventListener('ausschreibung:leiste-anpassen', h); window.removeEventListener(QM_EREIGNIS, q); window.removeEventListener('ausschreibung:adressliste', a); };
+  }, [schluessel]);
+  const setzen = (n: Einstellung) => { setE(n); localStorage.setItem(LEISTEN_SCHLUESSEL(schluessel), JSON.stringify(n)); };
+  const dialoge = <>
+    {dialog && <QuickMenueDialog gruppen={gruppen} schluessel={schluessel} einstellung={e} setzen={setzen} onClose={() => setDialog(false)} />}
+    {adressliste && <AdresslistenDialog art={adressliste.art} auftraggeberMail={adressliste.mail} onClose={() => setAdressliste(null)} />}
+  </>;
+  // „Quick Menü anzeigen = Nein“: nur das Symbol zum Einblenden bleibt (wie das Symbol in der Statusleiste)
+  if (!qm.anzeigen) {
+    return <>
+      <nav className="aufgabenleiste ausgeblendet" aria-label="Aufgabenleiste">
+        <button className="qm-einblenden" title="Quick-Menü einblenden" aria-label="Quick-Menü einblenden" onClick={() => qmSchreiben({ ...qm, anzeigen: true })}>Q</button>
+      </nav>
+      {dialoge}
+    </>;
+  }
   const umschalten = (liste: string[], id: string) => (liste.includes(id) ? liste.filter((x) => x !== id) : [...liste, id]);
 
   if (e.schmal) {
-    return (
+    return (<>
+      {dialoge}
       <nav className="aufgabenleiste schmal" aria-label="Aufgabenleiste">
         <button className="leiste-knopf" title="Aufgabenleiste ausklappen" onClick={() => setzen({ ...e, schmal: false })}>»</button>
         {gruppen.map((g) => {
@@ -60,12 +82,13 @@ export function Aufgabenleiste({ gruppen, schluessel }: { gruppen: LeistenGruppe
           );
         })}
       </nav>
-    );
+    </>);
   }
 
   const alleZu = gruppen.every((g) => e.zu.includes(g.id));
   return (
-    <nav className="aufgabenleiste" aria-label="Aufgabenleiste">
+    <nav className={`aufgabenleiste${qm.ansicht === 'symbol' ? ' symbolansicht' : ''}`} aria-label="Aufgabenleiste">
+      {dialoge}
       <div className="leiste-programm">
         <span className="leiste-logo" aria-hidden>▟</span>
         <span className="leiste-programm-name">{PROGRAMMNAME}</span>
@@ -75,6 +98,9 @@ export function Aufgabenleiste({ gruppen, schluessel }: { gruppen: LeistenGruppe
           <div className="leiste-programm-liste">
             <button onClick={() => setzen({ ...e, zu: alleZu ? [] : gruppen.map((g) => g.id) })}>{alleZu ? 'Alle Gruppen öffnen' : 'Alle Gruppen schließen'}</button>
             <button onClick={() => setAnpassen(!anpassen)}>{anpassen ? 'Anpassen beenden' : 'Einträge ein-/ausblenden …'}</button>
+            <button onClick={() => setDialog(true)}>Quick-Menü anpassen …</button>
+            <button onClick={() => qmSchreiben({ ...qm, ansicht: qm.ansicht === 'symbol' ? 'baum' : 'symbol' })}>{qm.ansicht === 'symbol' ? 'Baumliste' : 'Symbolliste'}</button>
+            <button onClick={() => qmSchreiben({ ...qm, anzeigen: false })}>Quick-Menü ausblenden</button>
             <button onClick={() => setzen({ ...e, schmal: true })}>Aufgabenleiste einklappen</button>
           </div>
         </div>
@@ -82,7 +108,7 @@ export function Aufgabenleiste({ gruppen, schluessel }: { gruppen: LeistenGruppe
       {anpassen && <button className="leiste-fertig" onClick={() => setAnpassen(false)}>Anpassen beenden</button>}
       {gruppen.map((g) => {
         const zu = e.zu.includes(g.id);
-        const sichtbar = g.eintraege.filter((x) => anpassen || !e.versteckt.includes(`${g.id}/${x.id}`));
+        const sichtbar = sortiert(g.eintraege, e.reihenfolge?.[g.id]).filter((x) => anpassen || !e.versteckt.includes(`${g.id}/${x.id}`));
         return (
           <section key={g.id} className={`leiste-gruppe gruppe-${g.id}`}>
             <button className="leiste-titel" aria-expanded={!zu} onClick={() => setzen({ ...e, zu: umschalten(e.zu, g.id) })}>

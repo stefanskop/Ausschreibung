@@ -1,3 +1,4 @@
+import { qmLesen } from './QuickMenue';
 import { Aufgabenleiste, Menuezeile, Titelzeile, type LeistenEintrag } from './Aufgabenleiste';
 import { MobilAufmass } from './MobilAufmass';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -36,6 +37,10 @@ function seiteAusUrl(): Seite {
   if (q.get('kosten')) return { typ: 'projekt', projektId: q.get('kosten')!, modul: 'kosten' };
   if (q.get('projekt')) return { typ: 'projekt', projektId: q.get('projekt')!, modul: (q.get('modul') as ProjektModulSeite) ?? 'kosten' };
   const t = q.get('seite');
+  // Quick-Menü-Option „Letztes Projekt laden“: beim Start ohne Ziel in der Adresse das zuletzt geöffnete LV öffnen
+  const letztes = localStorage.getItem('ausschreibung.letztesLv');
+  if (!t && !EINGEBETTET_START() && letztes && qmLesen().letztesProjekt && !sessionStorage.getItem('ausschreibung.gestartet')) { sessionStorage.setItem('ausschreibung.gestartet', '1'); return { typ: 'lv', id: letztes }; }
+  sessionStorage.setItem('ausschreibung.gestartet', '1');
   return { typ: 'start', tab: t === 'lb' ? 'lb' : t === 'projekte' || EINGEBETTET_START() ? 'lv' : 'willkommen' };
 }
 
@@ -310,7 +315,8 @@ function startLeiste({ seite, auswahl, benutzer, anmeldungAktiv, setSeite, abmel
       ...(seite.typ === 'projekt' ? (Object.keys(PROJEKT_MODUL_TITEL) as ProjektModulSeite[]).map((m) => ein(m, PROJEKT_MODUL_TITEL[m], () => setSeite({ ...seite, modul: m }), seite.modul === m)) : []),
     ] },
     { id: 'verknuepfen', titel: 'Verknüpfen', symbol: '↱', eintraege: [
-      ein('links', 'Diverse Internetlinks', () => window.open('https://www.ris.bka.gv.at/', '_blank'), false, 'Rechtsinformationssystem des Bundes (Vergaberecht)'),
+      ein('links', 'Diverse Internetlinks', () => window.dispatchEvent(new CustomEvent('ausschreibung:adressliste', { detail: { art: 'internet' } })), false, 'Eigene Internetadressen verwalten und aufrufen'),
+      ein('mails', 'Diverse E-Mailadressen', () => window.dispatchEvent(new CustomEvent('ausschreibung:adressliste', { detail: { art: 'email' } })), false, 'Eigene E-Mail-Adressen verwalten, Nachricht erstellen'),
       ein('docx', 'Externe Textverarbeitung', () => auswahl && window.open(api.exportUrl(auswahl.id, 'docx'), '_blank'), false, auswahl ? 'LV als Word-Datei öffnen' : ohne, !auswahl),
       ein('xlsx', 'Externe Tabellenkalkulation', () => auswahl && window.open(api.exportUrl(auswahl.id, 'xlsx'), '_blank'), false, auswahl ? 'LV als Excel-Datei öffnen' : ohne, !auswahl),
     ] },
