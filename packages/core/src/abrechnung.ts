@@ -18,6 +18,7 @@ import { betrag, divRound, fromScaled, normalizeDecimal, toScaled } from './util
 import { ausmassAuswerten, FormelFehler, type AusmassZeile, type RechenUmgebung } from './mengenermittlung.js';
 import { positionsSchluessel } from './vergabe.js';
 import type { Aufmassblatt } from './aufmassblatt.js';
+import type { Rechnungsverwaltung } from './rechnungsverwaltung.js';
 import { indexAenderung, indexFuerLg, monatVon, type Haftbrief, type Preisgleitung, type Rechnungsangaben, type ZuschlagNachlass } from './rechnungswesen.js';
 
 export interface RechnungsMenge {
@@ -98,6 +99,8 @@ export interface Abrechnung {
   preisgleitung?: Preisgleitung;
   haftbriefe?: Haftbrief[];
   rechnungsangaben?: Rechnungsangaben;
+  /** Rechnungsverwaltung: Zusatzzeilen, Skonto, gestellte Rechnungen, erhaltene Zahlungen */
+  rechnungsverwaltung?: Rechnungsverwaltung;
 }
 
 export const leereAbrechnung = (): Abrechnung => ({ rechnungen: [], regie: [], nachtraege: [] });

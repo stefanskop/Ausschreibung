@@ -968,3 +968,19 @@ tr.zs-og td { font-style: italic; }
 .ausschr-gruppennr label { display: flex; align-items: center; gap: 10px; }
 .ausschr-gruppennr input { width: 50px; }
 .ausschr-gruppennr input.gelb { background: #fff9a8; }
+
+/* Rechnungsverwaltung */
+.rv-dialog { width: 760px; max-width: 97vw; height: auto; max-height: 92vh; }
+.rv-dialog header { display: flex; justify-content: space-between; }
+.rv-register { display: flex; gap: 2px; padding: 6px 10px 0; border-bottom: 1px solid #c9c9c9; }
+.rv-register button { border: 1px solid #c9c9c9; border-bottom: 0; background: #ececec; padding: 3px 10px; cursor: pointer; font-size: 13px; }
+.rv-register button.active { background: #fff; position: relative; top: 1px; }
+.rv-inhalt { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; overflow: auto; min-height: 300px; }
+.rv-tabelle { max-height: 340px; overflow: auto; border: 1px solid #d4d4d4; outline: none; }
+.rv-tabelle:focus-within { border-color: #0a64d6; }
+.rv-tabelle table { width: 100%; }
+.rv-tabelle input, .rv-tabelle select { width: 100%; border: 0; background: transparent; }
+.rv-tabelle tr.sel td { background: #e8f0fb; }
+.rv-felder { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 20px; }
+.rv-felder label { display: grid; grid-template-columns: 130px 1fr; align-items: center; }
+.rv-felder .rv-text { grid-column: 1 / -1; align-items: start; }

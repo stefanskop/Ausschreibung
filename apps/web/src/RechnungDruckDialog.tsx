@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { abrechnungsstand, formatDecimal, type Leistungsverzeichnis } from '@ausschreibung/core';
+import { abrechnungsstand, formatDecimal, rechnungSummen, type GestellteRechnung, type Leistungsverzeichnis, type RechnungSummenOptionen } from '@ausschreibung/core';
 import { api } from './api';
 
 /**
@@ -21,10 +21,11 @@ interface Einstellung {
   fehler: boolean;
   onre: boolean;
   abstand: string;
+  abz: 'bisherige' | 'zahlungen' | 'rechnungen' | 'keine';
 }
 const STANDARD: Einstellung = {
   gliederung: 'positionen', deckblatt: 'mit', maske: 'einzeilig', briefkopf: 'keiner', art: '', endsumme: '', seite: '1',
-  zs: true, zsSeite: false, ohnePreise: false, langtexte: false, fehler: false, onre: false, abstand: '0',
+  zs: true, zsSeite: false, ohnePreise: false, langtexte: false, fehler: false, onre: false, abstand: '0', abz: 'bisherige',
 };
 const SCHLUESSEL = 'ausschreibung.rechnungsdruck';
 const ARTEN = ['Teilrechnung', 'Teilschlussrechnung', 'Schlussrechnung', 'Abschlagsrechnung'];
@@ -37,7 +38,14 @@ const VARIABLEN: [string, string][] = [
 /** Unterstreicht den Buchstaben an Position i (Zugriffstaste wie im Original) */
 const T = ({ t, i }: { t: string; i: number }) => (i < 0 ? <>{t}</> : <>{t.slice(0, i)}<u>{t[i]}</u>{t.slice(i + 1)}</>);
 
-export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung }: { lv: Leistungsverzeichnis; dirty: boolean; onClose: () => void; onVerwaltung: () => void }) {
+export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnungsverwaltung, onAufschlaege, onGestellt }: {
+  lv: Leistungsverzeichnis; dirty: boolean; onClose: () => void; onVerwaltung: () => void;
+  /** Bearbeiten → Abrechnung → Rechnungsverwaltung (Zusatzzeilen, gestellte Rechnungen, Zahlungen) */
+  onRechnungsverwaltung?: () => void;
+  onAufschlaege?: () => void;
+  /** Ausdruck mit Rechnungsnummer: Eintrag in „Gestellte Rechnungen“ (wird gespeichert, bevor gedruckt wird) */
+  onGestellt?: (e: Omit<GestellteRechnung, 'id'>) => Promise<boolean>;
+}) {
   const rechnungen = [...(lv.abrechnung?.rechnungen ?? [])].sort((a, b) => a.nr - b.nr);
   const [nr, setNr] = useState(rechnungen.at(-1)?.nr ?? 0);
   const [e, setE] = useState<Einstellung>(() => {
@@ -47,7 +55,8 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung }: { lv: 
   const [text, setText] = useState('');
   const [rnu, setRnu] = useState('');
   const [korr, setKorr] = useState<[string, string][]>([['', ''], ['', '']]);
-  const [skonto, setSkonto] = useState('');
+  const rv = lv.abrechnung?.rechnungsverwaltung;
+  const [skonto, setSkonto] = useState(rv?.skontoBetrag ? formatDecimal(rv.skontoBetrag, 2) : '');
   const [popup, setPopup] = useState<'rechnungen' | 'variablen' | null>(null);
   const set = <K extends keyof Einstellung>(k: K, v: Einstellung[K]) => setE({ ...e, [k]: v });
   const r = rechnungen.find((x) => x.nr === nr);
@@ -77,12 +86,32 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung }: { lv: 
       if (rnu.trim()) q.set('rnu', rnu.trim());
       if (skonto.trim()) q.set('skonto', skonto.trim());
       korr.forEach(([b, u], i) => { if (b.trim()) { q.set(`k${i + 1}`, b.trim()); if (u.trim()) q.set(`k${i + 1}u`, u.trim()); } });
+      if (e.abz !== 'bisherige') q.set('abz', e.abz);
     }
     return api.exportUrl(lv.id, format, `?${q}`);
   };
   const zusatzExporte = () => { if (e.onre) window.open(url('onre'), '_blank'); };
-  const bildschirm = () => { window.open(url('rechnung-pdf'), '_blank'); zusatzExporte(); onClose(); };
-  const drucker = () => {
+  const zahl = (v: string) => (v.trim() ? v.trim().replace(/\./g, '').replace(',', '.') : undefined);
+  /** Ausdruck mit Nummer erzeugt bzw. aktualisiert den Eintrag in „Gestellte Rechnungen“ (der letzte Ausdruck gilt) */
+  const eintragen = async (): Promise<boolean> => {
+    const nummer = rnr.trim();
+    if (!nummer || !onGestellt) return true;
+    const opt: RechnungSummenOptionen = {
+      abzueglich: e.abz, rechnungsnummer: nummer, ruecklassNachUstProzent: zahl(rnu), skonto: zahl(skonto),
+      korrekturen: korr.filter(([b]) => b.trim()).map(([b, u]) => ({ brutto: zahl(b)!, ust: zahl(u) })),
+    };
+    let s;
+    try { s = rechnungSummen(lv, nr, opt); } catch { return true; }
+    return onGestellt({ nr: nummer, art: e.art.trim() || (r?.art === 'schluss' ? 'Schlussrechnung' : 'Teilrechnung'), datum: r?.datum ?? new Date().toISOString().slice(0, 10), netto: s.netto, brutto: s.brutto, rechnungNr: nr, automatisch: true });
+  };
+  const bildschirm = async () => {
+    const w = window.open('', '_blank');
+    if (!(await eintragen())) { w?.close(); return; }
+    if (w) w.location.href = url('rechnung-pdf'); else window.open(url('rechnung-pdf'), '_blank');
+    zusatzExporte(); onClose();
+  };
+  const drucker = async () => {
+    if (!(await eintragen())) return;
     const f = document.createElement('iframe');
     f.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0';
     f.src = url('rechnung-pdf');
@@ -151,9 +180,14 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung }: { lv: 
                 <legend>Summen</legend>
                 <button className="btn rd-breit" onClick={() => befehl('abr-mengen')}><T t="Abrechnungsmassen rechnen" i={16} /></button>
                 <label className="rd-pz">Deckungsrücklass vor UST<input disabled value={erg?.ruecklassArt === 'Deckungsrücklass' ? prozent(erg.ruecklassProzent) : ''} title="Aus der Rechnung (Rechnungsverwaltung)" /><span>%</span></label>
-                <label className="rd-pz">Deckungsrücklass nach UST<input aria-label="Deckungsrücklass nach UST" value={rnu} onChange={(ev) => setRnu(ev.target.value)} /><span>%</span></label>
+                <label className="rd-pz">Deckungsrücklass nach UST<input aria-label="Deckungsrücklass nach UST" disabled={!!erg && Number(erg.ruecklassProzent) !== 0} title={erg && Number(erg.ruecklassProzent) !== 0 ? 'Neben Deckungsrücklass vor UST bzw. Haftrücklass nicht zulässig' : undefined} value={rnu} onChange={(ev) => setRnu(ev.target.value)} /><span>%</span></label>
                 <label className="rd-pz">Haftrücklass<input disabled value={erg?.ruecklassArt === 'Haftrücklass' ? prozent(erg.ruecklassProzent) : ''} title="Aus der Rechnung (Rechnungsverwaltung)" /><span>%</span></label>
-                <label className="rd-abz">abzüglich<select aria-label="abzüglich" disabled><option>bisherige Rechnungen</option></select></label>
+                <label className="rd-abz">abzüglich<select aria-label="abzüglich" value={e.abz} onChange={(ev) => set('abz', ev.target.value as Einstellung['abz'])}>
+                  <option value="bisherige">bisherige Rechnungen (netto)</option>
+                  <option value="zahlungen">erhaltene Zahlungen{rv?.zahlungen.length ? ` (${rv.zahlungen.length})` : ''}</option>
+                  <option value="rechnungen">gestellte Rechnungen{rv?.gestellt.length ? ` (${rv.gestellt.length})` : ''}</option>
+                  <option value="keine">keine</option>
+                </select></label>
                 <div className="rd-korr">
                   <span /><span className="rd-kopfzeile">Bruttobetrag</span><span className="rd-kopfzeile">davon UST</span>
                   {korr.map(([b, u], i) => (
@@ -170,8 +204,8 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung }: { lv: 
                 </label>
                 <datalist id="rd-endsummen">{ENDSUMME.map((a) => <option key={a} value={a} />)}</datalist>
                 <div className="rd-zwei">
-                  <button className="btn" onClick={() => { onClose(); onVerwaltung(); }}><T t="Aufschläge / Nachlässe" i={13} /></button>
-                  <button className="btn" onClick={() => { onClose(); onVerwaltung(); }}><T t="Rechnungsverwaltung" i={0} /></button>
+                  <button className="btn" onClick={() => { onClose(); (onAufschlaege ?? onVerwaltung)(); }}><T t="Aufschläge / Nachlässe" i={13} /></button>
+                  <button className="btn" onClick={() => { onClose(); (onRechnungsverwaltung ?? onVerwaltung)(); }}><T t="Rechnungsverwaltung" i={0} /></button>
                 </div>
                 <button className="btn rd-breit" onClick={() => setPopup(popup === 'variablen' ? null : 'variablen')}><T t="Projektinfovariablen" i={0} /></button>
                 {popup === 'variablen' && <div className="rd-popup rd-variablen" role="group" aria-label="Projektinfovariablen">
@@ -205,8 +239,8 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung }: { lv: 
             </div>
             {dirty && <p className="warn small rd-warn">Gedruckt wird der zuletzt gespeicherte Stand.</p>}
             <footer className="rd-knoepfe">
-              <button className="btn primary" onClick={bildschirm}><T t="Bildschirm" i={0} /></button>
-              <button className="btn" onClick={drucker}>Drucker</button>
+              <button className="btn primary" onClick={() => void bildschirm()}><T t="Bildschirm" i={0} /></button>
+              <button className="btn" onClick={() => void drucker()}>Drucker</button>
               <button className="btn" title="E-Rechnung (ebInterface)" onClick={() => window.open(url('ebinterface'), '_blank')}>E-Rechnung</button>
               <button className="btn" onClick={onClose}><T t="Abbrechen" i={0} /></button>
             </footer>

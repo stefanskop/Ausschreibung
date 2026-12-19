@@ -1339,6 +1339,7 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
               langtexte: q.langtexte === '1', fehlerprotokoll: q.fehler === '1', abstandMm: q.abstand ? Number(q.abstand) || 0 : undefined,
               ruecklassNachUstProzent: betragParam(q.rnu), skonto: betragParam(q.skonto),
               korrekturen: [[q.k1, q.k1u], [q.k2, q.k2u]].filter(([b]) => betragParam(b)).map(([b, u]) => ({ brutto: betragParam(b)!, ust: betragParam(u) })),
+              abzueglich: q.abz === 'zahlungen' || q.abz === 'rechnungen' || q.abz === 'keine' ? q.abz : undefined,
             }), 'application/pdf', 'pdf', `Rechnung ${Number(q.nr)}`);
           } catch (e) {
             return reply.code(404).send({ fehler: (e as Error).message });
