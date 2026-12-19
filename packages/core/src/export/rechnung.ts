@@ -8,10 +8,10 @@ import { betrag, formatDecimal, fromScaled, toScaled } from '../util/decimal.js'
 import { pdfAusDefinition } from './pdf.js';
 import ExcelJS from 'exceljs';
 import { beteiligterKurz, beteiligterLesen } from '../beteiligte.js';
-import { HAFTBRIEF_ARTEN, rechnungsFristen } from '../rechnungswesen.js';
+import { HAFTBRIEF_ARTEN, indexFuerLg, rechnungsFristen } from '../rechnungswesen.js';
 import { allePositionen } from '../lv-ops.js';
 import { toPlainText } from '../richtext.js';
-import { rechnungSummen } from '../rechnungsverwaltung.js';
+import { mitDatenbasis, rechnungSummen } from '../rechnungsverwaltung.js';
 export { rechnungSummen };
 
 export interface RechnungDruckOptionen {
@@ -36,8 +36,13 @@ export interface RechnungDruckOptionen {
   ersteSeite?: number;
   /** Deckblatt: mit Kopfdaten (Standard) oder ohne Kopfdaten und Unterschriften */
   deckblatt?: 'mit' | 'ohne';
-  /** Druckmaske: Positionen einzeilig (Standard) oder zweizeilig (Kurztext in eigener Zeile) */
-  druckmaske?: 'einzeilig' | 'zweizeilig';
+  /**
+   * Druckmaske: Layout 1 einzeilig (Standard), 2 zweizeilig, 3 mehrzeilig mit EP-Anteilen,
+   * 4 mit Beträgen je EP-Anteil, 5 mit Preisgleitung (Mengen je Preisperiode)
+   */
+  druckmaske?: 'einzeilig' | 'zweizeilig' | 1 | 2 | 3 | 4 | 5;
+  /** Datenbasis: Original (eingereichte Mengen), Korrektur (geprüfte) oder Überarbeitung (beide, Original durchgestrichen) */
+  datenbasis?: 'original' | 'korrektur' | 'ueberarbeitung';
   /** Rechnungskopf: Anschrift des Auftragnehmers oder Auftraggebers als Briefkopf */
   rechnungskopf?: 'keiner' | 'auftragnehmer' | 'auftraggeber';
   /** Langtexte unter den Positionen mitdrucken */
@@ -71,6 +76,8 @@ export function zahlungsbetrag(brutto: string, o: Pick<RechnungDruckOptionen, 'r
   return { ruecklassNachUst: fromScaled(rnu, 2), betrag: fromScaled(b - rnu + korr - skonto, 2), mitAbzuegen: rnu !== 0n || korr !== 0n || skonto !== 0n };
 }
 
+export const druckmaskeNr = (m?: RechnungDruckOptionen['druckmaske']): 1 | 2 | 3 | 4 | 5 => (m === 'zweizeilig' ? 2 : typeof m === 'number' && m >= 1 && m <= 5 ? m : 1);
+
 /** Projektinfovariablen für Textzeile und Endsummentext */
 export const PROJEKTINFO_VARIABLEN: Record<string, string> = {
   '{Vorhaben}': 'Bauvorhaben', '{LV}': 'LV-Code und Bezeichnung', '{Rechnung}': 'Rechnungsart und Nummer',
@@ -78,6 +85,8 @@ export const PROJEKTINFO_VARIABLEN: Record<string, string> = {
 };
 
 export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, optionen: RechnungDruckOptionen = {}): Promise<Buffer> {
+  const statusVorher = lv.abrechnung?.rechnungen.find((x) => x.nr === nr)?.status;
+  lv = mitDatenbasis(lv, optionen.datenbasis);
   const a = lv.abrechnung;
   const r = a?.rechnungen.find((x) => x.nr === nr);
   if (!a || !r) throw new Error(`Rechnung ${nr} nicht gefunden`);
@@ -85,8 +94,9 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
   const e = stand.rechnungen.find((x) => x.nr === nr)!;
   const idx = stand.rechnungen.findIndex((x) => x.nr === nr);
   const f = (v?: string, d = 2) => (v === undefined ? '' : formatDecimal(v, d));
-  const titel = `${optionen.rechnungsart?.trim() ? `${optionen.rechnungsart.trim()}${r.art === 'schluss' ? '' : ` Nr. ${r.nr}`}` : r.art === 'schluss' ? 'Schlussrechnung' : `${r.nr}. Teilrechnung`}${r.status === 'geprueft' ? ' – geprüft' : ''}`;
-  const ohnePreis = !!optionen.preiseUnterdruecken;
+  const titel = `${optionen.rechnungsart?.trim() ? `${optionen.rechnungsart.trim()}${r.art === 'schluss' ? '' : ` Nr. ${r.nr}`}` : r.art === 'schluss' ? 'Schlussrechnung' : `${r.nr}. Teilrechnung`}${statusVorher === 'geprueft' ? ' – geprüft' : ''}`;
+  // Preisunterdrückung nur in Layout 1 (wie im Original)
+  const ohnePreis = !!optionen.preiseUnterdruecken && druckmaskeNr(optionen.druckmaske) === 1;
   const dat = (d?: string) => (d ? d.split('-').reverse().join('.') : '');
   const variablen = (t?: string) => t?.trim() ? t.trim().replace(/\{(Vorhaben|LV|Rechnung|Datum|LeistungBis|RechnungsnummerAN)\}/g, (_, k: string) => ({
     Vorhaben: lv.kenndaten.vorhaben ?? '', LV: [lv.kenndaten.lvCode, lv.kenndaten.lvBezeichnung].filter(Boolean).join(' '),
@@ -130,40 +140,96 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
     aufbau.push(['Differenz Prüfung – Auftragnehmer', { text: f(e.differenzAn), alignment: 'right' }]);
   }
 
-  const zeilen: unknown[][] = [[
-    { text: 'Pos.-Nr.', bold: true }, { text: 'Kurztext', bold: true }, { text: 'EH', bold: true },
-    { text: 'EP', bold: true, alignment: 'right' }, { text: 'Auftrag', bold: true, alignment: 'right' },
-    { text: 'bisher', bold: true, alignment: 'right' }, { text: 'eingereicht', bold: true, alignment: 'right' },
-    { text: 'geprüft', bold: true, alignment: 'right' }, { text: 'Betrag kum.', bold: true, alignment: 'right' },
-  ]];
-  const zweizeilig = optionen.druckmaske === 'zweizeilig';
+  // Positionsliste in den fünf Druckmasken des Originals (Layout 1 einzeilig … Layout 5 mit Preisgleitung)
+  const maske = druckmaskeNr(optionen.druckmaske);
+  const basis = optionen.datenbasis ?? 'ueberarbeitung';
   const abstand = Math.max(0, Math.min(10, optionen.abstandMm ?? 0)) * 2.835;
   const langtexte = new Map<string, string>();
-  if (optionen.langtexte) for (const k of allePositionen(lv)) { const t = toPlainText(k.pos.langtext).trim(); if (t) langtexte.set(k.nr + (k.pos.mfv ?? ''), t); }
+  const posInfo = new Map<string, { lg: string; lo?: string; so?: string }>();
+  for (const k of allePositionen(lv)) {
+    const key = k.nr + (k.pos.mfv ?? '');
+    posInfo.set(key, { lg: k.lg.nr, lo: k.pos.preisanteilLohn, so: k.pos.preisanteilSonstiges });
+    if (optionen.langtexte) { const t = toPlainText(k.pos.langtext).trim(); if (t) langtexte.set(key, t); }
+  }
+  const fs = 7.5;
+  const zelle = (text: string, x: Record<string, unknown> = {}) => ({ text, fontSize: fs, ...x });
+  const rechts = (text: string, x: Record<string, unknown> = {}) => zelle(text, { alignment: 'right', ...x });
+  const durch = (text: string) => rechts(text, { decoration: 'lineThrough', color: '#6b7280' });
+  const leer = () => zelle('');
+  const zeilen: unknown[][] = [maske === 5 ? [
+    zelle('Pos.-Nr.', { bold: true }), zelle('Kurztext / Menge', { bold: true }), rechts('Lohn', { bold: true }), leer(), rechts('Sonstiges', { bold: true }), rechts('Gesamt / IGr', { bold: true }),
+  ] : [
+    zelle('Pos.-Nr.', { bold: true }), zelle('Kurztext', { bold: true }), rechts('Menge', { bold: true }), zelle('EH', { bold: true }),
+    rechts(ohnePreis ? '' : 'EP', { bold: true }), rechts(ohnePreis ? '' : 'Betrag', { bold: true }),
+  ]];
   const fehlende: string[] = [];
+  const sc2 = (v?: string) => toScaled(v ?? '0', 2);
+  let lgAktuell: string | undefined, lgSumme = 0n, lgOriginal = 0n, lgKorrigiert = false;
+  const lgAbschluss = () => {
+    if (lgAktuell === undefined) return;
+    const lg = lv.leistungsgruppen.find((x) => x.nr === lgAktuell);
+    zeilen.push([zelle(lgAktuell, { bold: true, margin: [0, 3, 0, 0] }), zelle(lg?.ueberschrift ?? '', { bold: true, margin: [0, 3, 0, 0] }), leer(), leer(), leer(), rechts(ohnePreis ? '' : f(fromScaled(lgSumme, 2)), { bold: true, margin: [0, 3, 0, 0] })]);
+    if (lgKorrigiert && basis === 'ueberarbeitung' && !ohnePreis) zeilen.push([leer(), leer(), leer(), leer(), leer(), durch(f(fromScaled(lgOriginal, 2)))]);
+  };
   for (const p of optionen.gliederung === 'lg' ? [] : stand.positionen) {
     const m = p.mengen[idx];
     if (m === undefined) continue;
+    const info = posInfo.get(p.key);
+    if (info && info.lg !== lgAktuell) {
+      lgAbschluss();
+      lgAktuell = info.lg; lgSumme = 0n; lgOriginal = 0n; lgKorrigiert = false;
+      zeilen.push([zelle(info.lg, { bold: true, margin: [0, 6, 0, 2] }), zelle(lv.leistungsgruppen.find((x) => x.nr === info.lg)?.ueberschrift ?? '', { bold: true, colSpan: 5, margin: [0, 6, 0, 2] }), {}, {}, {}, {}]);
+    }
     const rm = r.mengen[p.key];
-    if (rm && rm.geprueft === undefined && eingereichteMenge(r, p.key, lv) !== undefined) fehlende.push(p.nr);
-    const bisher = idx > 0 ? p.mengen[idx - 1] : undefined;
+    const ein = eingereichteMenge(r, p.key, lv);
+    if (rm && rm.geprueft === undefined && ein !== undefined) fehlende.push(p.nr);
+    const korrigiert = basis === 'ueberarbeitung' && ein !== undefined && toScaled(ein, 3) !== toScaled(m, 3);
     const ueber = p.auftragsmenge !== undefined && Number(m) > Number(p.auftragsmenge);
+    const ep = p.ep ?? '0';
+    const bet = betrag(m, ep);
+    lgSumme += sc2(bet);
+    lgOriginal += sc2(korrigiert ? betrag(ein!, ep) : bet);
+    if (korrigiert) lgKorrigiert = true;
     const nrText = `${p.nr}${p.nachtrag ? ` ${p.nachtrag}` : ''}`;
-    if (zweizeilig) zeilen.push([{ text: nrText, fontSize: 7, bold: true, margin: [0, abstand, 0, 0] }, { text: p.stichwort, fontSize: 7, colSpan: 8, margin: [0, abstand, 0, 0] }, {}, {}, {}, {}, {}, {}, {}]);
-    zeilen.push([
-      { text: zweizeilig ? '' : nrText, fontSize: 7, margin: [0, zweizeilig ? 0 : abstand, 0, 0] },
-      { text: zweizeilig ? '' : p.stichwort, fontSize: 7, margin: [0, zweizeilig ? 0 : abstand, 0, 0] },
-      { text: p.einheit ?? '', fontSize: 7 },
-      { text: ohnePreis ? '' : f(p.ep), alignment: 'right', fontSize: 7 },
-      { text: f(p.auftragsmenge, 3), alignment: 'right', fontSize: 7 },
-      { text: f(bisher, 3), alignment: 'right', fontSize: 7 },
-      { text: f(eingereichteMenge(r, p.key, lv), 3), alignment: 'right', fontSize: 7 },
-      { text: f(rm?.geprueft, 3), alignment: 'right', fontSize: 7, color: ueber ? '#b91c1c' : undefined },
-      { text: ohnePreis ? '' : f(betrag(m, p.ep ?? '0')), alignment: 'right', fontSize: 7 },
-    ]);
+    const top = { margin: [0, abstand + 2, 0, 0] };
+    const mengeZelle = rechts(f(m, 2), ueber ? { color: '#b91c1c' } : {});
+    const original = korrigiert ? [leer(), leer(), durch(f(ein, 2)), zelle(p.einheit ?? '', { decoration: 'lineThrough', color: '#6b7280' }), leer(), ohnePreis ? leer() : durch(f(betrag(ein!, ep)))] : undefined;
+    const lo = info?.lo, so = info?.so;
+    const anteile = (mitBetrag: boolean) => [
+      ...(lo !== undefined ? [[leer(), zelle(`Lo.: ${f(lo)}`, { alignment: 'right' }), mitBetrag ? rechts(f(betrag(m, lo))) : leer(), leer(), leer(), leer()]] : []),
+      ...(so !== undefined ? [[leer(), zelle(`So.: ${f(so)}`, { alignment: 'right' }), mitBetrag ? rechts(f(betrag(m, so))) : leer(), leer(), leer(), leer()]] : []),
+    ];
+    if (maske === 1) {
+      zeilen.push([zelle(nrText, top), zelle(p.stichwort, top), { ...mengeZelle, ...top }, zelle(p.einheit ?? '', top), rechts(ohnePreis ? '' : f(ep), top), rechts(ohnePreis ? '' : f(bet), top)]);
+      if (original) zeilen.push(original);
+    } else if (maske === 2) {
+      zeilen.push([zelle(nrText, top), zelle(p.stichwort, { ...top, colSpan: 5 }), {}, {}, {}, {}]);
+      zeilen.push([leer(), leer(), mengeZelle, zelle(p.einheit ?? ''), rechts(ohnePreis ? '' : f(ep)), rechts(ohnePreis ? '' : f(bet))]);
+      if (original) zeilen.push(original);
+    } else if (maske === 3 || maske === 4) {
+      zeilen.push([zelle(nrText, top), zelle(p.stichwort, { ...top, colSpan: 5 }), {}, {}, {}, {}]);
+      if (!ohnePreis) zeilen.push(...anteile(maske === 4));
+      zeilen.push([leer(), zelle(ohnePreis ? '' : `EP.: ${f(ep)}`, { alignment: 'right' }), mengeZelle, zelle(p.einheit ?? ''), leer(), rechts(ohnePreis ? '' : f(bet))]);
+      if (original) zeilen.push(original);
+    } else {
+      // Layout 5: Mengen je Preisperiode (Zuwachs je Abrechnungsperiode) mit Anteilen und Indexgruppe
+      const pg = a.preisgleitung;
+      const igr = pg ? indexFuerLg(pg, info?.lg ?? '')?.bezeichnung ?? '' : '';
+      zeilen.push([zelle(nrText, { ...top, bold: true }), zelle(p.stichwort, { ...top, bold: true, colSpan: 3 }), {}, {}, leer(), rechts(igr, top)]);
+      zeilen.push([leer(), zelle(`${f(ep)} / ${p.einheit ?? ''}`), rechts(lo !== undefined ? f(lo) : ''), leer(), rechts(so !== undefined ? f(so) : ''), leer()]);
+      for (let i = 0; i <= idx; i++) {
+        const kum = p.mengen[i], vor = i > 0 ? p.mengen[i - 1] : undefined;
+        if (kum === undefined) continue;
+        const zuw = fromScaled(toScaled(kum, 3) - toScaled(vor ?? '0', 3), 3);
+        if (toScaled(zuw, 3) === 0n) continue;
+        zeilen.push([zelle(`PP ${i + 1}`), zelle(`${f(zuw, 2)} ${p.einheit ?? ''}`), rechts(lo !== undefined ? f(betrag(zuw, lo)) : ''), leer(), rechts(so !== undefined ? f(betrag(zuw, so)) : ''), rechts(f(betrag(zuw, ep)))]);
+      }
+      zeilen.push([zelle('Summe', { bold: true }), zelle(`${f(m, 2)} ${p.einheit ?? ''}`), rechts(lo !== undefined ? f(betrag(m, lo)) : ''), leer(), rechts(so !== undefined ? f(betrag(m, so)) : ''), rechts(f(bet), { bold: true })]);
+    }
     const lt = langtexte.get(p.key);
-    if (lt) zeilen.push([{ text: '' }, { text: lt, fontSize: 6.5, color: '#374151', colSpan: 8 }, {}, {}, {}, {}, {}, {}, {}]);
+    if (lt) zeilen.push([leer(), zelle(lt, { fontSize: 6.5, color: '#374151', colSpan: 5 }), {}, {}, {}, {}]);
   }
+  lgAbschluss();
   const lgZeilen: unknown[][] = [[{ text: 'LG', bold: true }, { text: 'Bezeichnung', bold: true }, { text: 'Leistung kumuliert', bold: true, alignment: 'right' }, { text: 'davon diese Rechnung', bold: true, alignment: 'right' }]];
   if (optionen.gliederung === 'lg') {
     const vorher = idx > 0 ? stand.rechnungen[idx - 1]!.leistungJeLg : {};
@@ -234,8 +300,8 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
         { text: 'Leistung je Leistungsgruppe', bold: true, margin: [0, 6, 0, 4], pageBreak: 'before' },
         { table: { headerRows: 1, widths: [30, '*', 100, 100], body: lgZeilen }, layout: 'lightHorizontalLines' },
       ] : [
-        { text: 'Positionen (kumulierte Mengen)', bold: true, margin: [0, 6, 0, 4], pageBreak: 'before' },
-        { table: { headerRows: 1, widths: [48, '*', 22, 40, 42, 42, 46, 42, 52], body: zeilen }, layout: 'lightHorizontalLines' },
+        { text: `Positionen (kumulierte Mengen) · Layout ${maske}${basis === 'original' ? ' · Original' : basis === 'korrektur' ? ' · Korrektur' : ''}`, bold: true, margin: [0, 6, 0, 4], pageBreak: 'before' },
+        { table: { headerRows: 1, widths: [58, '*', 62, 26, 58, 70], body: zeilen }, layout: 'headerLineOnly' },
       ]),
       ...(optionen.fehlerprotokoll ? [
         { text: 'Fehlerprotokoll', bold: true, fontSize: 11, margin: [0, 6, 0, 4], pageBreak: 'before' },

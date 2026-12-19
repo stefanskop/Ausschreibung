@@ -9,7 +9,8 @@ import { api } from './api';
 interface Einstellung {
   gliederung: 'positionen' | 'lg';
   deckblatt: 'mit' | 'ohne' | 'nur';
-  maske: 'einzeilig' | 'zweizeilig';
+  maske: '1' | '2' | '3' | '4' | '5';
+  basis: 'original' | 'korrektur' | 'ueberarbeitung';
   briefkopf: 'keiner' | 'auftragnehmer' | 'auftraggeber';
   art: string;
   endsumme: string;
@@ -24,7 +25,7 @@ interface Einstellung {
   abz: 'bisherige' | 'zahlungen' | 'rechnungen' | 'keine';
 }
 const STANDARD: Einstellung = {
-  gliederung: 'positionen', deckblatt: 'mit', maske: 'einzeilig', briefkopf: 'keiner', art: '', endsumme: '', seite: '1',
+  gliederung: 'positionen', deckblatt: 'mit', maske: '1', basis: 'ueberarbeitung', briefkopf: 'keiner', art: '', endsumme: '', seite: '1',
   zs: true, zsSeite: false, ohnePreise: false, langtexte: false, fehler: false, onre: false, abstand: '0', abz: 'bisherige',
 };
 const SCHLUESSEL = 'ausschreibung.rechnungsdruck';
@@ -49,7 +50,12 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
   const rechnungen = [...(lv.abrechnung?.rechnungen ?? [])].sort((a, b) => a.nr - b.nr);
   const [nr, setNr] = useState(rechnungen.at(-1)?.nr ?? 0);
   const [e, setE] = useState<Einstellung>(() => {
-    try { return { ...STANDARD, ...JSON.parse(localStorage.getItem(SCHLUESSEL) ?? '{}') }; } catch { return STANDARD; }
+    try {
+      const g = { ...STANDARD, ...JSON.parse(localStorage.getItem(SCHLUESSEL) ?? '{}') } as Einstellung;
+      // ältere Einstellung (einzeilig/zweizeilig) auf Layout-Nummer umstellen
+      const m = String(g.maske);
+      return { ...g, maske: (m === 'zweizeilig' ? '2' : /^[1-5]$/.test(m) ? m : '1') as Einstellung['maske'] };
+    } catch { return STANDARD; }
   });
   const [rnr, setRnr] = useState('');
   const [text, setText] = useState('');
@@ -61,6 +67,9 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
   const set = <K extends keyof Einstellung>(k: K, v: Einstellung[K]) => setE({ ...e, [k]: v });
   const r = rechnungen.find((x) => x.nr === nr);
   const erg = useMemo(() => { try { return abrechnungsstand(lv).rechnungen.find((x) => x.nr === nr); } catch { return undefined; } }, [lv, nr]);
+  const mitPg = !!lv.abrechnung?.preisgleitung?.aktiv;
+  // Layout 5 nur mit Preisgleitung, Layouts 1–4 ohne (wie im Original)
+  const maske: Einstellung['maske'] = mitPg ? '5' : e.maske === '5' ? '1' : e.maske;
   const prozent = (v?: string) => (v ? formatDecimal(v, 2) : '');
 
   const url = (format: 'rechnung-pdf' | 'ebinterface' | 'onre') => {
@@ -70,7 +79,8 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
       if (e.gliederung === 'lg') q.set('gliederung', 'lg');
       if (e.deckblatt === 'nur') q.set('deckblatt', '1');
       if (e.deckblatt === 'ohne') q.set('kopfdaten', 'ohne');
-      if (e.maske === 'zweizeilig') q.set('maske', 'zweizeilig');
+      if (maske !== '1') q.set('maske', maske);
+      q.set('basis', e.basis);
       if (e.briefkopf !== 'keiner') q.set('briefkopf', e.briefkopf);
       if (e.art.trim()) q.set('art', e.art.trim());
       if (rnr.trim()) q.set('rnr', rnr.trim());
@@ -79,7 +89,7 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
       if (e.seite && e.seite !== '1') q.set('seite', e.seite);
       if (!e.zs) q.set('zs', '0');
       if (e.zsSeite) q.set('zsSeite', '1');
-      if (e.ohnePreise) q.set('ohnePreise', '1');
+      if (e.ohnePreise && maske === '1') q.set('ohnePreise', '1');
       if (e.langtexte) q.set('langtexte', '1');
       if (e.fehler) q.set('fehler', '1');
       if (e.abstand !== '0') q.set('abstand', e.abstand);
@@ -97,7 +107,7 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
     const nummer = rnr.trim();
     if (!nummer || !onGestellt) return true;
     const opt: RechnungSummenOptionen = {
-      abzueglich: e.abz, rechnungsnummer: nummer, ruecklassNachUstProzent: zahl(rnu), skonto: zahl(skonto),
+      abzueglich: e.abz, datenbasis: e.basis, rechnungsnummer: nummer, ruecklassNachUstProzent: zahl(rnu), skonto: zahl(skonto),
       korrekturen: korr.filter(([b]) => b.trim()).map(([b, u]) => ({ brutto: zahl(b)!, ust: zahl(u) })),
     };
     let s;
@@ -143,8 +153,9 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
               <label>Gliederung<select aria-label="Gliederung" value={e.gliederung} onChange={(ev) => set('gliederung', ev.target.value as Einstellung['gliederung'])}>
                 <option value="positionen">LV-Positionen</option><option value="lg">LV-Gruppen ohne Preisgleitung</option>
               </select></label>
-              <label>Druckmaske<select aria-label="Druckmaske" value={e.maske} onChange={(ev) => set('maske', ev.target.value as Einstellung['maske'])}>
-                <option value="einzeilig">Layout 1 - einzeilig</option><option value="zweizeilig">Layout 2 - zweizeilig</option>
+              <label>Druckmaske<select aria-label="Druckmaske" value={maske} disabled={mitPg} title={mitPg ? 'Mit Preisgleitung steht nur Layout 5 zur Verfügung' : undefined} onChange={(ev) => set('maske', ev.target.value as Einstellung['maske'])}>
+                {!mitPg && <><option value="1">Layout 1 - einzeilig</option><option value="2">Layout 2 - zweizeilig</option><option value="3">Layout 3 - mehrzeilig</option><option value="4">Layout 4 - mit EP Anteilen</option></>}
+                {mitPg && <option value="5">Layout 5 - mit Preisgleitung</option>}
               </select></label>
               <label>Deckblatt<select aria-label="Deckblatt" value={e.deckblatt} onChange={(ev) => set('deckblatt', ev.target.value as Einstellung['deckblatt'])}>
                 <option value="mit">A2063 Deckblatt mit Kopfdaten</option><option value="ohne">Deckblatt ohne Kopfdaten</option><option value="nur">nur Deckblatt</option>
@@ -224,14 +235,16 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
                 {haken('zsSeite', 'Zusammenstellung auf neue Seite', { eingerueckt: true, aus: !e.zs })}
                 {grau(<T t="frühere PP's zusammenfassen" i={0} />, 'Nur bei Preisgleitung mit mehreren Perioden je Rechnung')}
                 {grau('Doppelte Preisauszeichnung', 'Nur bei LV mit Zweitwährung')}
-                {haken('ohnePreise', 'Preise unterdrücken')}
+                {haken('ohnePreise', 'Preise unterdrücken', { aus: maske !== '1' })}
                 <div className="rd-luecke" />
                 {haken('fehler', 'Fehlerprotokoll')}
                 {grau('Export der Rechnung in FIBU-Sammeldatei', 'Keine Finanzbuchhaltung angebunden')}
                 {haken('onre', 'Export der Rechnung in ÖNORM A2063 Datenträger')}
                 {grau('Garantierte Mengen berücksichtigen', 'Keine garantierten Mengen im LV')}
                 <div className="rd-luecke" />
-                <label className="rd-haken"><span>Datenbasis</span><select aria-label="Datenbasis" disabled><option>Überarbeitung</option></select></label>
+                <label className="rd-haken"><span>Datenbasis</span><select aria-label="Datenbasis" value={e.basis} onChange={(ev) => set('basis', ev.target.value as Einstellung['basis'])}>
+                  <option value="original">Original</option><option value="korrektur">Korrektur</option><option value="ueberarbeitung">Überarbeitung</option>
+                </select></label>
                 <label className="rd-haken"><span>zus. Abstand vor Mengenposition</span><select aria-label="zus. Abstand vor Mengenposition" value={e.abstand} onChange={(ev) => set('abstand', ev.target.value)}>
                   {['0', '1', '2', '3', '5'].map((m) => <option key={m} value={m}>{m} mm</option>)}
                 </select></label>

@@ -164,10 +164,12 @@ export interface RechnungSummenOptionen {
   korrekturen?: { brutto: string; ust?: string }[];
   skonto?: string;
   abzueglich?: 'bisherige' | 'zahlungen' | 'rechnungen' | 'keine';
+  datenbasis?: 'original' | 'korrektur' | 'ueberarbeitung';
 }
 
 /** Summenblock einer Rechnung mit Zusatzzeilen und Angaben der Rechnungsverwaltung */
 export function rechnungSummen(lv: Leistungsverzeichnis, nr: number, optionen: RechnungSummenOptionen = {}): Summenblock & { mitBisherigen: boolean } {
+  lv = mitDatenbasis(lv, optionen.datenbasis);
   const e = abrechnungsstand(lv).rechnungen.find((x) => x.nr === nr);
   if (!e) throw new Error(`Rechnung ${nr} nicht gefunden`);
   const rv = lv.abrechnung?.rechnungsverwaltung;
@@ -185,3 +187,13 @@ export function rechnungSummen(lv: Leistungsverzeichnis, nr: number, optionen: R
   };
 }
 
+
+/**
+ * Datenbasis des Rechnungsdrucks: Original rechnet mit den eingereichten Mengen (AR), Korrektur und
+ * Überarbeitung mit den geprüften Mengen (Korrekturmengen, sonst AR). Ohne Angabe gilt der Prüfstatus der Rechnung.
+ */
+export function mitDatenbasis(lv: Leistungsverzeichnis, basis?: RechnungSummenOptionen['datenbasis']): Leistungsverzeichnis {
+  if (!basis || !lv.abrechnung) return lv;
+  const status = basis === 'original' ? 'eingereicht' as const : 'geprueft' as const;
+  return { ...lv, abrechnung: { ...lv.abrechnung, rechnungen: lv.abrechnung.rechnungen.map((r) => ({ ...r, status })) } };
+}

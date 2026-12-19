@@ -60,3 +60,23 @@ describe('Rechnungsverwaltung', () => {
     expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
   });
 });
+
+describe('Druckmasken und Datenbasis', () => {
+  it('Original rechnet mit AR-, Korrektur mit Korrekturmengen', () => {
+    const l = lv();
+    l.abrechnung!.rechnungen[0]!.mengen[P2] = { eingereicht: '100', geprueft: '90' };
+    expect(rechnungSummen(l, 1, { datenbasis: 'original' }).netto).toBe('10000.00');
+    expect(rechnungSummen(l, 1, { datenbasis: 'korrektur' }).netto).toBe('9000.00');
+    expect(rechnungSummen(l, 1, { datenbasis: 'ueberarbeitung' }).netto).toBe('9000.00');
+  });
+
+  it('alle fünf Layouts erzeugen ein PDF', async () => {
+    const l = lv();
+    for (const k of allePositionen(l)) if (positionsSchluessel(k.nr, k.pos.mfv) === P2) { k.pos.preisanteilLohn = '40'; k.pos.preisanteilSonstiges = '60'; }
+    l.abrechnung!.rechnungen[0]!.mengen[P2] = { eingereicht: '100', geprueft: '90' };
+    for (const druckmaske of [1, 2, 3, 4, 5] as const) {
+      const pdf = await exportRechnungPdf(l, 1, { druckmaske, datenbasis: 'ueberarbeitung', preiseUnterdruecken: druckmaske === 3 });
+      expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
+    }
+  });
+});
