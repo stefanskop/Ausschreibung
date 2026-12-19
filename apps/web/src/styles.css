@@ -1010,3 +1010,22 @@ tr.zs-og td { font-style: italic; }
 .vv-liste { max-height: 300px; min-height: 140px; overflow: auto; border: 1px solid #d4d4d4; }
 .vv-liste table { width: 100%; } .vv-liste tr { cursor: default; } .vv-liste tr.sel td { background: #0a64d6; color: #fff; }
 .vv-frage { display: flex; gap: 6px; align-items: center; padding: 6px 8px; border: 1px solid #e0c36c; background: #fff8e1; }
+
+/* Quick-Menü anpassen, Adresslisten */
+.qm-dialog { width: 720px; max-width: 97vw; height: auto; max-height: 90vh; }
+.qm-dialog header { display: flex; justify-content: space-between; }
+.qm-inhalt { padding: 8px 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 13px; overflow: auto; }
+.qm-liste { border: 1px solid #c9c9c9; background: #fff; min-height: 220px; max-height: 320px; overflow: auto; }
+.qm-liste > div { padding: 2px 6px; display: flex; align-items: center; gap: 6px; cursor: default; }
+.qm-liste > div.sel { background: #0a64d6; color: #fff; } .qm-liste > div.sel .muted { color: #dbe7fb; }
+.qm-liste .qm-text { flex: 1; }
+.qm-eintraege, .qm-optionen { display: flex; flex-direction: column; gap: 6px; }
+.qm-eintraege > label, .qm-optionen > label { display: grid; grid-template-columns: 150px 1fr; align-items: center; }
+.qm-felder { display: flex; flex-direction: column; gap: 6px; }
+.qm-felder label { display: flex; flex-direction: column; gap: 2px; }
+.qm-profil { margin-top: 8px; }
+.aufgabenleiste.ausgeblendet { width: 22px; min-width: 22px; padding: 0; align-items: center; }
+.qm-einblenden { margin-top: 6px; width: 20px; height: 20px; border: 1px solid #9a9a9a; background: linear-gradient(#fff, #e6e6e6); font-size: 11px; font-weight: 700; cursor: pointer; padding: 0; }
+.aufgabenleiste.symbolansicht ul { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 4px; }
+.aufgabenleiste.symbolansicht ul li button { flex-direction: column; text-align: center; height: 58px; justify-content: center; white-space: normal; font-size: 11px; line-height: 1.15; }
+.aufgabenleiste.symbolansicht ul li button .leiste-pfeil { font-size: 18px; margin: 0 0 2px; }

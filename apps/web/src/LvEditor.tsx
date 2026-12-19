@@ -62,7 +62,7 @@ import { RechnungDruckDialog } from './RechnungDruckDialog';
 import { RechnungsverwaltungDialog } from './RechnungsverwaltungDialog';
 import { VersionsverwaltungDialog } from './VersionsverwaltungDialog';
 import { DirektfakturaDialog, KurzansichtDialog } from './DirektfakturaDialog';
-import { gestellteRechnungEintragen } from '@ausschreibung/core';
+import { beteiligterLesen, gestellteRechnungEintragen } from '@ausschreibung/core';
 import { GruppierungDialog } from './GruppierungDialog';
 import { PreisspiegelDruckDialog } from './PreisspiegelDruckDialog';
 import { PrognoseErfassen } from './PrognoseErfassen';
@@ -184,6 +184,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
     setLvState(v);
   };
 
+  useEffect(() => { localStorage.setItem('ausschreibung.letztesLv', id); }, [id]);
   const neuLaden = useCallback(async () => {
     const s = await api.get(id);
     setLv(s.lv);
@@ -578,7 +579,8 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       ...(!istLb ? [ein('werkzeuge', 'Werkzeuge', zeige('werkzeuge'), ansicht === 'werkzeuge', 'Zusammenführen, Umrechnen, Listen, Teil-LV')] : []),
     ] },
     { id: 'verknuepfen', titel: 'Verknüpfen', symbol: '↱', eintraege: [
-      ein('links', 'Diverse Internetlinks', () => window.open('https://www.ris.bka.gv.at/', '_blank'), false, 'Rechtsinformationssystem des Bundes (Vergaberecht)'),
+      ein('links', 'Diverse Internetlinks', () => window.dispatchEvent(new CustomEvent('ausschreibung:adressliste', { detail: { art: 'internet' } })), false, 'Eigene Internetadressen verwalten und aufrufen'),
+      ein('mails', 'Diverse E-Mailadressen', () => window.dispatchEvent(new CustomEvent('ausschreibung:adressliste', { detail: { art: 'email', mail: lv.kenndaten.auftraggeber ? beteiligterLesen(lv.kenndaten.auftraggeber).email : undefined } })), false, 'Eigene E-Mail-Adressen verwalten, Nachricht erstellen'),
       ein('docx', 'Externe Textverarbeitung', () => exp('docx'), false, 'LV als Word-Datei öffnen'),
       ein('xlsx', 'Externe Tabellenkalkulation', () => exp('xlsx'), false, 'LV als Excel-Datei öffnen'),
       ...(!istLb ? [ein('gaeb', 'GAEB-Datenträger (DA 83)', () => exp('x83'))] : []),
