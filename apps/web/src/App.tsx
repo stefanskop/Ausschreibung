@@ -71,6 +71,18 @@ export function App() {
   const [pmFehler, setPmFehler] = useState<string | null>(null);
   /** In der Projektverwaltung markiertes LV: Ziel der Befehle in Ausschreiben/Abrechnen */
   const [auswahl, setAuswahlState] = useState<LvSummary | null>(null);
+  // Zum markierten Ausschreibungs-LV das Auftrags-/Angebots-LV desselben Bauvorhabens (für „Abrechnen“)
+  const [auftragZu, setAuftragZu] = useState<LvSummary | null>(null);
+  useEffect(() => {
+    setAuftragZu(null);
+    if (!auswahl || auswahl.art !== 'ausschreibungs-lv' || !auswahl.projektId) return;
+    let aktiv = true;
+    api.list(undefined, auswahl.projektId).then((l) => {
+      const a = l.filter((x) => x.art === 'angebots-lv').sort((x, y) => y.geaendertAm.localeCompare(x.geaendertAm))[0];
+      if (aktiv) setAuftragZu(a ?? null);
+    }).catch(() => undefined);
+    return () => { aktiv = false; };
+  }, [auswahl?.id, auswahl?.art, auswahl?.projektId]);
   const setAuswahl = (l: LvSummary | null) => { setAuswahlState(l); if (l) localStorage.setItem('ausschreibung.auswahl', l.id); };
   const [oeffnenDialog, setOeffnenDialog] = useState(false);
   /** „Neues Projekt“ wie im Original: neues LV anlegen und gleich die Allgemeinen Projektdaten öffnen */
@@ -206,7 +218,7 @@ export function App() {
           </header>
           <div className="mit-leiste">
           <Aufgabenleiste schluessel="start" gruppen={startLeiste({
-            seite, auswahl, benutzer, anmeldungAktiv: status.anmeldungAktiv,
+            seite, auswahl, auftragZu, benutzer, anmeldungAktiv: status.anmeldungAktiv,
             setSeite: (s) => setSeite(s as Seite), neuesProjekt: () => void neuesProjekt(), oeffnen: () => setOeffnenDialog(true),
             abmelden: status.anmeldungAktiv ? async () => { await api.abmelden(); laden(); } : undefined,
           })} />
@@ -252,17 +264,27 @@ const FENSTER_TITEL: Record<string, string> = {
  * (Ausschreiben, Abrechnen, Verwalten, Verknüpfen). Befehle, die ein Projekt brauchen, öffnen das
  * markierte LV gleich in der gewählten Ansicht.
  */
-function startLeiste({ seite, auswahl, benutzer, anmeldungAktiv, setSeite, abmelden, neuesProjekt, oeffnen }: {
-  seite: Seite; auswahl: LvSummary | null; benutzer: Benutzer | null; anmeldungAktiv: boolean;
+function startLeiste({ seite, auswahl, auftragZu, benutzer, anmeldungAktiv, setSeite, abmelden, neuesProjekt, oeffnen }: {
+  seite: Seite; auswahl: LvSummary | null; auftragZu: LvSummary | null; benutzer: Benutzer | null; anmeldungAktiv: boolean;
   setSeite: (s: Seite) => void; abmelden?: () => void; neuesProjekt: () => void; oeffnen: () => void;
 }) {
   const darf = darfBearbeiten(benutzer);
   const ohne = 'Zuerst in der Projektverwaltung ein Leistungsverzeichnis markieren';
-  const lvEin = (id: string, text: string, start: string, art?: LvSummary['art'], titel?: string): LeistenEintrag => ({
-    id, text, gesperrt: !auswahl || (!!art && auswahl.art !== art),
-    titel: !auswahl ? ohne : art && auswahl.art !== art ? `Nur bei ${art === 'angebots-lv' ? 'Angebots-LV (Abrechnung)' : 'Ausschreibungs-LV'}` : titel,
-    onClick: () => auswahl && setSeite({ typ: 'lv', id: auswahl.id, start }),
-  });
+  const lvEin = (id: string, text: string, start: string, art?: LvSummary['art'], titel?: string): LeistenEintrag => {
+    // Abrechnen bei markiertem Ausschreibungs-LV: das Auftrags-LV desselben Bauvorhabens öffnen
+    const ziel = auswahl && art === 'angebots-lv' && auswahl.art !== art && auftragZu ? auftragZu : auswahl;
+    const passt = !!ziel && (!art || ziel.art === art);
+    return {
+      id, text, gesperrt: !passt,
+      titel: !auswahl ? ohne
+        : ziel !== auswahl && ziel ? `Öffnet das Auftrags-LV ${ziel.lvCode ?? ''} ${ziel.lvBezeichnung ?? ''} dieses Bauvorhabens`.replace(/\s+/g, ' ')
+        : !passt ? (art === 'angebots-lv'
+          ? 'Abgerechnet wird im Auftrags-/Angebots-LV: im Ausschreibungs-LV unter Vergabe „Auftrags-LV erstellen“ oder ein Angebots-LV einlesen und markieren'
+          : 'Nur bei Ausschreibungs-LV')
+        : titel,
+      onClick: () => ziel && setSeite({ typ: 'lv', id: ziel.id, start }),
+    };
+  };
   const ein = (id: string, text: string, onClick: () => void, aktiv = false, titel?: string, gesperrt = false): LeistenEintrag => ({ id, text, onClick, aktiv, titel, gesperrt });
   const nichtUnterstuetzt = (id: string, text: string) => ein(id, text, () => {}, false, 'Altformat ÖNORM B 2063 wird nicht unterstützt (ersetzt durch A 2063)', true);
   const start = (a: StartAktion, tab: StartTab = 'lv') => () => { setSeite({ typ: 'start', tab }); startAktion(a); };
