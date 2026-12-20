@@ -133,7 +133,9 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
   const zeilen = useMemo(() => {
     const q = suche.trim().toLowerCase();
     if (q) {
-      const treffer = baum.filter((z) => z.art === 'pos' && `${z.nr} ${z.text}`.toLowerCase().includes(q));
+      // Nummernsuche (z.B. „0102“) vom Anfang der Positionsnummer, sonst Volltext in Nummer und Kurztext
+      const nachNr = /^[0-9][0-9a-z]*$/.test(q);
+      const treffer = baum.filter((z) => z.art === 'pos' && (nachNr ? z.nr.toLowerCase().startsWith(q) : `${z.nr} ${z.text}`.toLowerCase().includes(q)));
       const ids = new Set(treffer.flatMap((z) => z.eltern));
       return baum.filter((z) => (z.art === 'pos' ? treffer.includes(z) : ids.has(z.id) || (z.art === 'gp' && treffer.some((t) => t.art === 'pos' && t.gtId === z.id)))).slice(0, 3000);
     }

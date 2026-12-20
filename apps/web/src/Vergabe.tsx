@@ -294,7 +294,7 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
           <div className="row center">
             <label className="inline">Vorgeschlagener Bieter
               <select disabled={!schreibrecht} value={vorschlag} onChange={(e) => vergabeAendern((x) => { x.vorschlagBieterId = e.target.value; })}>
-                {ps.bieter.filter((b) => b.rang).map((b) => <option key={b.bieterId} value={b.bieterId}>{b.rang}. {b.name} – {formatDecimal(b.netto)} EUR</option>)}
+                {ps.bieter.filter((b) => b.rang).sort((a, b) => a.rang! - b.rang!).map((b) => <option key={b.bieterId} value={b.bieterId}>{b.rang}. {b.name} – {formatDecimal(b.netto)} EUR</option>)}
               </select>
             </label>
             {vorschlag !== bester.bieterId && vorschlag !== bestbieterId && <span className="warn small">Nicht der Billigstbieter – bitte Begründung im Vergabevermerk festhalten.</span>}

@@ -43,7 +43,7 @@ export function AufmassVerzeichnis({ lv, schreibrecht, mutate, meldung, onOeffne
   const b = blaetter[Math.min(akt, blaetter.length - 1)];
 
   const aendern = (id: string, fn: (x: Aufmassblatt) => void) => mutate((d) => { const x = d.abrechnung?.aufmassblaetter?.find((y) => y.id === id); if (x) fn(x); });
-  const neu = () => { let i = 0; if (mutate((d) => { neuesAufmassblatt(d, { bauteil: b?.bauteil, lz: b?.lz }); i = d.abrechnung!.aufmassblaetter!.length - 1; })) setAkt(i); };
+  const neu = () => { let i = 0; if (mutate((d) => { neuesAufmassblatt(d, { bauteil: b?.bauteil, lz: b?.lz, rechnungNr: b && !b.abgrenzung ? b.rechnungNr : rechnungen.at(-1)?.nr }); i = d.abrechnung!.aufmassblaetter!.length - 1; })) setAkt(i); };
   const loeschen = () => {
     const ids = markiert.size ? [...markiert] : b ? [b.id] : [];
     if (!ids.length) return;
