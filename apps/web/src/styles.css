@@ -1041,3 +1041,5 @@ tr.zs-og td { font-style: italic; }
 .er-felder .er-haken { display: flex; gap: 6px; }
 .er-log { font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; border: 1px solid #d4d4d4; padding: 6px; min-height: 260px; background: #fff; }
 body.spalte-ziehen, body.spalte-ziehen * { cursor: col-resize !important; user-select: none; }
+.neues-projekt .stack > label { display: grid; grid-template-columns: 170px 1fr; align-items: center; gap: 8px; }
+.neues-projekt .stack > label > input, .neues-projekt .stack > label > select { width: 100%; }

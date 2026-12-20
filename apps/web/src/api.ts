@@ -205,7 +205,7 @@ export const api = {
   versionWiederherstellen: (id: string, vid: string) => post(`/api/lvs/${id}/versionen/${vid}/wiederherstellen`).then(json<StoredLv & { gesichertAls: string }>),
   versionKopieren: (id: string, vid: string) => post(`/api/lvs/${id}/versionen/${vid}/kopieren`).then(json<StoredLv>),
   versionLoeschen: (id: string, vid: string) => post(`/api/lvs/${id}/versionen/${vid}`, undefined, 'DELETE').then((r) => { if (!r.ok) throw new ApiError(`Fehler ${r.status}`, r.status, {}); }),
-  create: (data: { lvCode?: string; vorhaben?: string; lvBezeichnung?: string; projektId?: string }) => post('/api/lvs', data).then(json<StoredLv>),
+  create: (data: { lvCode?: string; vorhaben?: string; lvBezeichnung?: string; projektId?: string; stammId?: string; art?: 'ausschreibungs-lv' | 'angebots-lv' }) => post('/api/lvs', data).then(json<StoredLv>),
   importFile: (file: File, projekt?: string) =>
     fetch(`/api/lvs/import?antwort=kurz&dateiname=${encodeURIComponent(file.name)}${projekt ? `&projekt=${encodeURIComponent(projekt)}` : ''}`, {
       method: 'POST',

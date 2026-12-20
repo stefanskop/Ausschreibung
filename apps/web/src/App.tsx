@@ -1,4 +1,5 @@
 import { qmLesen } from './QuickMenue';
+import { NeuesProjektDialog } from './NeuesProjektDialog';
 import { Aufgabenleiste, Menuezeile, Titelzeile, type LeistenEintrag } from './Aufgabenleiste';
 import { MobilAufmass } from './MobilAufmass';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -86,11 +87,8 @@ export function App() {
   const setAuswahl = (l: LvSummary | null) => { setAuswahlState(l); if (l) localStorage.setItem('ausschreibung.auswahl', l.id); };
   const [oeffnenDialog, setOeffnenDialog] = useState(false);
   /** „Neues Projekt“ wie im Original: neues LV anlegen und gleich die Allgemeinen Projektdaten öffnen */
-  const neuesProjekt = async () => {
-    const f = localStorage.getItem('ausschreibung.projektfilter');
-    const s = await api.create({ lvCode: '01', vorhaben: 'Neues Bauvorhaben', lvBezeichnung: 'Neues LV', projektId: f && f !== '-' ? f : undefined });
-    setSeite({ typ: 'lv', id: s.lv.id, start: 'projektdaten' });
-  };
+  const [neuDialog, setNeuDialog] = useState(false);
+  const neuesProjekt = async () => setNeuDialog(true);
 
   const laden = () => api.status().then(setStatus).catch(() => setStatus({ anmeldungAktiv: false, einrichtungNoetig: false, benutzer: null }));
   useEffect(() => { laden(); }, []);
@@ -249,6 +247,8 @@ export function App() {
           </div>
         </div>
       )}
+      {neuDialog && <NeuesProjektDialog projektId={(() => { const f = localStorage.getItem('ausschreibung.projektfilter'); return f && f !== '-' ? f : undefined; })()}
+        onClose={() => setNeuDialog(false)} onAngelegt={(id) => { setNeuDialog(false); setSeite({ typ: 'lv', id, start: 'projektdaten' }); }} />}
       {oeffnenDialog && <ProjektOeffnenDialog onClose={() => setOeffnenDialog(false)} onOeffnen={(id) => { setOeffnenDialog(false); setSeite({ typ: 'lv', id }); }} />}
     </BenutzerContext.Provider>
   );

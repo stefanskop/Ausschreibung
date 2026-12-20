@@ -72,7 +72,7 @@ import { exportEbInterface, type EbPartei, type EbUeberschreibungen } from '@aus
 import { exportAngebotsbuchXlsx, exportControllingXlsx, exportNuPreisspiegelXlsx, exportStundenvorgabeXlsx, exportVorgabeLvPdf, exportVorgabescheinePdf, exportDeckungsbeitragXlsx } from '@ausschreibung/core/export/unternehmer';
 import { angebotsbuchEintrag, angebotsbuchTermine, haftbriefEintraege, haftbriefTermine, kalenderIcs, type AngebotsbuchEintrag, type HaftbriefEintrag } from '@ausschreibung/core';
 import { exportLvVergleichPdf, exportLvVergleichXlsx, exportNachtragshistoriePdf, exportTopsXlsx, exportUebersetzungXlsx, uebersetzungAusXlsx } from '@ausschreibung/core/export/werkzeuge';
-import { lbNummernVon, mengenbasisAus, datentraegerPruefen, exportOnre, lvAusOnre, lvInZweitsprache, onreLesen, teilLv } from '@ausschreibung/core';
+import { lbNummernVon, lvAusStamm, mengenbasisAus, datentraegerPruefen, exportOnre, lvAusOnre, lvInZweitsprache, onreLesen, teilLv } from '@ausschreibung/core';
 import { csvZeilen, lvAusCsv, lvAusXlsx, zeilenAusXlsx } from '@ausschreibung/core/tabelle-import';
 import { datanormLesen, datanormText, preislisteAusZeilen, type K3Satz, type Preisliste, type StammdatenArt } from '@ausschreibung/core';
 import { STAMMDATEN_ARTEN, type StammdatenDokument, type StammdatenRepository } from './stammdaten-repository.js';
@@ -850,10 +850,16 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     lv.mandantId = p ? p.mandantId : mandantVon(req);
   };
 
-  app.post<{ Body: { lvCode?: string; vorhaben?: string; lvBezeichnung?: string; projektId?: string; externeId?: string } }>('/api/lvs', async (req, reply) => {
+  app.post<{ Body: { lvCode?: string; vorhaben?: string; lvBezeichnung?: string; projektId?: string; externeId?: string; stammId?: string; art?: 'ausschreibungs-lv' | 'angebots-lv' } }>('/api/lvs', async (req, reply) => {
     if (!erlaubt(req, reply, 'bearbeiter')) return;
-    const { projektId, externeId, ...init } = req.body ?? {};
-    const lv = createLv(init);
+    const { projektId, externeId, stammId, art, ...init } = req.body ?? {};
+    let lv = createLv(init);
+    if (stammId) {
+      // Neues Projekt mit den Grundeinstellungen eines Stammprojekts
+      const stamm = await repo.get(stammId).catch(() => undefined);
+      if (!stamm || !sieht(req, stamm.lv)) return reply.code(404).send({ fehler: 'Stammprojekt nicht gefunden' });
+      lv = lvAusStamm(stamm.lv, { ...init, art });
+    } else if (art === 'angebots-lv') lv.art = art;
     if (externeId?.trim()) lv.externeId = externeId.trim();
     await zuordnen(req, lv, projektId);
     return reply.code(201).send(await repo.save(lv, undefined, bearbeiter(req)));
