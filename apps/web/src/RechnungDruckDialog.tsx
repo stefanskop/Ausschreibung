@@ -129,11 +129,12 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
     try { s = rechnungSummen(lv, nr, opt); } catch { return true; }
     return onGestellt({ nr: nummer, art: e.art.trim() || (r?.art === 'schluss' ? 'Schlussrechnung' : 'Teilrechnung'), datum: r?.datum ?? new Date().toISOString().slice(0, 10), netto: s.netto, brutto: s.brutto, rechnungNr: nr, automatisch: true });
   };
-  const bildschirm = async () => {
+  const bildschirm = async (): Promise<boolean> => {
     const w = window.open('', '_blank');
-    if (!(await eintragen())) { w?.close(); return; }
+    if (!(await eintragen())) { w?.close(); return false; }
     if (w) w.location.href = url('rechnung-pdf'); else window.open(url('rechnung-pdf'), '_blank');
     zusatzExporte(); onClose();
+    return true;
   };
   const drucker = async () => {
     if (!(await eintragen())) return;
@@ -273,7 +274,7 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
             <footer className="rd-knoepfe">
               <button className="btn primary" onClick={() => void bildschirm()}><T t="Bildschirm" i={0} /></button>
               <button className="btn" onClick={() => void drucker()}>Drucker</button>
-              <button className="btn" title="Rechnung als PDF erstellen und E-Rechnung (ebInterface) übertragen" onClick={() => { if (!onERechnung) { window.open(url('ebinterface'), '_blank'); return; } void bildschirm().then(() => onERechnung(nr, e.art)); }}>E-Rechnung</button>
+              <button className="btn" title="Rechnung als PDF erstellen und E-Rechnung (ebInterface) übertragen" onClick={() => { if (!onERechnung) { window.open(url('ebinterface'), '_blank'); return; } void bildschirm().then((ok) => { if (ok) onERechnung(nr, e.art); }); }}>E-Rechnung</button>
               <button className="btn" onClick={onClose}><T t="Abbrechen" i={0} /></button>
             </footer>
           </div>

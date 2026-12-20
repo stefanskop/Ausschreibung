@@ -240,10 +240,12 @@ function imBereich(b: Aufmassblatt, bereiche: BlattAuswahl['bereiche']): boolean
 
 /** Blätter nach Auswahl; ohne `bisRechnung` alle (auch noch keinem Zeitraum zugeordnete) */
 export function blaetterAuswaehlen(lv: Leistungsverzeichnis, a: BlattAuswahl = {}): Aufmassblatt[] {
+  // Blätter ohne Abrechnungszeitraum gehören zur laufenden (jüngsten) Rechnung
+  const juengste = Math.max(0, ...(lv.abrechnung?.rechnungen ?? []).map((r) => r.nr));
   return aufmassblaetter(lv).filter((b) =>
     (a.umfang === 'nur-abgrenzung' ? !!b.abgrenzung : a.umfang === 'alle' || a.mitAbgrenzung || !b.abgrenzung)
     && imBereich(b, a.bereiche)
-    && (a.bisRechnung === undefined || (b.rechnungNr !== undefined && b.rechnungNr <= a.bisRechnung))
+    && (a.bisRechnung === undefined || (b.rechnungNr !== undefined ? b.rechnungNr <= a.bisRechnung : a.bisRechnung >= juengste))
     && (a.bauteil === undefined || (b.bauteil ?? '') === a.bauteil)
     && (!a.blattIds || a.blattIds.includes(b.id)));
 }
