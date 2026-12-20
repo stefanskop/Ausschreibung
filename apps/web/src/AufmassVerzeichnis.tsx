@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSpaltenbreiten } from './spaltenbreiten';
 import { createPortal } from 'react-dom';
 import { Menuezeile } from './Aufgabenleiste';
 import { blaetterJePosition, blattKopieren, blattUmnummerieren, neuesAufmassblatt, type Aufmassblatt, type Leistungsverzeichnis } from '@ausschreibung/core';
@@ -27,6 +28,8 @@ const datum = (d?: string) => (d ? d.split('-').reverse().join('.') : '');
 
 export function AufmassVerzeichnis({ lv, schreibrecht, mutate, meldung, onOeffnen }: Props) {
   const blaetter = lv.abrechnung?.aufmassblaetter ?? [];
+  const tabelleBox = useRef<HTMLDivElement>(null);
+  useSpaltenbreiten(tabelleBox, 'aufmassverzeichnis');
   const rechnungen = [...(lv.abrechnung?.rechnungen ?? [])].sort((a, b) => a.nr - b.nr);
   const [register, setRegister] = useState<1 | 2>(1);
   const [akt, setAkt] = useState(0);
@@ -216,7 +219,7 @@ export function AufmassVerzeichnis({ lv, schreibrecht, mutate, meldung, onOeffne
       </div>
 
       {register === 1 && (
-        <div className="lvt-box">
+        <div className="lvt-box" ref={tabelleBox}>
           <table className="lvt ambv-tabelle">
             <thead><tr>
               <th className="lvt-nr" /><th>AmblNr</th><th>Aufmaßblatt-Titel</th><th title="Bauteilcode">BC</th><th title="Leistungszeitraum">LZ</th><th title="Abrechnungszeitraum">AZ</th>
