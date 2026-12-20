@@ -5,7 +5,7 @@ import ExcelJS from 'exceljs';
 import type { Leistungsverzeichnis } from '../model.js';
 import { formatDecimal, fromScaled, toScaled } from '../util/decimal.js';
 import { mittellohn, positionsPreis } from '../kalkulation.js';
-import { positionsSchluessel, preisspiegel, type Mengenbasis, type Preisspiegel } from '../vergabe.js';
+import { MENGENBASEN, positionsSchluessel, preisspiegel, type Mengenbasis, type Preisspiegel } from '../vergabe.js';
 import { allePositionen } from '../lv-ops.js';
 import { pdfAusDefinition } from './pdf.js';
 import { abcAnalyse, identePositionen } from '../wertung.js';
@@ -278,7 +278,7 @@ export async function exportPreisspiegelPdf(lv: Leistungsverzeichnis, psOderOpt:
       ...(gi > 0 ? { pageBreak: 'before' } : {}),
     });
   });
-  content.push({ text: `Fett = billigster Einheitspreis. Markiert = Abweichung vom Median über ${formatDecimal(ps.grenzeProzent, 0)} % (rot höher, gelb niedriger) oder Preis 0.${ps.mengenbasis === 'prognose' ? ' Vergleichsmenge: Prognosemenge.' : ''}${o.fehlendePreise ? ` * = fehlender Preis ersetzt durch ${{ mittel: 'Mittelwert', billigst: 'Billigstpreis', hoechst: 'Höchstpreis' }[o.fehlendePreise]}.` : ''}${o.nachlaesseEinrechnen ? ' Nachlässe der Bieter in die Einheitspreise eingerechnet.' : ''}${teilauswahl ? ' Positionsauswahl: Gesamtsummen nicht gedruckt.' : ''}`, fontSize: 7, margin: [0, 8, 0, 0] });
+  content.push({ text: `Fett = billigster Einheitspreis. Markiert = Abweichung vom Median über ${formatDecimal(ps.grenzeProzent, 0)} % (rot höher, gelb niedriger) oder Preis 0.${ps.mengenbasis !== 'lv' ? ` Vergleichsmenge: ${MENGENBASEN.find((m) => m.wert === ps.mengenbasis)?.text ?? 'Prognosemenge'}.` : ''}${o.fehlendePreise ? ` * = fehlender Preis ersetzt durch ${{ mittel: 'Mittelwert', billigst: 'Billigstpreis', hoechst: 'Höchstpreis' }[o.fehlendePreise]}.` : ''}${o.nachlaesseEinrechnen ? ' Nachlässe der Bieter in die Einheitspreise eingerechnet.' : ''}${teilauswahl ? ' Positionsauswahl: Gesamtsummen nicht gedruckt.' : ''}`, fontSize: 7, margin: [0, 8, 0, 0] });
 
   return pdfAusDefinition({
     pageSize: 'A4',
