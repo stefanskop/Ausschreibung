@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { api, type FibuStatus } from './api';
 import {
   formatDecimal, HAFTBRIEF_ARTEN, haftbriefStatus, indexwerteEinlesen, leereAbrechnung, newId, normalizeDecimal,
   type Abrechnung as AbrechnungDaten, type HaftbriefArt, type Leistungsverzeichnis, type Preisgleitung, type Rechnungsangaben,
@@ -20,7 +21,7 @@ export function RechnungsEinstellungen({ lv, schreibrecht, mutate, meldung }: Pr
   const ro = !schreibrecht;
   const aendern = (fn: (x: AbrechnungDaten) => void) => mutate((d) => { d.abrechnung ??= leereAbrechnung(); fn(d.abrechnung); });
   const ang = a.rechnungsangaben ?? {};
-  const angSetzen = (feld: keyof Rechnungsangaben, wert: string) => aendern((x) => {
+  const angSetzen = (feld: Exclude<keyof Rechnungsangaben, 'infofelder'>, wert: string) => aendern((x) => {
     const r = (x.rechnungsangaben ??= {});
     const v = wert.trim();
     if (feld === 'zahlungszielTage' || feld === 'skontoTage') r[feld] = v ? Number(v) : undefined;
@@ -31,9 +32,14 @@ export function RechnungsEinstellungen({ lv, schreibrecht, mutate, meldung }: Pr
   const pgAendern = (fn: (p: Preisgleitung) => void) => aendern((x) => { x.preisgleitung ??= { aktiv: false, indizes: [], schwelleProzent: '2' }; fn(x.preisgleitung); });
   const [werteFuer, setWerteFuer] = useState<string | null>(null);
   const [werteText, setWerteText] = useState('');
+  const [fibu, setFibu] = useState<FibuStatus | null>(null);
+  useEffect(() => { api.fibu().then(setFibu).catch(() => setFibu(null)); }, []);
+  const fibuSetzen = (x: { rechnungsnummer?: string; maske?: string }) => api.fibuEinstellung(x).then((f) => { setFibu(f); meldung('FIBU-Einstellung gespeichert.'); }).catch((e: Error) => meldung(e.message, true));
+  const infofelder = ang.infofelder ?? [];
+  const infoAendern = (fn: (l: { bezeichnung: string; wert: string }[]) => void) => aendern((x) => { const r = (x.rechnungsangaben ??= {}); const l = (r.infofelder ??= []); fn(l); if (!l.length) delete r.infofelder; });
   const monate = [...new Set(pg.indizes.flatMap((i) => Object.keys(i.werte)))].sort();
 
-  const feld = (titel: string, k: keyof Rechnungsangaben, props: Record<string, unknown> = {}) => (
+  const feld = (titel: string, k: Exclude<keyof Rechnungsangaben, 'infofelder'>, props: Record<string, unknown> = {}) => (
     <label>{titel}<input disabled={ro} defaultValue={k === 'skontoProzent' ? komma(ang[k] as string | undefined) : (ang[k] as string | number | undefined) ?? ''} onBlur={(e) => angSetzen(k, e.target.value)} {...props} /></label>
   );
 
@@ -154,6 +160,39 @@ export function RechnungsEinstellungen({ lv, schreibrecht, mutate, meldung }: Pr
           )}
           {monate.length > 0 && <p className="muted small">Indexwerte vorhanden von {monate[0]} bis {monate.at(-1)}.</p>}
         </>}
+      </section>
+
+      <section>
+        <h3>FIBU-Schnittstelle</h3>
+        <p className="muted small">
+          Gestellte Rechnungen werden beim Rechnungsdruck („Export der Rechnung in FIBU-Sammeldatei“) in eine projektübergreifende XML-Datei geschrieben,
+          die das Buchhaltungsprogramm einliest und übernommene Rechnungen daraus löscht. Rechnungsnummer = Startwert bzw. zuletzt exportierte Nummer;
+          in der Maske markiert „X“ die hochzuzählenden Stellen (z.B. <span className="mono">____XXXX</span> für A94-<b>0001</b>/HB/01).
+        </p>
+        {fibu?.aktiv ? <>
+          <div className="row center">
+            <label className="inline">Rechnungsnummer<input key={`n${fibu.rechnungsnummer}`} className="w8" maxLength={20} aria-label="FIBU Rechnungsnummer" disabled={ro} defaultValue={fibu.rechnungsnummer} onBlur={(e) => e.target.value !== fibu.rechnungsnummer && fibuSetzen({ rechnungsnummer: e.target.value })} /></label>
+            <label className="inline">Maske für Serialisierung<input key={`m${fibu.maske}`} className="w8 mono" maxLength={20} aria-label="Maske für Serialisierung" disabled={ro} defaultValue={fibu.maske} onBlur={(e) => e.target.value !== fibu.maske && fibuSetzen({ maske: e.target.value })} /></label>
+            <span className="small">nächste: <b>{fibu.naechste || '–'}</b></span>
+            <span className="small">{fibu.offen.length} Rechnung(en) in der Datei</span>
+            <a className="btn small" href="/api/fibu/datei" download>Sammeldatei herunterladen</a>
+          </div>
+        </> : <p className="small">Am Server ist keine FIBU-Sammeldatei eingerichtet (Umgebungsvariable FIBU_DATEI, Standard DATA_DIR/fibu/Rechnungen.xml).</p>}
+        <h4>Infofelder dieses Projekts</h4>
+        <p className="muted small">Werden mit jeder Rechnung exportiert, z.B. Buchungssymbol, Fibumandant oder Kostenstelle.</p>
+        <table className="grid">
+          <thead><tr><th>Bezeichnung</th><th>Wert</th><th /></tr></thead>
+          <tbody>
+            {infofelder.map((f, i) => (
+              <tr key={`${i}-${infofelder.length}`}>
+                <td><input disabled={ro} aria-label={`Infofeld ${i + 1}`} defaultValue={f.bezeichnung} onBlur={(e) => infoAendern((l) => { l[i]!.bezeichnung = e.target.value.trim(); })} /></td>
+                <td><input disabled={ro} aria-label={`Infofeld-Wert ${i + 1}`} defaultValue={f.wert} onBlur={(e) => infoAendern((l) => { l[i]!.wert = e.target.value.trim(); })} /></td>
+                <td>{!ro && <button className="btn tiny danger" onClick={() => infoAendern((l) => { l.splice(i, 1); })}>×</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!ro && <button className="btn small" onClick={() => infoAendern((l) => { l.push({ bezeichnung: '', wert: '' }); })}>+ Infofeld</button>}
       </section>
 
       <section>

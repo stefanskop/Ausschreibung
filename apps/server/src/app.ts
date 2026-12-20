@@ -10,9 +10,12 @@ import fastifyStatic from '@fastify/static';
 import fastifyCookie from '@fastify/cookie';
 import fastifyCompress from '@fastify/compress';
 import { existsSync } from 'node:fs';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { unzipSync } from 'fflate';
 import {
+  fibuEintragen, fibuLesen, fibuRechnung, fibuSchreiben, inRechnungsverwaltung, naechsteRechnungsnummer, type FibuSammeldatei, type RechnungSummenOptionen,
   bimModellInfo,
   ifcLesenMitNetz,
   type BimModell,
@@ -113,6 +116,8 @@ export interface AppOptions {
   benutzer?: BenutzerService;
   /** Verzeichnis mit der gebauten Web-Oberfläche (optional) */
   webDir?: string;
+  /** Pfad der projektübergreifenden FIBU-Sammeldatei (XML); ohne = keine FIBU-Schnittstelle */
+  fibuDatei?: string;
   logger?: boolean;
   /** Cookies nur über HTTPS senden (hinter einem TLS-Proxy einschalten) */
   secureCookies?: boolean;
@@ -173,7 +178,7 @@ function projekteMitEreignissen(inner: ProjektRepository, melden: (e: Ereignis, 
 
 const EINZELPLATZ: Benutzer = { id: 'lokal', email: '', name: 'Lokal', rolle: 'admin', aktiv: true, mandantId: null };
 
-export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webhooks, webhookWartezeiten, einbettenErlaubt, pm, stammdaten, cookieSameSite = 'lax', benutzer: users, webDir, logger = false, secureCookies = false }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webhooks, webhookWartezeiten, einbettenErlaubt, pm, stammdaten, cookieSameSite = 'lax', benutzer: users, webDir, fibuDatei, logger = false, secureCookies = false }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger, bodyLimit: 100 * 1024 * 1024 });
   const versand = webhooks ? new WebhookVersand(webhooks, { wartezeiten: webhookWartezeiten, log: (m) => app.log.warn(m) }) : undefined;
   app.decorate('webhookVersand', versand);
@@ -1047,6 +1052,67 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     reply.code(404).send({ fehler: `Unbekannte Stammdatenart: ${art}` });
     return false;
   };
+  // --- FIBU-Schnittstelle: projektübergreifende XML-Sammeldatei ------------------------------
+  let fibuKette: Promise<unknown> = Promise.resolve();
+  const fibuLaden = async () => fibuLesen(fibuDatei ? await readFile(fibuDatei, 'utf8').catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return ''; throw e; }) : '');
+  const fibuSpeichern = async (d: FibuSammeldatei) => {
+    await mkdir(dirname(fibuDatei!), { recursive: true });
+    const tmp = `${fibuDatei}.${process.pid}.tmp`;
+    await writeFile(tmp, fibuSchreiben(d), 'utf8');
+    await rename(tmp, fibuDatei!);
+  };
+  /** Änderungen nacheinander ausführen (Datei wird gelesen, ergänzt und ersetzt) */
+  const fibuAendern = <T>(fn: () => Promise<T>): Promise<T> => { const p = fibuKette.then(fn, fn); fibuKette = p.catch(() => undefined); return p; };
+  const fibuStatus = (d: FibuSammeldatei) => ({ aktiv: !!fibuDatei, rechnungsnummer: d.rechnungsnummer, maske: d.maske, naechste: naechsteRechnungsnummer(d.rechnungsnummer, d.maske), offen: d.rechnungen.map((r) => r.rechnungsnummer) });
+  app.get('/api/fibu', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    if (!fibuDatei) return { aktiv: false, rechnungsnummer: '', maske: '', naechste: '', offen: [] };
+    try { return fibuStatus(await fibuLaden()); } catch (e) { return reply.code(500).send({ fehler: (e as Error).message }); }
+  });
+  app.put<{ Body: { rechnungsnummer?: string; maske?: string } }>('/api/fibu/einstellung', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    if (!fibuDatei) return reply.code(404).send({ fehler: 'Keine FIBU-Sammeldatei eingerichtet.' });
+    const t = (v: unknown) => (typeof v === 'string' ? v.slice(0, 20) : undefined);
+    return fibuAendern(async () => {
+      const d = await fibuLaden();
+      const neu = { ...d, rechnungsnummer: t(req.body?.rechnungsnummer) ?? d.rechnungsnummer, maske: t(req.body?.maske) ?? d.maske };
+      await fibuSpeichern(neu);
+      return fibuStatus(neu);
+    });
+  });
+  app.get('/api/fibu/datei', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    if (!fibuDatei) return reply.code(404).send({ fehler: 'Keine FIBU-Sammeldatei eingerichtet.' });
+    return reply.header('Content-Type', 'application/xml; charset=utf-8').header('Content-Disposition', 'attachment; filename="FIBU-Rechnungen.xml"').send(fibuSchreiben(await fibuLaden()));
+  });
+  app.post<{ Params: { id: string }; Body: RechnungSummenOptionen & { nr?: number; rechnungsnummer?: string } }>('/api/lvs/:id/fibu', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    if (!fibuDatei) return reply.code(404).send({ fehler: 'Keine FIBU-Sammeldatei eingerichtet.' });
+    const s = await laden(req.params.id, reply, req);
+    if (!s) return;
+    const b = req.body ?? {};
+    const rnr = typeof b.rechnungsnummer === 'string' ? b.rechnungsnummer.trim().slice(0, 20) : '';
+    if (!rnr) return reply.code(400).send({ fehler: 'Für den FIBU-Export ist eine Rechnungsnummer nötig.' });
+    if (inRechnungsverwaltung(s.lv, rnr)) return reply.code(409).send({ fehler: `Rechnung ${rnr} steht bereits in der Rechnungsverwaltung und wird nicht exportiert.` });
+    const betrag = (v: unknown) => (typeof v === 'string' && /^-?\d{1,12}([.,]\d{1,3})?$/.test(v.trim()) ? v.trim().replace(',', '.') : undefined);
+    const projekt = s.lv.projektId && projektRepo ? await projektRepo.get(s.lv.projektId).catch(() => undefined) : undefined;
+    try {
+      const r = fibuRechnung(s.lv, Number(b.nr), {
+        rechnungsnummer: rnr, dateiname: s.lv.kenndaten.lvBezeichnung ?? s.lv.id, projektnummer: projekt?.nummer, projektbezeichnung: projekt?.name,
+        abzueglich: b.abzueglich === 'zahlungen' || b.abzueglich === 'rechnungen' || b.abzueglich === 'keine' ? b.abzueglich : undefined,
+        datenbasis: b.datenbasis === 'original' || b.datenbasis === 'korrektur' || b.datenbasis === 'ueberarbeitung' ? b.datenbasis : undefined,
+        ruecklassNachUstProzent: betrag(b.ruecklassNachUstProzent), skonto: betrag(b.skonto),
+        korrekturen: Array.isArray(b.korrekturen) ? b.korrekturen.slice(0, 2).filter((k) => betrag(k?.brutto)).map((k) => ({ brutto: betrag(k.brutto)!, ust: betrag(k.ust) })) : undefined,
+      });
+      return await fibuAendern(async () => {
+        const neu = fibuEintragen(await fibuLaden(), r);
+        await fibuSpeichern(neu);
+        return { ...fibuStatus(neu), rechnung: r };
+      });
+    } catch (e) {
+      return reply.code(409).send({ fehler: (e as Error).message });
+    }
+  });
   // --- E-Rechnung: Übertragungsdialog (Änderungen gelten nur für diese Ausgabe) ---------------
   app.post<{ Params: { id: string }; Body: EbUeberschreibungen & { nr?: number } }>('/api/lvs/:id/erechnung', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;

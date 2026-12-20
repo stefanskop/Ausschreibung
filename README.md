@@ -168,6 +168,7 @@ Beim ersten Aufruf legen Sie im Browser das Administratorkonto an; weitere Benut
 Weitere Umgebungsvariablen: `PORT` (3000), `HOST` (127.0.0.1; für Zugriff im Netzwerk `0.0.0.0`),
 `DATA_DIR` (./data), `WEB_DIR` (../web/dist), `SECURE_COOKIES=1` (hinter HTTPS-Proxy),
 `ADMIN_EMAIL`/`ADMIN_PASSWORT`/`ADMIN_NAME` (Administrator automatisch anlegen).
+`FIBU_DATEI` (DATA_DIR/fibu/Rechnungen.xml; projektübergreifende FIBU-Sammeldatei, die das Buchhaltungsprogramm einliest).
 
 Anbindung an das Projektmanagement (`PM_URL`, `PM_ORIGIN`, …), API-Schlüssel, Webhooks und der
 Betrieb als Container auf der Synology: [docs/INTEGRATION.md](docs/INTEGRATION.md). Die Schnittstelle ist

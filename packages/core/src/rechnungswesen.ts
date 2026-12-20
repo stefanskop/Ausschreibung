@@ -92,6 +92,8 @@ export interface Rechnungsangaben {
   zahlungszielTage?: number;
   skontoProzent?: string;
   skontoTage?: number;
+  /** Frei belegbare Infofelder für die FIBU-Sammeldatei (z.B. Buchungssymbol, Fibumandant, Kostenstelle) */
+  infofelder?: { bezeichnung: string; wert: string }[];
 }
 
 export const monatVon = (datum?: string) => (datum && /^\d{4}-\d{2}/.test(datum) ? datum.slice(0, 7) : undefined);

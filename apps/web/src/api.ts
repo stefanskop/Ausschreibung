@@ -1,4 +1,4 @@
-import type { AngebotsbuchEintrag, HaftbriefEintrag, Artikel, Bauelement, Betriebsmittel, K3Satz, Lieferant, Lohntafel, Preisliste, BimModell, BimModellInfo, Bautagebuch, KontoAuswertung, Kostenplan, Kostenverfolgung, Partner, Projektkonto, Projektpartner, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht, UebernahmeOptionen, KostenEintrag } from '@ausschreibung/core';
+import type { AngebotsbuchEintrag, HaftbriefEintrag, Artikel, Bauelement, Betriebsmittel, K3Satz, Lieferant, Lohntafel, Preisliste, BimModell, BimModellInfo, Bautagebuch, KontoAuswertung, Kostenplan, Kostenverfolgung, Partner, Projektkonto, Projektpartner, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht, UebernahmeOptionen, KostenEintrag, RechnungSummenOptionen } from '@ausschreibung/core';
 
 export interface LvSummary {
   id: string;
@@ -118,6 +118,8 @@ export function zufallsId(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
+export interface FibuStatus { aktiv: boolean; rechnungsnummer: string; maske: string; naechste: string; offen: string[] }
+
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
@@ -192,6 +194,9 @@ export const api = {
   alsLeistungsbuch: (id: string, d: { kennung: string; bezeichnung: string; version?: string }) =>
     post(`/api/lvs/${id}/als-leistungsbuch`, d).then(json<StoredLv>),
   get: (id: string) => fetch(`/api/lvs/${id}`).then(json<StoredLv>),
+  fibu: () => fetch('/api/fibu').then(json<FibuStatus>),
+  fibuEinstellung: (e: { rechnungsnummer?: string; maske?: string }) => post('/api/fibu/einstellung', e, 'PUT').then(json<FibuStatus>),
+  fibuExport: (id: string, body: RechnungSummenOptionen & { nr: number; rechnungsnummer: string }) => post(`/api/lvs/${id}/fibu`, body).then(json<FibuStatus>),
   versionen: (id: string) => fetch(`/api/lvs/${id}/versionen`).then(json<LvVersion[]>),
   versionAufnehmen: (id: string, bezeichnung: string) => post(`/api/lvs/${id}/versionen`, { bezeichnung }).then(json<LvVersion>),
   versionWiederherstellen: (id: string, vid: string) => post(`/api/lvs/${id}/versionen/${vid}/wiederherstellen`).then(json<StoredLv & { gesichertAls: string }>),

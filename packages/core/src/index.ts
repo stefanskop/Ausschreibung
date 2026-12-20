@@ -34,6 +34,7 @@ export * from './wertung.js';
 export * from './aufmassblatt.js';
 export * from './rechnungswesen.js';
 export * from './preisperioden.js';
+export * from './fibu.js';
 export * from './rechnungsverwaltung.js';
 export * from './direktfaktura.js';
 export * from './lv-werkzeuge.js';

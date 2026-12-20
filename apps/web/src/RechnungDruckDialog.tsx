@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
-import { abrechnungsstand, formatDecimal, preisperiodenAktiv, rechnungSummen, type GestellteRechnung, type Leistungsverzeichnis, type RechnungSummenOptionen } from '@ausschreibung/core';
-import { api } from './api';
+import { useEffect, useMemo, useState } from 'react';
+import { abrechnungsstand, formatDecimal, inRechnungsverwaltung, preisperiodenAktiv, rechnungSummen, type GestellteRechnung, type Leistungsverzeichnis, type RechnungSummenOptionen } from '@ausschreibung/core';
+import { api, type FibuStatus } from './api';
 
 /**
  * „Rechnung drucken“ im Aufbau des Originals: oben Gliederung/Deckblatt/Druckmaske/Rechnungskopf, Kopfdaten,
@@ -23,11 +23,12 @@ interface Einstellung {
   onre: boolean;
   abstand: string;
   ppBuendeln: boolean;
+  fibu: boolean;
   abz: 'bisherige' | 'zahlungen' | 'rechnungen' | 'keine';
 }
 const STANDARD: Einstellung = {
   gliederung: 'positionen', deckblatt: 'mit', maske: '1', basis: 'ueberarbeitung', briefkopf: 'keiner', art: '', endsumme: '', seite: '1',
-  zs: true, zsSeite: false, ohnePreise: false, langtexte: false, fehler: false, onre: false, abstand: '0', ppBuendeln: true, abz: 'bisherige',
+  zs: true, zsSeite: false, ohnePreise: false, langtexte: false, fehler: false, onre: false, abstand: '0', ppBuendeln: true, fibu: false, abz: 'bisherige',
 };
 const SCHLUESSEL = 'ausschreibung.rechnungsdruck';
 const ARTEN = ['Teilrechnung', 'Teilschlussrechnung', 'Schlussrechnung', 'Abschlagsrechnung'];
@@ -67,6 +68,10 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
   const rv = lv.abrechnung?.rechnungsverwaltung;
   const [skonto, setSkonto] = useState(rv?.skontoBetrag ? formatDecimal(rv.skontoBetrag, 2) : '');
   const [popup, setPopup] = useState<'rechnungen' | 'variablen' | null>(null);
+  const [fibu, setFibu] = useState<FibuStatus | null>(null);
+  const [fehler, setFehler] = useState('');
+  useEffect(() => { api.fibu().then(setFibu).catch(() => setFibu(null)); }, []);
+  const fibuVerwaltet = inRechnungsverwaltung(lv, rnr);
   const set = <K extends keyof Einstellung>(k: K, v: Einstellung[K]) => setE({ ...e, [k]: v });
   const r = rechnungen.find((x) => x.nr === nr);
   const erg = useMemo(() => { try { return abrechnungsstand(lv).rechnungen.find((x) => x.nr === nr); } catch { return undefined; } }, [lv, nr]);
@@ -110,11 +115,16 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
   /** Ausdruck mit Nummer erzeugt bzw. aktualisiert den Eintrag in „Gestellte Rechnungen“ (der letzte Ausdruck gilt) */
   const eintragen = async (): Promise<boolean> => {
     const nummer = rnr.trim();
-    if (!nummer || !onGestellt) return true;
     const opt: RechnungSummenOptionen = {
       abzueglich: e.abz, datenbasis: e.basis, rechnungsnummer: nummer, ruecklassNachUstProzent: zahl(rnu), skonto: zahl(skonto),
       korrekturen: korr.filter(([b]) => b.trim()).map(([b, u]) => ({ brutto: zahl(b)!, ust: zahl(u) })),
     };
+    // FIBU-Sammeldatei: nur Rechnungen, die noch nicht in der Rechnungsverwaltung stehen (vor dem Eintrag dort)
+    if (e.fibu && fibu?.aktiv && !fibuVerwaltet) {
+      if (!nummer) { setFehler('Für den Export in die FIBU-Sammeldatei ist eine Rechnungsnummer nötig.'); return false; }
+      try { setFibu(await api.fibuExport(lv.id, { ...opt, nr, rechnungsnummer: nummer })); } catch (x) { setFehler((x as Error).message); return false; }
+    }
+    if (!nummer || !onGestellt) return true;
     let s;
     try { s = rechnungSummen(lv, nr, opt); } catch { return true; }
     return onGestellt({ nr: nummer, art: e.art.trim() || (r?.art === 'schluss' ? 'Schlussrechnung' : 'Teilrechnung'), datum: r?.datum ?? new Date().toISOString().slice(0, 10), netto: s.netto, brutto: s.brutto, rechnungNr: nr, automatisch: true });
@@ -136,7 +146,7 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
     onClose();
   };
   const befehl = (id: string) => { onClose(); window.dispatchEvent(new CustomEvent('lveditor:befehl', { detail: id })); };
-  const haken = (k: 'zs' | 'zsSeite' | 'ohnePreise' | 'fehler' | 'onre' | 'langtexte' | 'ppBuendeln', titel: React.ReactNode, opt: { eingerueckt?: boolean; aus?: boolean } = {}) => (
+  const haken = (k: 'zs' | 'zsSeite' | 'ohnePreise' | 'fehler' | 'onre' | 'langtexte' | 'ppBuendeln' | 'fibu', titel: React.ReactNode, opt: { eingerueckt?: boolean; aus?: boolean } = {}) => (
     <label className={`rd-haken${opt.eingerueckt ? ' rd-ein' : ''}${opt.aus ? ' aus' : ''}`}>
       <span>{titel}</span><input type="checkbox" disabled={opt.aus} checked={!opt.aus && e[k]} onChange={(ev) => set(k, ev.target.checked)} />
     </label>
@@ -179,6 +189,7 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
               <label>Rechnungsnummer<span className="rd-rnr">
                 <input aria-label="Rechnungsnummer" value={rnr} placeholder={r?.rechnungsNrAn ?? ''} onChange={(ev) => setRnr(ev.target.value)} />
                 <button className="btn" title="Rechnung auswählen" onClick={() => setPopup(popup === 'rechnungen' ? null : 'rechnungen')}>…</button>
+                {fibu?.aktiv && fibu.naechste && <button className="btn" title={`Neue Rechnungsnummer (${fibu.naechste})`} aria-label="Neue Rechnungsnummer" onClick={() => setRnr(fibu.naechste)}>+</button>}
               </span></label>
               <label className="rd-text">Textzeile<input aria-label="Textzeile" value={text} onChange={(ev) => setText(ev.target.value)} /></label>
               {popup === 'rechnungen' && <div className="rd-popup" role="listbox" aria-label="Rechnungen">
@@ -243,7 +254,9 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
                 {haken('ohnePreise', 'Preise unterdrücken', { aus: maske !== '1' })}
                 <div className="rd-luecke" />
                 {haken('fehler', 'Fehlerprotokoll')}
-                {grau('Export der Rechnung in FIBU-Sammeldatei', 'Keine Finanzbuchhaltung angebunden')}
+                {fibu?.aktiv
+                  ? <span title={fibuVerwaltet ? 'Rechnungen, die bereits in der Rechnungsverwaltung stehen, werden nicht exportiert' : 'Rechnung in die FIBU-Sammeldatei übernehmen'}>{haken('fibu', 'Export der Rechnung in FIBU-Sammeldatei', { aus: fibuVerwaltet })}</span>
+                  : grau('Export der Rechnung in FIBU-Sammeldatei', 'Keine FIBU-Sammeldatei eingerichtet')}
                 {haken('onre', 'Export der Rechnung in ÖNORM A2063 Datenträger')}
                 {grau('Garantierte Mengen berücksichtigen', 'Keine garantierten Mengen im LV')}
                 <div className="rd-luecke" />
@@ -256,6 +269,7 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
               </fieldset>
             </div>
             {dirty && <p className="warn small rd-warn">Gedruckt wird der zuletzt gespeicherte Stand.</p>}
+            {fehler && <p className="warn small rd-warn" role="alert">{fehler}</p>}
             <footer className="rd-knoepfe">
               <button className="btn primary" onClick={() => void bildschirm()}><T t="Bildschirm" i={0} /></button>
               <button className="btn" onClick={() => void drucker()}>Drucker</button>
