@@ -37,16 +37,16 @@ export function useSpaltenbreiten(box: RefObject<HTMLElement | null>, id: string
     document.head.appendChild(s);
     style.current = s;
     anwenden();
-    const el = box.current;
+    // Ereignisse am Dokument: die Tabelle darf später erscheinen (Register, Ladezustand)
     const amRand = (e: PointerEvent | MouseEvent) => {
       const th = (e.target as HTMLElement).closest('th') as HTMLTableCellElement | null;
-      if (!th || !el?.contains(th) || !kopfzellen().includes(th)) return undefined;
+      if (!th || !box.current?.contains(th) || !kopfzellen().includes(th)) return undefined;
       const r = th.getBoundingClientRect();
       return r.right - e.clientX <= RAND && r.right - e.clientX >= -2 ? th : undefined;
     };
     const bewegen = (e: PointerEvent) => {
       const th = (e.target as HTMLElement).closest('th');
-      if (th && el?.contains(th)) th.style.cursor = amRand(e) ? 'col-resize' : '';
+      if (th && box.current?.contains(th)) th.style.cursor = amRand(e) ? 'col-resize' : '';
     };
     const druecken = (e: PointerEvent) => {
       const th = amRand(e);
@@ -71,14 +71,14 @@ export function useSpaltenbreiten(box: RefObject<HTMLElement | null>, id: string
       breiten.current = rest; localStorage.setItem(KEY, JSON.stringify(rest)); anwenden();
     };
     const zurueck = (e: Event) => { if ((e as CustomEvent<string>).detail === id) { breiten.current = {}; localStorage.removeItem(KEY); anwenden(); } };
-    el?.addEventListener('pointermove', bewegen);
-    el?.addEventListener('pointerdown', druecken, true);
-    el?.addEventListener('dblclick', doppel, true);
+    document.addEventListener('pointermove', bewegen);
+    document.addEventListener('pointerdown', druecken, true);
+    document.addEventListener('dblclick', doppel, true);
     window.addEventListener('spaltenbreiten:zuruecksetzen', zurueck);
     return () => {
-      el?.removeEventListener('pointermove', bewegen);
-      el?.removeEventListener('pointerdown', druecken, true);
-      el?.removeEventListener('dblclick', doppel, true);
+      document.removeEventListener('pointermove', bewegen);
+      document.removeEventListener('pointerdown', druecken, true);
+      document.removeEventListener('dblclick', doppel, true);
       window.removeEventListener('spaltenbreiten:zuruecksetzen', zurueck);
       s.remove(); style.current = null;
     };

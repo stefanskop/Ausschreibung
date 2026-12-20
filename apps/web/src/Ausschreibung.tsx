@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSpaltenbreiten } from './spaltenbreiten';
 import { createPortal } from 'react-dom';
 import { Menuezeile } from './Aufgabenleiste';
 import {
@@ -59,6 +60,10 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
   const [suche, setSuche] = useState('');
   const [aktZeile, setAktZeile] = useState(0);
   const anker = useRef<number | null>(null);
+  const vorlagenBox = useRef<HTMLDivElement>(null);
+  const positionenBox = useRef<HTMLDivElement>(null);
+  useSpaltenbreiten(vorlagenBox, 'ausschreibung-vorlagen');
+  useSpaltenbreiten(positionenBox, 'ausschreibung-positionen');
   const [busy, setBusy] = useState(false);
   const [nurMarkierte, setNurMarkierte] = useState(false);
   const [langtextAn, setLangtextAn] = useState(false);
@@ -313,7 +318,7 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
 
       {register === 1 && (
         <div className="ausschr-inhalt">
-          <div className="lvt-box">
+          <div className="lvt-box" ref={vorlagenBox}>
             <table className="lvt">
               <thead><tr><th className="lvt-nr" /><th>Projekt</th><th>Art</th><th /></tr></thead>
               <tbody>
@@ -351,7 +356,7 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
           {!aktivId ? <p className="pad muted">Bitte zuerst im Register „1 - Vorlage“ ein Vorlageprojekt wählen.</p>
             : laedt || !vorlage ? <p className="pad muted">Vorlage wird geladen …</p> : (
             <div className={`ausschr-positionen${langtextAn ? ' mit-langtext' : ''}`}>
-            <div className="lvt-box" tabIndex={0} onKeyDown={tasten}>
+            <div className="lvt-box" ref={positionenBox} tabIndex={0} onKeyDown={tasten}>
               <table className="lvt ausschr-tabelle">
                 <thead><tr><th className="lvt-nr" /><th className="mitte">+/-</th><th className="lvt-posnr">Pos.Nr.</th><th>Kurztext</th><th className="lvt-gr">GR</th><th className="mitte">P</th><th className="num">LV-Menge</th><th>EH</th></tr></thead>
                 <tbody>
