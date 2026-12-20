@@ -1,4 +1,5 @@
 import { api } from './api';
+import { useSpaltenbreiten } from './spaltenbreiten';
 import { useMemo, useRef, useState } from 'react';
 import { FensterMenue } from './Aufgabenleiste';
 import {
@@ -29,6 +30,7 @@ export function BieterpreiseErfassen({ lv, schreibrecht, mutate, meldung, onBiet
   const posZeilen = useMemo(() => tab.map((z, i) => ({ z, i })).filter(({ z }) => z.art === 'pos' && z.pos?.einheit !== undefined), [tab]);
   const [akt, setAkt] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  useSpaltenbreiten(box, 'bieterpreise');
   const aktZeile = tab[akt];
   const ro = !schreibrecht || !bieterId;
   const mitAnteile = useMemo(() => posZeilen.some(({ z }) => z.pos?.preisanteilLohn !== undefined) || !!angebot && Object.values(angebot.preise).some((p) => p.preisanteilLohn !== undefined), [posZeilen, angebot]);

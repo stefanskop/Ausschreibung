@@ -46,7 +46,7 @@ import {
   type LbAuswahl,
   schutzVerletzung,
   abrechnungsmengenUebernehmen,
-  type UebernahmeOptionen, PROGNOSE_FELDER, prognoseVon } from '@ausschreibung/core';
+  type UebernahmeOptionen, PROGNOSE_FELDER, prognoseVon, zNummernKonflikte } from '@ausschreibung/core';
 import { api, ApiError, VERBINDUNG, type LvEvent, type LvSummary, type Projekt } from './api';
 import { RichTextView } from './RichTextView';
 import { RichTextEditor } from './RichTextEditor';
@@ -174,6 +174,16 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
 
   // Rückgängig/Wiederherstellen: unveränderliche Zustände in Stapeln
   const lvRef = useRef<Leistungsverzeichnis | null>(null);
+  // Nummern der Standard-Leistungsbücher: neue Z-Positionen dürfen sie nicht verwenden
+  const [lbNummern, setLbNummern] = useState<ReadonlySet<string>>();
+  useEffect(() => { api.lbNummern().then((r) => setLbNummern(new Set(r.nummern))).catch(() => setLbNummern(undefined)); }, [id]);
+  // Z-Positionen mit einer im Leistungsbuch vergebenen Nummer (z.B. nach Kurztextänderung einer Standardposition) melden
+  const zKonflikte = useMemo(() => (lv && lbNummern?.size && !istLb ? zNummernKonflikte(lv, lbNummern) : []), [lv, lbNummern, istLb]);
+  const zKonfliktSchluessel = zKonflikte.join(',');
+  useEffect(() => {
+    if (zKonflikte.length) setMeldung({ fehler: true, text: `${zKonflikte.length} frei formulierte Position(en) mit einer Nummer aus dem Standard-Leistungsbuch: ${zKonflikte.slice(0, 5).join(', ')}${zKonflikte.length > 5 ? ' …' : ''}. Bitte die ULG umnummerieren (Z-Positionen erhalten dabei freie Nummern).` });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zKonfliktSchluessel]);
   lvRef.current = lv;
   const vergangen = useRef<Leistungsverzeichnis[]>([]);
   const zukunft = useRef<Leistungsverzeichnis[]>([]);
@@ -376,12 +386,12 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
     if (!ablage) return setMeldung({ text: 'Die Zwischenablage ist leer.', fehler: true });
     if (!auswahl.ulg) return setMeldung({ text: 'Bitte zuerst links die Ziel-Unterleistungsgruppe auswählen.', fehler: true });
     let neu: string[] = [];
-    if (mutate((d) => { const f = findUlg(d, auswahl.ulg!); if (f) neu = einfuegen(f.ulg, ablage); })) {
+    if (mutate((d) => { const f = findUlg(d, auswahl.ulg!); if (f) neu = einfuegen(f.ulg, ablage, { lgNr: f.lg.nr, lbNummern }); })) {
       setMarkiert(new Set(neu));
       setPosId(neu[0] ?? null);
       setMeldung({ text: `${neu.length} Position(en) eingefügt.` });
     }
-  }, [auswahl.ulg, mutate]);
+  }, [auswahl.ulg, mutate, lbNummern]);
 
   const aktionLoeschen = useCallback(() => {
     const ids = markiert.size ? [...markiert] : posId ? [posId] : [];
@@ -1062,7 +1072,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
         <div className={`tabelle-layout${detailAn ? ' mit-detail' : ''}`}>
           <LvTabelle
             prognose={prognoseModus}
-            lv={lv} schreibrecht={schreibrecht} istLb={istLb} preisanteile={hatPreisanteile(lv)} mutate={mutate} posId={posId}
+            lv={lv} schreibrecht={schreibrecht} istLb={istLb} preisanteile={hatPreisanteile(lv)} mutate={mutate} posId={posId} lbNummern={istLb ? undefined : lbNummern}
             onAuswahl={(z, ulg) => { setPosId(z.art === 'pos' ? z.id : null); setMarkiert(new Set(z.art === 'pos' ? [z.id] : [])); setAuswahl(ulg ? { ulg } : {}); }}
             detail={detailAn} onDetail={() => { const n = !detailAn; setDetailAn(n); localStorage.setItem('ausschreibung.lvtabelle.detail', n ? '1' : '0'); }}
             rueckgaengig={rueckgaengig} wiederherstellen={wiederherstellen} kannRueck={!!vergangen.current.length} kannVor={!!zukunft.current.length}
@@ -1111,12 +1121,12 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
               {schreibrecht && <>
                 <button className="btn small" disabled={!ulgAktiv} title={ulgAktiv ? '' : 'Zuerst eine ULG auswählen'} onClick={() => {
                   let neu = '';
-                  mutate((d) => { const f = findUlg(d, auswahl.ulg!); if (f) neu = addPosition(f.ulg, istLb ? { menge: undefined, positionsart: undefined, leistungsteil: undefined, nichtAngeboten: undefined } : {}).pos.id; });
+                  mutate((d) => { const f = findUlg(d, auswahl.ulg!); if (f) neu = addPosition(f.ulg, istLb ? { menge: undefined, positionsart: undefined, leistungsteil: undefined, nichtAngeboten: undefined } : {}, istLb ? undefined : { lgNr: f.lg.nr, nummern: lbNummern }).pos.id; });
                   setTimeout(() => { setPosId(neu); setMarkiert(new Set([neu])); });
                 }}>+ Position</button>
                 <button className="btn small" disabled={!aktuell} onClick={() => {
                   let neu = '';
-                  mutate((d) => { const k = posId && findPosition(d, posId); if (k) neu = addFolgeposition(k.gt).id; });
+                  mutate((d) => { const k = posId && findPosition(d, posId); if (k) neu = addFolgeposition(k.gt, {}, istLb ? undefined : { praefix: `${k.lg.nr}${k.ulg.nr}${k.gt.nr}`, nummern: lbNummern }).id; });
                   setTimeout(() => { setPosId(neu); setMarkiert(new Set([neu])); });
                 }}>+ Folgeposition</button>
                 {!istLb && <>
@@ -1135,7 +1145,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
                 <button className="btn small" disabled={!anzahlMarkiert} onClick={() => { if (!gesperrt(ausgewaehlt())) setVerschiebenDialog(true); }}>Verschieben …</button>
                 <button className="btn small" disabled={!ulgAktiv} title="Frei formulierte Positionen der ULG lückenlos neu nummerieren" onClick={() => {
                   let z: Record<string, string> = {};
-                  if (mutate((d) => { const f = findUlg(d, auswahl.ulg!); if (f) z = umnummerieren(f.lg, f.ulg); })) {
+                  if (mutate((d) => { const f = findUlg(d, auswahl.ulg!); if (f) z = umnummerieren(f.lg, f.ulg, istLb ? undefined : lbNummern); })) {
                     const n = Object.keys(z).length;
                     setMeldung({ text: n ? `${n} Position(en) umnummeriert: ${Object.entries(z).slice(0, 6).map(([a, b]) => `${a}→${b}`).join(', ')}${n > 6 ? ' …' : ''}` : 'Keine Änderung nötig.' });
                   }

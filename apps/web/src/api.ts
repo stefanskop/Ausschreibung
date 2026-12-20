@@ -180,6 +180,9 @@ export const api = {
   benutzerAendern: (id: string, d: Partial<{ name: string; rolle: Rolle; aktiv: boolean; passwort: string; mandantId: string | null }>) =>
     post(`/api/benutzer/${id}`, d, 'PATCH').then(json<Benutzer>),
 
+  /** Belegte Grundtext- und Positionsnummern der Standard-Leistungsbücher (für Z-Positionen gesperrt) */
+  lbNummern: () => fetch('/api/leistungsbuecher/nummern').then(json<{ lbs: { id: string; lvCode?: string; vorhaben?: string }[]; nummern: string[] }>),
+
   list: (art?: 'leistungsbuch', projekt?: string) => {
     const q = new URLSearchParams();
     if (art) q.set('art', art);

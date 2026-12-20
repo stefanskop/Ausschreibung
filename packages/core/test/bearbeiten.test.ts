@@ -120,3 +120,30 @@ describe('ONLB-Export', () => {
     expect(exportOnlv(lv)).toContain('lvmenge');
   });
 });
+
+describe('Z-Positionen und Standard-Leistungsbuch', () => {
+  it('vergibt keine Nummern, die im Leistungsbuch belegt sind', async () => {
+    const { addFolgeposition, addPosition, einfuegen, kopieren, lbNummernVon, umnummerieren, zNummernKonflikte } = await import('../src/index.js');
+    const lv = { leistungsgruppen: [{ id: 'lg', nr: '10', ulgs: [{ id: 'u', nr: '01', grundtexte: [] as never[] }] }] } as never as import('../src/index.js').Leistungsverzeichnis;
+    const ulg = lv.leistungsgruppen[0]!.ulgs[0]!;
+    const lbNr = new Set(['100101', '100101A', '100101B', '100102', '100102A', '100103']);
+    // Standardposition aus dem LB
+    ulg.grundtexte.push({ id: 'g1', nr: '01', positionen: [{ id: 'p1', typ: 'folgeposition', ftnr: 'A', stichwort: 'Putz' }] } as never);
+    // Kopie: 02 und 03 sind im LB vergeben → 04
+    const neu = einfuegen(ulg, kopieren(lv, ['p1']), { lgNr: '10', lbNummern: lbNr });
+    const kopie = ulg.grundtexte.find((g) => g.positionen.some((p) => p.id === neu[0]))!;
+    expect(kopie.nr).toBe('04');
+    expect(kopie.positionen[0]!.herkunftskennzeichen).toBe('Z');
+    // neue Position nach der höchsten Nummer
+    expect(addPosition(ulg, {}, { lgNr: '10', nummern: lbNr }).gt.nr).toBe('05');
+    // Z-Folgeposition im Standard-Grundtext: A und B sind im LB vergeben → C
+    expect(addFolgeposition(ulg.grundtexte[0]!, {}, { praefix: '100101', nummern: lbNr }).ftnr).toBe('C');
+    // Konflikt erkennen und per Umnummerieren lösen
+    ulg.grundtexte.push({ id: 'gz', nr: '03', grundtext: { langtext: [], herkunftskennzeichen: 'Z' }, positionen: [{ id: 'pz', typ: 'folgeposition', ftnr: 'A', herkunftskennzeichen: 'Z', stichwort: 'Z' }] } as never);
+    expect(zNummernKonflikte(lv, lbNr)).toEqual(['100103A']);
+    umnummerieren(lv.leistungsgruppen[0]!, ulg, lbNr);
+    expect(zNummernKonflikte(lv, lbNr)).toEqual([]);
+    expect(ulg.grundtexte.map((g) => g.nr).every((nr) => nr === '01' || !lbNr.has(`1001${nr}`))).toBe(true);
+    expect(lbNummernVon(lv)).toContain('100101A');
+  });
+});
