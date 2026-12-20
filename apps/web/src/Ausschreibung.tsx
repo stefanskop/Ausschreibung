@@ -64,7 +64,11 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
   const [menueSlot, setMenueSlot] = useState<HTMLElement | null>(null);
   useEffect(() => { setMenueSlot(document.getElementById('fenster-menue')); }, []);
 
-  useEffect(() => { api.list().then((l) => setAlle(l.filter((x) => x.id !== lv.id))).catch(() => setAlle([])); }, [lv.id]);
+  useEffect(() => {
+    // Vorlagen: Leistungsbücher und Leistungsverzeichnisse (die LV-Liste enthält keine Leistungsbücher)
+    Promise.all([api.list('leistungsbuch').catch(() => []), api.list().catch(() => [])])
+      .then(([lbs, lvs]) => setAlle([...lbs, ...lvs].filter((x) => x.id !== lv.id)));
+  }, [lv.id]);
   useEffect(() => { localStorage.setItem(VORLAGEN, JSON.stringify(vorlagen)); }, [vorlagen]);
   useEffect(() => { localStorage.setItem(OPTIONEN, JSON.stringify(o)); }, [o]);
   useEffect(() => { if (!aktivId && vorlagen.length) setAktivId(vorlagen[0]!); }, [vorlagen, aktivId]);
@@ -287,6 +291,7 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
                   <td colSpan={3}>
                     <select value="" aria-label="Vorlageprojekt hinzufügen" onChange={(e) => { const id = e.target.value; if (!id) return; setVorlagen([...vorlagen.filter((x) => x !== id), id]); setAktivId(id); }}>
                       <option value="">– Vorlageprojekt hinzufügen –</option>
+                      {!alle.length && <option value="" disabled>Keine Vorlagen vorhanden</option>}
                       <optgroup label="Leistungsbücher">{alle.filter((a) => a.art === 'leistungsbuch').map((a) => <option key={a.id} value={a.id}>{lvName(a)}</option>)}</optgroup>
                       <optgroup label="Leistungsverzeichnisse">{alle.filter((a) => a.art !== 'leistungsbuch').map((a) => <option key={a.id} value={a.id}>{lvName(a)}</option>)}</optgroup>
                     </select>
