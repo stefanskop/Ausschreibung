@@ -410,3 +410,4 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - Ausschreibung › Positionen: Spalte P zeigt die Markierung (✓), Markieren auch per Doppelklick, Leertaste oder Eingabe eines Zeichens, Bereiche mit Umschalt+Klick bzw. zweitem F6; „Positionen übernehmen“ ohne Markierung übernimmt die aktuelle Position bzw. Gruppe
 - Ausschreibung › Positionen: geöffnete LG/ULG und die aktuelle Zeile werden je Vorlageprojekt gemerkt und beim nächsten Öffnen wiederhergestellt
 - LV-Tabelle: kein Absatzzeichen (¶) mehr hinter Kurztexten mit Langtext
+- A2063 LB-Preisdatenträger (ONPR): Preise aus einem Preisdatenträger über die Positionsnummer einlesen (auch Preisanteile) und eigenen Preisdatenträger exportieren; A2063 Zusatz- bzw. Vertragsanpassungs-LV einlesen: neue Positionen als Nachtrag ins Auftrags-LV, vorhandene werden gemeldet
