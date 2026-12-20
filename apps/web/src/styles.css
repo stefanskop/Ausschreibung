@@ -588,7 +588,8 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .ausschr-inhalt { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .ausschr-fuss { padding: 8px; border-top: 1px solid var(--line); display: flex; gap: 10px; align-items: center; }
 .lvt tr.aktiv-schwarz td { background: #111; color: #fff; }
-.lvt td.ausschr-p { width: 34px; cursor: pointer; border-left: 1px solid var(--line); }
+.lvt td.ausschr-p { width: 34px; cursor: pointer; border-left: 1px solid var(--line); text-align: center; color: #fff; font-weight: 700; user-select: none; }
+.lvt td.ausschr-p:not(.voll):not(.teil):hover { background: #e8f1fb; }
 .lvt td.ausschr-p.voll { background: #1e7ad6; }
 .lvt td.ausschr-p.teil { background: #f28c28; }
 .lvt .klapp { border: none; background: none; font: inherit; cursor: pointer; width: 18px; padding: 0; font-weight: 700; }
