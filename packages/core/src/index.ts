@@ -52,3 +52,4 @@ export * from './kontrahenten.js';
 export * from './zeichnung.js';
 export * from './gruppen.js';
 export * from './stammprojekt.js';
+export * from './projektdaten.js';

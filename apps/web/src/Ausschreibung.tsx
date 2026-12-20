@@ -310,6 +310,7 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
         <button className="btn tiny" title="Alle Gruppen aufklappen" onClick={() => alleAuf(true)}>⊞</button>
         <button className="btn tiny" title="Alle Gruppen zuklappen" onClick={() => alleAuf(false)}>⊟</button>
         <button className="btn tiny" title="Markierungen aufheben" disabled={!markiert.size} onClick={() => { setMarkiert(new Set()); setMengen({}); }}>Markierung aufheben</button>
+        {register === 2 && <span className="muted small ausschr-hilfe">{markiert.size ? `${markiert.size} markiert · ` : ''}Mehrfachauswahl: Strg/⌘+Klick, Umschalt+Klick für Bereich, Kästchen in Spalte P</span>}
       </div>
       <div className="ausschr-register">
         {([1, 2, 3] as const).map((r) => (
@@ -366,13 +367,24 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
                     const st = gruppenStatus(z);
                     const vorhanden = z.art === 'pos' && imLv.has(z.nr);
                     return (
-                      <tr key={z.id} data-zeile={i} className={`lvt-${z.art === 'ulg' ? 'ulg' : z.art}${i === aktZeile ? ' aktiv' : ''}${vorhanden ? ' ausser' : ''}`} onClick={() => setAktZeile(i)} onDoubleClick={() => umschalten(z)} title={vorhanden ? 'Bereits im LV' : 'Markieren: Klick in Spalte P, Doppelklick, Enter oder Leertaste; Bereich mit Umschalt+Klick'}>
+                      <tr key={z.id} data-zeile={i} className={`lvt-${z.art === 'ulg' ? 'ulg' : z.art}${i === aktZeile ? ' aktiv' : ''}${vorhanden ? ' ausser' : ''}`} onClick={(e) => {
+                        // Mehrfachauswahl wie im Explorer: Strg/⌘+Klick schaltet um, Umschalt+Klick markiert den Bereich
+                        if (e.shiftKey) { e.preventDefault(); window.getSelection()?.removeAllRanges(); if (anker.current === null) anker.current = aktZeile; bereich(i); }
+                        else if (e.ctrlKey || e.metaKey) {
+                          // erste Strg-Auswahl: die bisher aktuelle Zeile gehört mit dazu
+                          const vorher = zeilen[aktZeile];
+                          if (!markiert.size && vorher && aktZeile !== i && schreibrecht) markierenAus(vorher.art === 'pos' ? [vorher.id] : vorher.positionen, true);
+                          anker.current = i; umschalten(z);
+                        }
+                        else anker.current = i;
+                        setAktZeile(i);
+                      }} onDoubleClick={() => umschalten(z)} title={vorhanden ? 'Bereits im LV' : 'Mehrfachauswahl: Strg/⌘+Klick, Bereich mit Umschalt+Klick, Kästchen in Spalte P, Doppelklick oder Leertaste'}>
                         <td className="lvt-nr">{i + 1}</td>
                         <td className="mitte">{(z.art === 'lg' || z.art === 'ulg') && !suche && <button className="klapp" onClick={(e) => { e.stopPropagation(); klappen(z.id); }}>{offen.has(z.id) ? '-' : '+'}</button>}</td>
                         <td className="lvt-posnr mono">{z.nr}</td>
                         <td className="lvt-kurz">{z.text}</td>
                         <td className="lvt-gr">{z.art === 'lg' ? 'LG' : z.art === 'ulg' ? 'UG' : z.art === 'gp' ? 'GP' : '--'}</td>
-                        <td className={`ausschr-p ${st}`} onClick={(e) => { e.stopPropagation(); setAktZeile(i); if (e.shiftKey && anker.current !== null) bereich(i); else { anker.current = i; umschalten(z); } }} role="checkbox" aria-checked={st === 'voll'} aria-label={`${z.nr} markieren`}>{st === 'voll' ? '✓' : st === 'teil' ? '•' : ''}</td>
+                        <td className={`ausschr-p ${st}`} onClick={(e) => { e.stopPropagation(); setAktZeile(i); if (e.shiftKey && anker.current !== null) bereich(i); else { anker.current = i; umschalten(z); } }} role="checkbox" aria-checked={st === 'voll'} aria-label={`${z.nr} markieren`}><span className="ausschr-kaestchen">{st === 'voll' ? '✓' : st === 'teil' ? '•' : ''}</span></td>
                         <td className="num">
                           {z.art === 'pos' && z.einheit !== undefined && (
                             <input className="ausschr-menge" value={mengen[z.id] ?? (o.mengen && z.menge && Number(z.menge) ? formatDecimal(z.menge, 3) : '')} disabled={!schreibrecht}

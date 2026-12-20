@@ -273,11 +273,13 @@ function startLeiste({ seite, auswahl, auftragZu, benutzer, anmeldungAktiv, setS
   const lvEin = (id: string, text: string, start: string, art?: LvSummary['art'], titel?: string): LeistenEintrag => {
     // Abrechnen bei markiertem Ausschreibungs-LV: das Auftrags-LV desselben Bauvorhabens öffnen
     const ziel = auswahl && art === 'angebots-lv' && auswahl.art !== art && auftragZu ? auftragZu : auswahl;
-    const passt = !!ziel && (!art || ziel.art === art);
+    // ohne Auftrags-LV: das Ausschreibungs-LV öffnet „Abrechnen“ mit Hinweis und „Auftrags-LV erstellen“
+    const passt = !!ziel && (!art || ziel.art === art || (art === 'angebots-lv' && ziel.art === 'ausschreibungs-lv' && start !== 'onre'));
     return {
       id, text, gesperrt: !passt,
       titel: !auswahl ? ohne
         : ziel !== auswahl && ziel ? `Öffnet das Auftrags-LV ${ziel.lvCode ?? ''} ${ziel.lvBezeichnung ?? ''} dieses Bauvorhabens`.replace(/\s+/g, ' ')
+        : art === 'angebots-lv' && ziel?.art === 'ausschreibungs-lv' && passt ? 'Abgerechnet wird im Auftrags-LV: öffnet das LV mit „Auftrags-LV erstellen“'
         : !passt ? (art === 'angebots-lv'
           ? 'Abgerechnet wird im Auftrags-/Angebots-LV: im Ausschreibungs-LV unter Vergabe „Auftrags-LV erstellen“ oder ein Angebots-LV einlesen und markieren'
           : 'Nur bei Ausschreibungs-LV')

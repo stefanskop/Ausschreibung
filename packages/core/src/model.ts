@@ -20,6 +20,7 @@ import type { Kalkulation } from './kalkulation.js';
 import type { Angebotsdaten, Controlling, NuAnfrage } from './unternehmer.js';
 import type { Planung } from './planung.js';
 import type { Kontrahententarif } from './kontrahenten.js';
+import type { ErweiterteProjektdaten } from './projektdaten.js';
 
 /** Formatierter Text (Langtext, Vorbemerkung). Spiegelt das ÖNORM-Textmodell. */
 export type RichText = RichNode[];
@@ -266,6 +267,8 @@ export interface Leistungsverzeichnis {
   planung?: Planung;
   /** Kontrahenten- bzw. Jahresbauvertrag: Tarifrechnungen nach diesem LV */
   kontrahenten?: Kontrahententarif;
+  /** Allgemeine Projektdaten: Umsatzsteuertabelle, Varianten, Teil-/Zusatzangebote, Kennwerte, ständige Vorbemerkungen */
+  projektdaten?: ErweiterteProjektdaten;
 }
 
 /** Positionsnummer nach ÖNORM: LG(2) + ULG(2) + Grundtext(2) + Folgetext(1) */

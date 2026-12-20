@@ -131,6 +131,10 @@ export function buildPdfDefinition(lv: Leistungsverzeichnis, opts: PdfExportOpti
   content.push({ stack: toc, fontSize: 9 }, { text: '', pageBreak: 'after' });
   }
 
+  // Ständige Vorbemerkungen (Allgemeine Projektdaten) vor der ersten Leistungsgruppe
+  const staendig = lv.projektdaten?.staendigeVorbemerkungen?.trim();
+  if (staendig && umfang !== 'nur-zusammenstellung') content.push({ text: 'Ständige Vorbemerkungen', style: 'h1' }, { text: staendig, fontSize: 8.5, margin: [0, 0, 0, 12] });
+
   // Leistungsverzeichnis
   for (const [li, lg] of (umfang === 'nur-zusammenstellung' ? [] : lgs).entries()) {
     content.push({ text: `${lg.nr}  ${lg.ueberschrift ?? ''}`, style: 'h1', headlineLevel: 1, ...(opts.umbruchLg && li > 0 ? { pageBreak: 'before' } : {}) });

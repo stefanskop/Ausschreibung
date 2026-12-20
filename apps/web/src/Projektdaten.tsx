@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
-  BETEILIGTE, beteiligterLesen, beteiligterSetzen, KOSTENGRUPPEN, preisanteilBezeichnungen, preisanteilBezeichnungenSetzen,
+  BETEILIGTE, beteiligterLesen, formatDecimal, kennwertAuswertung, leereAbrechnung, normalizeDecimal, projektdatenBereinigen, variantenImLv,
+  type ErweiterteProjektdaten, beteiligterSetzen, KOSTENGRUPPEN, preisanteilBezeichnungen, preisanteilBezeichnungenSetzen,
   type Beteiligter, type Kommunikation, type Leistungsverzeichnis, type XmlElement,
 } from '@ausschreibung/core';
 import type { Projekt } from './api';
@@ -9,7 +10,8 @@ import type { Projekt } from './api';
  * „Allgemeine Projektdaten A2063“: Dialog mit Baum links (Allgemeines, Leistungsverzeichnis mit Kenndaten und
  * Beteiligten, Aufschläge/Nachlässe, LB-Kenndaten …) und Eingabebereich rechts; Ok übernimmt, Abbrechen verwirft.
  */
-export type Knoten = 'allgemein' | 'kenndaten' | 'auftraggeber' | 'vergebendeStelle' | 'lvErsteller' | 'bieter' | 'aufschlaege' | 'lbKenndaten';
+export type Knoten = 'allgemein' | 'kenndaten' | 'auftraggeber' | 'vergebendeStelle' | 'lvErsteller' | 'bieter' | 'aufschlaege' | 'lbKenndaten'
+  | 'ust' | 'varianten' | 'teilangebote' | 'zusatzangebote' | 'kennwerte' | 'vorbemerkungen' | 'abrKenndaten';
 type Props = {
   lv: Leistungsverzeichnis;
   schreibrecht: boolean;
@@ -33,6 +35,12 @@ export function Projektdaten({ lv, schreibrecht, projekte, mutate, onClose, star
   const anteile = preisanteilBezeichnungen(e);
   const version = /A2063\/(\d{4})/.exec(lv.quelle?.namespace ?? '')?.[1] ?? '2015';
   const ro = !schreibrecht;
+  const pd = (fn: (p: ErweiterteProjektdaten) => void) => set((d) => { d.projektdaten ??= {}; fn(d.projektdaten); });
+  const ust = (fn: (l: NonNullable<ErweiterteProjektdaten['ustTabelle']>) => void) => pd((x) => { x.ustTabelle = x.ustTabelle?.length ? x.ustTabelle : [{ gruppe: '0', prozent: '20', bezeichnung: 'Normalsteuersatz' }]; fn(x.ustTabelle); });
+  const ta = (fn: (l: NonNullable<ErweiterteProjektdaten['teilangebote']>) => void) => pd((x) => { x.teilangebote ??= []; fn(x.teilangebote); });
+  const kw = (fn: (l: NonNullable<ErweiterteProjektdaten['kennwerte']>) => void) => pd((x) => { x.kennwerte ??= []; fn(x.kennwerte); });
+  const varianten = variantenImLv(lv);
+  const kennwerte = kennwertAuswertung({ ...lv, projektdaten: e.projektdaten });
 
   const ok = () => {
     if (!ro) {
@@ -43,6 +51,17 @@ export function Projektdaten({ lv, schreibrecht, projekte, mutate, onClose, star
         d.projektId = e.projektId; d.kostengruppe = e.kostengruppe; d.nachlassProzent = e.nachlassProzent;
         d.preiserstellungsverfahren = e.preiserstellungsverfahren;
         d.schutz = e.schutz && Object.values(e.schutz).some(Boolean) ? e.schutz : undefined;
+        d.projektdaten = projektdatenBereinigen(e.projektdaten);
+        if (!istLb) d.art = e.art;
+        // Abrechnung / Rechnung › Kenndaten (gehen beim Erstellen des Auftrags-LV mit)
+        const ea = e.abrechnung;
+        if (ea && (ea.deckungsruecklassProzent || ea.haftruecklassProzent || ea.ustProzent || ea.rechnungsangaben || d.abrechnung)) {
+          d.abrechnung ??= leereAbrechnung();
+          d.abrechnung.deckungsruecklassProzent = ea.deckungsruecklassProzent;
+          d.abrechnung.haftruecklassProzent = ea.haftruecklassProzent;
+          d.abrechnung.ustProzent = ea.ustProzent;
+          d.abrechnung.rechnungsangaben = ea.rechnungsangaben && Object.values(ea.rechnungsangaben).some((x) => x !== undefined && x !== '') ? ea.rechnungsangaben : undefined;
+        }
       });
       if (!geaendert) return;
     }
@@ -76,17 +95,17 @@ export function Projektdaten({ lv, schreibrecht, projekte, mutate, onClose, star
               {eintrag('auftraggeber', 'Auftraggeber', 2, true)}
               {eintrag('vergebendeStelle', 'Vergebende Stelle', 2)}
               {eintrag('lvErsteller', 'LV Ersteller', 2)}
-              {eintrag('bieter', 'Bieter / Auftragnehmer', 2, true, istAngebot)}
-              {eintrag('aufschlaege', 'Zugelassene Aufschläge / Nachlässe', 1, false, istAngebot)}
-              {eintrag('allgemein', 'Umsatzsteuertabelle', 1, false, false)}
-              {eintrag('allgemein', 'Ausschreibungsvarianten', 1, false, false)}
-              {eintrag('allgemein', 'Teilangebote', 1, false, false)}
-              {eintrag('allgemein', 'Zusatzangebote', 1, false, false)}
-              {eintrag('allgemein', 'Kennwerte', 1, false, false)}
+              {eintrag('bieter', 'Bieter / Auftragnehmer', 2, istAngebot)}
+              {eintrag('aufschlaege', 'Zugelassene Aufschläge / Nachlässe', 1)}
+              {eintrag('ust', 'Umsatzsteuertabelle', 1)}
+              {eintrag('varianten', 'Ausschreibungsvarianten', 1)}
+              {eintrag('teilangebote', 'Teilangebote', 1)}
+              {eintrag('zusatzangebote', 'Zusatzangebote', 1)}
+              {eintrag('kennwerte', 'Kennwerte', 1)}
             </>}
-            {eintrag('lbKenndaten', 'LB-Kenndaten', 1, true, lv.leistungsbuecher.length > 0)}
-            {eintrag('allgemein', 'Ständige Vorbemerkungen', 1, false, false)}
-            {!istLb && <>{eintrag(null, 'Abrechnung / Rechnung', 0)}{eintrag('allgemein', 'Kenndaten', 1, true, false)}</>}
+            {eintrag('lbKenndaten', 'LB-Kenndaten', 1, lv.leistungsbuecher.length > 0)}
+            {eintrag('vorbemerkungen', 'Ständige Vorbemerkungen', 1)}
+            {!istLb && <>{eintrag(null, 'Abrechnung / Rechnung', 0)}{eintrag('abrKenndaten', 'Kenndaten', 1)}</>}
           </ul>
           <div className="pd-panel">
             {knoten === 'allgemein' && <>
@@ -100,10 +119,20 @@ export function Projektdaten({ lv, schreibrecht, projekte, mutate, onClose, star
                   {textFeld('Status', e.status, (v) => set((d) => { d.status = v; }), { max: 30 })}
                 </div>
                 <div className="pd-zwei">
-                  <label className="pd-feld">Kennzeichnung<select disabled value="lv"><option value="lv">{istLb ? '2 - Leistungsbuch' : '1 - Leistungsverzeichnis'}</option></select></label>
-                  <label className="pd-feld">Version<select disabled value={version}><option>{version}</option></select></label>
+                  <label className="pd-feld" title="Ergibt sich aus der Datei (LV oder LB) und ist nicht änderbar">Kennzeichnung<input readOnly className="pd-fest" value={istLb ? '2 - Leistungsbuch' : '1 - Leistungsverzeichnis'} /></label>
+                  <label className="pd-feld" title="Version der ÖNORM A 2063 des Datenträgers; beim Export wird diese Version geschrieben">Version<input readOnly className="pd-fest" value={`A 2063:${version}`} /></label>
                 </div>
-                <label className="pd-feld">Art<select disabled value={lv.art}><option value={lv.art}>{ARTEN[lv.art]}</option></select></label>
+                <label className="pd-feld">Art
+                  {istLb ? <input readOnly className="pd-fest" value={ARTEN[lv.art]} /> : (
+                    <select value={e.art} disabled={ro} aria-label="Art" onChange={(ev) => set((d) => { d.art = ev.target.value as Leistungsverzeichnis['art']; })}>
+                      <option value="ausschreibungs-lv">Ausschreibungs LV</option>
+                      <option value="angebots-lv">Angebots LV (Auftrag, Abrechnung)</option>
+                    </select>
+                  )}
+                </label>
+                {!istLb && e.art !== lv.art && <p className="small hinweis">{e.art === 'angebots-lv'
+                  ? 'Das LV wird zum Angebots-/Auftrags-LV: „Abrechnen“ wird freigegeben, Bieter und Preisspiegel bleiben gespeichert, werden aber nicht mehr angezeigt. Für eine getrennte Abrechnung besser „Abrechnen › Auftrags-LV erstellen“ verwenden.'
+                  : 'Das LV wird zum Ausschreibungs-LV: Bieter und Preisspiegel werden angezeigt, „Abrechnen“ erfolgt dann im Auftrags-LV.'}</p>}
                 {!istLb && <div className="pd-zwei">
                   <label className="pd-feld">Projekt
                     <select value={e.projektId ?? ''} disabled={ro} onChange={(ev) => set((d) => { d.projektId = ev.target.value || undefined; })}>
@@ -137,7 +166,7 @@ export function Projektdaten({ lv, schreibrecht, projekte, mutate, onClose, star
                       {[...new Set([e.kenndaten.waehrung ?? 'EUR', ...WAEHRUNGEN])].map((w) => <option key={w}>{w}</option>)}
                     </select>
                   </label>
-                  <label className="pd-zeile">Rundung der Einheitspreise<select disabled value="2"><option value="2">2 - Nachkommastellen</option></select></label>
+                  <label className="pd-zeile" title="Von der ÖNORM A 2063 vorgegeben">Rundung der Einheitspreise<input readOnly className="pd-fest" value="2 - Nachkommastellen" /></label>
                   <p className="small muted">Die ÖNORM A 2063 sieht Einheitspreise und Preisanteile mit 2 Nachkommastellen vor; zum Umrechnen siehe Rechnen › Leistungsverzeichnis umrechnen.</p>
                 </fieldset>
               </div>}
@@ -172,12 +201,139 @@ export function Projektdaten({ lv, schreibrecht, projekte, mutate, onClose, star
 
             {knoten === 'aufschlaege' && (
               <div className="pd-raster">
-                {textFeld('Nachlass auf die Angebotssumme %', e.nachlassProzent?.replace('.', ','), (v) => set((d) => { d.nachlassProzent = v?.replace(',', '.'); }), { max: 8 })}
-                <p className="small muted">Aufschläge und Nachlässe auf einzelne Leistungsgruppen werden im Angebot je Bieter erfasst.</p>
+                <fieldset className="pd-schutz">
+                  <legend>Im Angebot zugelassen</legend>
+                  {([['gesamt', 'Nachlass auf die Angebotssumme'], ['leistungsgruppen', 'Aufschläge/Nachlässe auf Leistungsgruppen'], ['positionen', 'Nachlässe auf einzelne Positionen'], ['aufschlaege', 'Aufschläge (nicht nur Nachlässe)']] as const).map(([k, t]) => (
+                    <label key={k} className="inline"><input type="checkbox" disabled={ro} checked={!!e.projektdaten?.zugelassen?.[k]} onChange={(ev) => pd((x) => { x.zugelassen = { ...x.zugelassen, [k]: ev.target.checked || undefined }; })} /> {t}</label>
+                  ))}
+                  <label className="pd-feld">Bemerkung<input disabled={ro} value={e.projektdaten?.zugelassen?.bemerkung ?? ''} maxLength={200} onChange={(ev) => pd((x) => { x.zugelassen = { ...x.zugelassen, bemerkung: leer(ev.target.value) }; })} /></label>
+                </fieldset>
+                {istAngebot && textFeld('Nachlass auf die Angebotssumme %', e.nachlassProzent?.replace('.', ','), (v) => set((d) => { d.nachlassProzent = v?.replace(',', '.'); }), { max: 8 })}
+                <p className="small muted">{istAngebot ? 'Aufschläge und Nachlässe auf einzelne Leistungsgruppen werden unter Abrechnen › Rechnungsangaben erfasst.' : 'Die tatsächlichen Nachlässe erfasst jeder Bieter im Preisvergleich; nicht zugelassene Angaben werden dort als Hinweis angezeigt.'}</p>
               </div>
             )}
 
-            {knoten === 'lbKenndaten' && (
+            {knoten === 'ust' && (
+              <div>
+                <table className="grid">
+                  <thead><tr><th>Gruppe</th><th className="num">USt %</th><th>Bezeichnung</th><th /></tr></thead>
+                  <tbody>{(e.projektdaten?.ustTabelle?.length ? e.projektdaten.ustTabelle : [{ gruppe: '0', prozent: '20', bezeichnung: 'Normalsteuersatz' }]).map((u, i) => (
+                    <tr key={i}>
+                      <td><select disabled={ro} value={u.gruppe} aria-label={`USt-Gruppe ${i + 1}`} onChange={(ev) => ust((l) => { l[i]!.gruppe = ev.target.value; })}>{'0123456789'.split('').map((g) => <option key={g}>{g}</option>)}</select></td>
+                      <td className="num"><input className="num w6" disabled={ro} aria-label={`USt-Satz ${i + 1}`} value={u.prozent.replace('.', ',')} onChange={(ev) => ust((l) => { l[i]!.prozent = ev.target.value.replace(',', '.'); })} /></td>
+                      <td><input disabled={ro} value={u.bezeichnung ?? ''} maxLength={40} onChange={(ev) => ust((l) => { l[i]!.bezeichnung = leer(ev.target.value); })} /></td>
+                      <td>{!ro && i > 0 && <button className="btn tiny" onClick={() => ust((l) => { l.splice(i, 1); })}>×</button>}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+                {!ro && <button className="btn small" onClick={() => ust((l) => { l.push({ gruppe: String(Math.min(9, l.length)), prozent: '10', bezeichnung: 'ermäßigter Steuersatz' }); })}>+ Steuersatz</button>}
+                <p className="small muted">Gruppe 0 gilt für alle Positionen ohne eigene Zuordnung. Weitere Gruppen (z.B. 10 % oder 0 % Reverse Charge) werden im Preisvergleich in Spalte U zugeordnet.</p>
+              </div>
+            )}
+
+            {knoten === 'varianten' && (
+              <div>
+                <table className="grid">
+                  <thead><tr><th>Variante</th><th>Bezeichnung</th><th className="num">Positionen im LV</th></tr></thead>
+                  <tbody>{'123456789'.split('').filter((nr) => varianten.some((x) => x.nr === nr) || (e.projektdaten?.varianten ?? []).some((x) => x.nr === nr) || nr === String(Math.max(0, ...varianten.map((x) => Number(x.nr) || 0)) + 1)).map((nr) => (
+                    <tr key={nr}>
+                      <td className="mono">{nr}</td>
+                      <td><input disabled={ro} aria-label={`Variante ${nr}`} maxLength={60} value={e.projektdaten?.varianten?.find((x) => x.nr === nr)?.bezeichnung ?? ''} onChange={(ev) => pd((x) => {
+                        const l = (x.varianten ?? []).filter((y) => y.nr !== nr); const b = ev.target.value; if (b.trim()) l.push({ nr, bezeichnung: b }); x.varianten = l.sort((a, c) => a.nr.localeCompare(c.nr));
+                      })} /></td>
+                      <td className="num">{varianten.find((x) => x.nr === nr)?.positionen ?? 0}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+                <p className="small muted">Die Variantennummer wird je Position (Spalte V bzw. Positionsdetail) bei Wahlpositionen und Normalpositionen einer Variante eingetragen. Der Preisspiegel wertet jede Variante gesondert aus.</p>
+              </div>
+            )}
+
+            {knoten === 'teilangebote' && (
+              <div>
+                <table className="grid">
+                  <thead><tr><th>Nr.</th><th>Bezeichnung</th><th>Leistungsgruppen</th><th /></tr></thead>
+                  <tbody>{(e.projektdaten?.teilangebote ?? []).map((t, i) => (
+                    <tr key={i}>
+                      <td><input className="w4" disabled={ro} value={t.nr} maxLength={3} aria-label={`Teilangebot ${i + 1} Nummer`} onChange={(ev) => ta((l) => { l[i]!.nr = ev.target.value; })} /></td>
+                      <td><input disabled={ro} value={t.bezeichnung} maxLength={60} aria-label={`Teilangebot ${i + 1} Bezeichnung`} onChange={(ev) => ta((l) => { l[i]!.bezeichnung = ev.target.value; })} /></td>
+                      <td className="pd-lgs">{lv.leistungsgruppen.map((g) => {
+                        const fremd = (e.projektdaten?.teilangebote ?? []).some((y, j) => j !== i && y.lgs.includes(g.nr));
+                        return <label key={g.id} className="inline small" title={fremd ? 'Bereits einem anderen Teilangebot zugeordnet' : g.ueberschrift}><input type="checkbox" disabled={ro || fremd} checked={t.lgs.includes(g.nr)} onChange={(ev) => ta((l) => { const s = new Set(l[i]!.lgs); if (ev.target.checked) s.add(g.nr); else s.delete(g.nr); l[i]!.lgs = [...s].sort(); })} /> {g.nr}</label>;
+                      })}</td>
+                      <td>{!ro && <button className="btn tiny" onClick={() => ta((l) => { l.splice(i, 1); })}>×</button>}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+                {!ro && <button className="btn small" onClick={() => ta((l) => { l.push({ nr: String(l.length + 1), bezeichnung: `Teilangebot ${l.length + 1}`, lgs: [] }); })}>+ Teilangebot</button>}
+                <p className="small muted">Teilangebote fassen Leistungsgruppen zusammen, die getrennt angeboten und vergeben werden dürfen. Jede Leistungsgruppe gehört höchstens zu einem Teilangebot.</p>
+              </div>
+            )}
+
+            {knoten === 'zusatzangebote' && (
+              <fieldset className="pd-schutz">
+                <legend>Zusatzangebote</legend>
+                {([['alternativ', 'Alternativangebote zugelassen'], ['abaenderung', 'Abänderungsangebote zugelassen'], ['nurMitHauptangebot', 'nur zusammen mit einem ausschreibungsgemäßen Hauptangebot']] as const).map(([k, t]) => (
+                  <label key={k} className="inline"><input type="checkbox" disabled={ro} checked={!!e.projektdaten?.zusatzangebote?.[k]} onChange={(ev) => pd((x) => { x.zusatzangebote = { ...x.zusatzangebote, [k]: ev.target.checked || undefined }; })} /> {t}</label>
+                ))}
+                <label className="pd-feld">Bedingungen / Bemerkung<textarea rows={4} disabled={ro} value={e.projektdaten?.zusatzangebote?.bemerkung ?? ''} onChange={(ev) => pd((x) => { x.zusatzangebote = { ...x.zusatzangebote, bemerkung: leer(ev.target.value) }; })} /></label>
+              </fieldset>
+            )}
+
+            {knoten === 'kennwerte' && (
+              <div>
+                <table className="grid">
+                  <thead><tr><th>Bezeichnung</th><th className="num">Wert</th><th>Einheit</th><th className="num">LV-Summe je Einheit</th><th /></tr></thead>
+                  <tbody>{(e.projektdaten?.kennwerte ?? []).map((k, i) => (
+                    <tr key={i}>
+                      <td><input disabled={ro} value={k.bezeichnung} maxLength={60} aria-label={`Kennwert ${i + 1}`} onChange={(ev) => kw((l) => { l[i]!.bezeichnung = ev.target.value; })} /></td>
+                      <td className="num"><input className="num w8" disabled={ro} defaultValue={k.wert.replace('.', ',')} aria-label={`Kennwert ${i + 1} Wert`} onBlur={(ev) => kw((l) => { l[i]!.wert = normalizeDecimal(ev.target.value.replace(/\./g, '').replace(',', '.')) ?? '0'; })} /></td>
+                      <td><input className="w6" disabled={ro} value={k.einheit ?? ''} maxLength={10} onChange={(ev) => kw((l) => { l[i]!.einheit = leer(ev.target.value); })} /></td>
+                      <td className="num">{kennwerte[i]?.jeEinheit ? `${formatDecimal(kennwerte[i]!.jeEinheit)} €/${k.einheit ?? 'EH'}` : '–'}</td>
+                      <td>{!ro && <button className="btn tiny" onClick={() => kw((l) => { l.splice(i, 1); })}>×</button>}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+                {!ro && <div className="row">
+                  {[['Bruttogrundfläche (BGF)', 'm²'], ['Nutzfläche (NF)', 'm²'], ['Bruttorauminhalt (BRI)', 'm³'], ['Wohneinheiten', 'Stk']].map(([b, eh]) => (
+                    <button key={b} className="btn small" onClick={() => kw((l) => { l.push({ bezeichnung: b!, wert: '0', einheit: eh }); })}>+ {b}</button>
+                  ))}
+                  <button className="btn small" onClick={() => kw((l) => { l.push({ bezeichnung: '', wert: '0' }); })}>+ Kennwert</button>
+                </div>}
+                <p className="small muted">Kennwerte (z.B. m² BGF) ergeben mit der LV-Summe netto die Kosten je Einheit für den Kostenvergleich mit anderen Projekten.</p>
+              </div>
+            )}
+
+            {knoten === 'vorbemerkungen' && (
+              <label className="pd-feld pd-vorbem">Ständige Vorbemerkungen (gelten für das gesamte LV, Ausgabe im LV-Druck vor der ersten Leistungsgruppe)
+                <textarea rows={16} disabled={ro} value={e.projektdaten?.staendigeVorbemerkungen ?? ''} onChange={(ev) => pd((x) => { x.staendigeVorbemerkungen = ev.target.value || undefined; })} />
+              </label>
+            )}
+
+            {knoten === 'abrKenndaten' && (() => {
+              const a = e.abrechnung ?? leereAbrechnung();
+              const proz = (titel: string, k: 'deckungsruecklassProzent' | 'haftruecklassProzent' | 'ustProzent', ph: string) => (
+                <label className="pd-feld">{titel}<input className="num" disabled={ro} placeholder={ph} aria-label={titel} defaultValue={a[k]?.replace('.', ',') ?? ''}
+                  onBlur={(ev) => set((d) => { d.abrechnung ??= leereAbrechnung(); d.abrechnung[k] = normalizeDecimal(ev.target.value.replace(',', '.')) || undefined; })} /></label>
+              );
+              const ang = (titel: string, k: 'auftragsreferenz' | 'auftragsdatum' | 'uidAuftraggeber' | 'uidAuftragnehmer', typ = 'text') => (
+                <label className="pd-feld">{titel}<input type={typ} disabled={ro} aria-label={titel} value={a.rechnungsangaben?.[k] ?? ''}
+                  onChange={(ev) => set((d) => { d.abrechnung ??= leereAbrechnung(); (d.abrechnung.rechnungsangaben ??= {})[k] = leer(ev.target.value); })} /></label>
+              );
+              return (
+                <div className="pd-raster">
+                  {ang('Auftragsnummer / Bestellnummer', 'auftragsreferenz')}
+                  {ang('Auftragsdatum', 'auftragsdatum', 'date')}
+                  <div className="pd-zwei">{ang('UID Auftraggeber', 'uidAuftraggeber')}{ang('UID Auftragnehmer', 'uidAuftragnehmer')}</div>
+                  <div className="pd-zwei">{proz('Deckungsrücklass %', 'deckungsruecklassProzent', '0')}{proz('Haftrücklass %', 'haftruecklassProzent', '0')}</div>
+                  {proz('Umsatzsteuer %', 'ustProzent', '20')}
+                  <p className="small muted">{istAngebot ? 'Weitere Angaben (Bankverbindung, Skonto, Aufschläge/Nachlässe, Preisgleitung) unter Abrechnen › Rechnungsangaben, Haftbriefe.' : 'Diese Angaben gehen beim Erstellen des Auftrags-LV mit und gelten dort für alle Rechnungen.'}</p>
+                </div>
+              );
+            })()}
+
+            {knoten === 'lbKenndaten' && lv.leistungsbuecher.length === 0 && <p className="small muted">Dieses LV verwendet noch kein Leistungsbuch. Die LB-Kenndaten werden beim Übernehmen von Positionen aus einem Leistungsbuch (Ausschreibung) eingetragen.</p>}
+            {knoten === 'lbKenndaten' && lv.leistungsbuecher.length > 0 && (
               <table className="grid">
                 <thead><tr><th>LB-Kennung</th><th>Bezeichnung</th><th>Version</th><th>Herausgeber</th></tr></thead>
                 <tbody>{lv.leistungsbuecher.map((x, i) => (

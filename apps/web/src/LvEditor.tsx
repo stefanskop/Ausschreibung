@@ -53,6 +53,7 @@ import { RichTextEditor } from './RichTextEditor';
 import { darfBearbeiten, useBenutzer } from './App';
 import { LeistungsbuchDialog } from './LeistungsbuchDialog';
 import { LV_ART_TEXT, ProjektOeffnenDialog } from './ProjektOeffnen';
+import { AbrechnenHinweis } from './AbrechnenHinweis';
 import { Aufgabenleiste, Menuezeile, type MenuePunkt, PROGRAMMNAME, Titelzeile, type LeistenGruppe } from './Aufgabenleiste';
 import { LvTabelle, SPALTENGRUPPEN, spaltenLesen, type Spaltengruppe } from './LvTabelle';
 import { QuickInfo, type QuickInfoBereich } from './QuickInfo';
@@ -142,7 +143,9 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   const [pruefung, setPruefung] = useState<DatentraegerBericht | null>(null);
   const [markiert, setMarkiert] = useState<Set<string>>(new Set());
   const anker = useRef<string | null>(null);
-  const [ansicht, setAnsicht] = useState<'quickinfo' | 'tabelle' | 'lv' | 'ausschreibung' | 'prognose' | 'bieterpreise' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer' | 'planung'>('tabelle');
+  const [ansicht, setAnsicht] = useState<'quickinfo' | 'tabelle' | 'lv' | 'ausschreibung' | 'prognose' | 'bieterpreise' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer' | 'planung' | 'abrechnen-hinweis'>('tabelle');
+  /** Ausschreibungs-LV: gewählter Abrechnen-Eintrag, der im Auftrags-LV ausgeführt wird */
+  const [abrZiel, setAbrZiel] = useState<{ id: string; text: string }>({ id: 'quick-abrechnen', text: 'Quick Info' });
   const [qiBereich, setQiBereich] = useState<QuickInfoBereich>('ausschreiben');
   const [prognoseModus, setPrognoseModus] = useState(false);
   const [rechnungDruck, setRechnungDruck] = useState(false);
@@ -590,7 +593,11 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       ein('tarif', 'Tarifrechnungen', zeige('abrechnung', 'tarif'), ansicht === 'abrechnung' && abrAnsicht === 'tarif'),
       ein('einstellungen', 'Rechnungsangaben, Haftbriefe', zeige('abrechnung', 'einstellungen'), ansicht === 'abrechnung' && abrAnsicht === 'einstellungen'),
       ein('mobil', 'Aufmaß mobil erfassen', () => window.open(`?mobil=${lv.id}`, '_blank'), false, 'Erfassung am Handy auf der Baustelle; funktioniert auch ohne Netz'),
-    ] }] : []),
+    ] }] : istAusschreibung ? [{ id: 'abrechnen', titel: 'Abrechnen', symbol: '▮', eintraege: ([
+      ['quick-abrechnen', 'Quick Info'], ['verzeichnis', 'Aufmaßblattverzeichnis'], ['blaetter', 'AMBL bearbeiten'], ['korrigieren', 'AMBL korrigieren'],
+      ['ambl-druck', 'AMBL drucken'], ['summenblatt', 'Summenblatt drucken'], ['rechnung-druck', 'Rechnung drucken'], ['rechnungen', 'Rechnungen, Regie, Nachträge'],
+    ] as const).map(([id, text]) => ein(id, text, () => { setAbrZiel({ id, text }); setAnsicht('abrechnen-hinweis'); }, ansicht === 'abrechnen-hinweis' && abrZiel.id === id,
+      'Abgerechnet wird im Auftrags-LV: hier erstellen oder öffnen')) }] : []),
     { id: 'verwalten', titel: 'Verwalten', symbol: 'T', eintraege: [
       quick('verwalten'),
       ein('uebersicht', 'Projektverwaltung', schliessen, false, 'Zurück zur Projekt- und LV-Übersicht'),
@@ -1064,6 +1071,10 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
         </main>
       )}
 
+      {ansicht === 'abrechnen-hinweis' && (
+        <AbrechnenHinweis lv={lv} stadien={stadien} ziel={abrZiel.id} zielText={abrZiel.text} schreibrecht={schreibrecht} speichern={async () => (dirty ? speichern() : true)}
+          onOpen={onOpen} meldung={(text, fehler) => setMeldung({ text, fehler })} />
+      )}
       {ansicht === 'quickinfo' && (
         <QuickInfo lv={lv} bereich={qiBereich} dirty={dirty} version={version}
           aktionen={(leiste.find((g) => g.id === qiBereich)?.eintraege ?? []).filter((x) => !x.id.startsWith('quick')).slice(0, 6).map((x) => ({ text: x.text, onClick: x.onClick }))} />
