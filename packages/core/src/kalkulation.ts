@@ -18,6 +18,7 @@ import { newId, type Leistungsverzeichnis, type Position } from './model.js';
 import { divRound, fromScaled, toScaled } from './util/decimal.js';
 import { childElements, el, textOf, type XmlElement } from './xml/tree.js';
 import type { K3Uebernahme } from './k3.js';
+import { formelWert, type AusmassVariable } from './mengenermittlung.js';
 
 export interface Arbeitskraft {
   id: string;
@@ -52,6 +53,8 @@ export interface Kalkulationsgrundlagen {
   zuschlagSonstiges: Zuschlaege;
   /** Aus diesem K3-Satz übernommen (Bruttomittellohn) */
   k3?: K3Uebernahme;
+  /** Kalkulationsvariablen, in allen K7-Ansätzen verwendbar (z.B. Dicke = 0,2; Verschnitt = 1,05) */
+  variablen?: AusmassVariable[];
 }
 
 export type KomponentenArt = 'material' | 'geraet' | 'fremdleistung' | 'sonstiges';
@@ -78,6 +81,9 @@ export interface Komponente {
   betriebsmittelId?: string;
   /** Aus dieser Nachunternehmer-Anfrage übernommen */
   nuAnfrageId?: string;
+  /** Rechenansatz für die Menge bzw. die Kosten je Einheit (mit Variablen, z.B. „Dicke*Verschnitt“) */
+  mengeFormel?: string;
+  preisFormel?: string;
 }
 
 export interface PositionsKalkulation {
@@ -87,6 +93,10 @@ export interface PositionsKalkulation {
   bas?: string;
   komponenten: Komponente[];
   anmerkung?: string;
+  /** Rechenansatz für den Aufwandswert (mit Variablen) */
+  aufwandswertFormel?: string;
+  /** Variablen nur dieser Position (überschreiben gleichnamige Kalkulationsvariablen) */
+  variablen?: AusmassVariable[];
 }
 
 /**
@@ -484,4 +494,50 @@ export function betriebsmittelAbc(lv: Leistungsverzeichnis, grenzen: { a: number
       klasse: vorher < grenzen.a ? 'A' : vorher < grenzen.b ? 'B' : 'C',
     };
   });
+}
+
+/** Vordefinierte Kalkulationsvariablen: Mittellohnkosten (MLK) und Mittellohnpreis (MLP) je Stunde */
+export function kalkulationsVariablen(k: Kalkulation, pk?: PositionsKalkulation, ml: Mittellohn = mittellohn(k.grundlagen)): AusmassVariable[] {
+  // spätere Definitionen (Position vor Kalkulation vor vordefiniert) ersetzen gleichnamige
+  const m = new Map<string, AusmassVariable>();
+  for (const v of [
+    { id: 'v-mlk', name: 'MLK', formel: ml.mittellohnkosten, text: 'Mittellohnkosten €/h' },
+    { id: 'v-mlp', name: 'MLP', formel: ml.mittellohnpreis, text: 'Mittellohnpreis €/h' },
+    ...(k.grundlagen.variablen ?? []),
+  ]) m.set(v.name.trim().toLowerCase(), v);
+  // innerhalb einer Ebene bleiben doppelte Namen sichtbar (Fehlermeldung „mehrfach definiert“)
+  const pos = pk?.variablen ?? [];
+  for (const v of pos) m.delete(v.name.trim().toLowerCase());
+  return [...m.values(), ...pos];
+}
+
+export interface FormelFehlerEintrag { posId: string; feld: string; meldung: string }
+
+/** Wert eines Rechenansatzes ohne überflüssige Nullen („1.050000“ → „1.05“) */
+const kurz = (v: string) => (v.includes('.') ? v.replace(/0+$/, '').replace(/\.$/, '') : v);
+
+/**
+ * Rechnet alle Rechenansätze der Kalkulation (Aufwandswert, Menge und Kosten je Einheit) mit den
+ * Kalkulations- und Positionsvariablen neu und schreibt die Werte in die Zahlenfelder. Fehlerhafte
+ * Ansätze behalten den letzten Wert und werden gemeldet.
+ */
+export function kalkulationFormelnRechnen(k: Kalkulation): FormelFehlerEintrag[] {
+  const fehler: FormelFehlerEintrag[] = [];
+  const ml = mittellohn(k.grundlagen);
+  for (const [posId, pk] of Object.entries(k.positionen)) {
+    if (!pk.aufwandswertFormel && !pk.komponenten.some((c) => c.mengeFormel || c.preisFormel)) continue;
+    const vars = kalkulationsVariablen(k, pk, ml);
+    const rechne = (formel: string | undefined, feld: string, setze: (v: string) => void) => {
+      if (!formel?.trim()) return;
+      const r = formelWert(formel, vars, 6);
+      if (r.wert !== undefined) setze(kurz(r.wert));
+      else fehler.push({ posId, feld, meldung: r.fehler ?? 'Ungültiger Ansatz' });
+    };
+    rechne(pk.aufwandswertFormel, 'Std/EH', (v) => { pk.aufwandswert = v; });
+    for (const c of pk.komponenten) {
+      rechne(c.mengeFormel, `${c.bezeichnung || 'Komponente'}: Menge`, (v) => { c.menge = v; });
+      rechne(c.preisFormel, `${c.bezeichnung || 'Komponente'}: Kosten je EH`, (v) => { c.preis = v; });
+    }
+  }
+  return fehler;
 }

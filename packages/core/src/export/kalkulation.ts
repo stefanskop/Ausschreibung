@@ -9,6 +9,10 @@ import type { Leistungsverzeichnis } from '../model.js';
 import { KOMPONENTEN_ARTEN, mittellohn, positionsPreis, type Zuschlaege } from '../kalkulation.js';
 import { positionsSchluessel } from '../vergabe.js';
 import { k3Rechnen, type K3Ergebnis, type K3Satz } from '../k3.js';
+import { kBlaetterAusLv, type KBlaetter, type KBlattPosition } from '../kblaetter.js';
+import { leereKalkulation, type Kalkulationsgrundlagen } from '../kalkulation.js';
+import { normalizeDecimal } from '../util/decimal.js';
+import { newId } from '../model.js';
 
 /** Arbeitsblatt mit allen Ansätzen eines K3-Satzes (Bruttomittellohn) */
 function k3Blatt(wb: ExcelJS.Workbook, s: K3Satz, e: K3Ergebnis, untertitel?: string) {
@@ -155,5 +159,102 @@ export async function exportKalkulationXlsx(lv: Leistungsverzeichnis): Promise<B
   s.font = { bold: true };
   s.getCell(10 + arten.length).numFmt = EUR;
 
+  if (g.variablen?.length) {
+    const vs = wb.addWorksheet('Variablen');
+    kopf(vs, 'Kalkulationsvariablen');
+    vs.columns = [{ width: 18 }, { width: 30 }, { width: 40 }];
+    vs.addRow([]);
+    vs.addRow(['Name', 'Ansatz', 'Beschreibung']).font = { bold: true };
+    for (const v of g.variablen) vs.addRow([v.name, v.formel, v.text ?? '']);
+  }
+
+  // Maschinenlesbare Kopie aller K-Blätter für „K-Blätter importieren“ in einem anderen Projekt
+  const daten = wb.addWorksheet(DATEN_BLATT, { state: 'veryHidden' });
+  const json = JSON.stringify(kBlaetterAusLv(lv));
+  for (let i = 0; i < json.length; i += 30000) daten.addRow([json.slice(i, i + 30000)]);
+
   return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+const DATEN_BLATT = 'K-Blätter-Daten';
+
+const zellText = (v: ExcelJS.CellValue): string => {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'object') {
+    if ('result' in v && v.result !== undefined) return zellText(v.result as ExcelJS.CellValue);
+    if ('richText' in v) return v.richText.map((t) => t.text).join('');
+    if ('text' in v) return String(v.text);
+    return '';
+  }
+  return String(v).trim();
+};
+const zahlAus = (v: ExcelJS.CellValue) => normalizeDecimal(typeof v === 'number' ? String(v) : zellText(v));
+
+/**
+ * K-Blätter aus einer Excel-Arbeitsmappe lesen: vollständig aus einer K-Blätter-Ausgabe dieses Programms,
+ * sonst (z.B. nachbearbeitete Mappen) K3-Arbeitskräfte, K6-Zuschläge und K7-Aufwandswerte aus den Tabellen.
+ */
+export async function kBlaetterAusXlsx(buf: Buffer | ArrayBuffer | Uint8Array, dateiname = 'Excel'): Promise<KBlaetter> {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf as ArrayBuffer);
+  const daten = wb.getWorksheet(DATEN_BLATT);
+  if (daten) {
+    let json = '';
+    daten.eachRow((r) => { json += zellText(r.getCell(1).value); });
+    const k = JSON.parse(json) as KBlaetter;
+    return { ...k, quelle: `${dateiname}${k.quelle ? ` (${k.quelle})` : ''}` };
+  }
+  const blatt = (re: RegExp) => wb.worksheets.find((w) => re.test(w.name));
+  const g: Kalkulationsgrundlagen = { ...leereKalkulation().grundlagen, arbeitskraefte: [] };
+  let gefunden = false;
+  const k3 = blatt(/^K3/i);
+  if (k3) {
+    let inPartie = false;
+    k3.eachRow((r) => {
+      const a = zellText(r.getCell(1).value);
+      if (/^Arbeitskraft$/i.test(a)) { inPartie = true; return; }
+      if (inPartie) {
+        const anzahl = zahlAus(r.getCell(2).value), lohn = zahlAus(r.getCell(3).value);
+        if (!a || anzahl === undefined || lohn === undefined) { inPartie = false; return; }
+        g.arbeitskraefte.push({ id: newId('ak'), bezeichnung: a, anzahl, stundenlohn: lohn });
+        gefunden = true;
+      }
+      const m = /^(Aufzahlungen|Umgelegte Lohnnebenkosten)\s+([\d.,]+)\s*%/i.exec(a);
+      if (m) { const v = normalizeDecimal(m[2]!); if (/^Aufz/i.test(m[1]!)) g.aufzahlungenProzent = v; else g.lohnnebenkostenProzent = v; }
+      if (/^Sonstige lohngebundene/i.test(a)) g.lohngebundenJeStunde = zahlAus(r.getCell(4).value);
+    });
+  }
+  const k6 = blatt(/^K6/i);
+  const zs: [RegExp, keyof Kalkulationsgrundlagen['zuschlagLohn']][] = [[/^Geschäftsgemein/i, 'geschaeftsgemeinkosten'], [/^Bauzinsen/i, 'bauzinsen'], [/^Wagnis/i, 'wagnis'], [/^Gewinn/i, 'gewinn'], [/^Sonstige/i, 'sonstige']];
+  if (k6) {
+    k6.eachRow((r) => {
+      const a = zellText(r.getCell(1).value);
+      const z = zs.find(([re]) => re.test(a));
+      if (!z) return;
+      g.zuschlagLohn[z[1]] = zahlAus(r.getCell(2).value);
+      g.zuschlagSonstiges[z[1]] = zahlAus(r.getCell(3).value);
+      gefunden = true;
+    });
+  }
+  const positionen: Record<string, KBlattPosition> = {};
+  const k7 = blatt(/^K7/i);
+  if (k7) {
+    let spalten: Record<string, number> | undefined;
+    k7.eachRow((r) => {
+      const werte = Array.from({ length: r.cellCount }, (_, i) => zellText(r.getCell(i + 1).value));
+      if (!spalten) {
+        if (werte.some((w) => /^Pos/i.test(w)) && werte.some((w) => /Std/i.test(w))) {
+          spalten = {};
+          werte.forEach((w, i) => { if (/^Pos/i.test(w)) spalten!.nr = i + 1; else if (/^EH$/i.test(w)) spalten!.eh = i + 1; else if (/Std/i.test(w)) spalten!.std = i + 1; else if (/^Kurztext/i.test(w)) spalten!.text = i + 1; });
+        }
+        return;
+      }
+      const nr = spalten.nr ? zellText(r.getCell(spalten.nr).value).replace(/\s+/g, '') : '';
+      const std = spalten.std ? zahlAus(r.getCell(spalten.std).value) : undefined;
+      if (!/^\d{4,}/.test(nr) || std === undefined) return;
+      positionen[nr] = { aufwandswert: std, komponenten: [], einheit: spalten.eh ? zellText(r.getCell(spalten.eh).value) || undefined : undefined, kurztext: spalten.text ? zellText(r.getCell(spalten.text).value) : undefined };
+    });
+  }
+  if (!gefunden && !Object.keys(positionen).length) throw new Error('Die Datei enthält keine K-Blätter (Arbeitsblätter K3, K6 bzw. K7).');
+  return { quelle: dateiname, grundlagen: gefunden ? g : undefined, positionen };
 }

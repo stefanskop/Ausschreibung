@@ -28,7 +28,14 @@ import {
   neueUmlage,
   umlagenRechnen,
   type Umlage,
+  type AusmassVariable,
+  istReineZahl,
+  kalkulationFormelnRechnen,
+  kalkulationsVariablen,
+  newAusmassVariable,
+  variablenWerte,
 } from '@ausschreibung/core';
+import { KBlaetterImport } from './KBlaetterImport';
 import { api, stammdaten } from './api';
 import { BM_ARTEN } from './Stammdaten';
 import { K3Uebernahme } from './Mittellohn';
@@ -55,6 +62,50 @@ function Zahl({ wert, onChange, disabled, className = 'num w6', placeholder }: {
   );
 }
 
+/**
+ * Zahl oder Rechenansatz mit Variablen (z.B. „Dicke*1,05“ oder „=0,5/MLP“). Ein Ansatz wird gespeichert und
+ * bei jeder Änderung der Kalkulation neu gerechnet; das Feld zeigt den Ansatz, der Tooltip das Ergebnis.
+ */
+function ZahlFormel({ wert, formel, onChange, disabled, className = 'num w6', placeholder, label }: {
+  wert?: string; formel?: string; onChange: (wert: string | undefined, formel: string | undefined) => void; disabled?: boolean; className?: string; placeholder?: string; label?: string;
+}) {
+  return (
+    <input key={`${formel ?? ''}|${wert ?? ''}`} className={`${className}${formel ? ' kalk-formel' : ''}`} disabled={disabled} defaultValue={formel ?? anzeigen(wert)} placeholder={placeholder} aria-label={label}
+      title={formel ? `${formel} = ${formatDecimal(wert, 4)}` : 'Zahl oder Rechenansatz mit Variablen, z.B. Dicke*1,05'}
+      onBlur={(e) => {
+        const t = e.target.value.trim().replace(/^=/, '');
+        if (!t) { if (wert !== undefined || formel) onChange(undefined, undefined); return; }
+        if (istReineZahl(t)) { const v = zahl(t); if (v !== wert || formel) onChange(v, undefined); return; }
+        if (t !== formel) onChange(wert, t);
+      }} />
+  );
+}
+
+/** Variablenliste (Kalkulation oder Position) mit berechneten Werten */
+function VariablenTabelle({ variablen, alle, disabled, aendern, titel }: { variablen: AusmassVariable[]; alle: AusmassVariable[]; disabled: boolean; aendern: (fn: (l: AusmassVariable[]) => void) => void; titel: string }) {
+  const werte = variablenWerte({ variablen: alle });
+  const set = (id: string, fn: (v: AusmassVariable) => void) => aendern((l) => { const v = l.find((x) => x.id === id); if (v) fn(v); });
+  return (
+    <div className="kalk-variablen">
+      <table className="grid">
+        <thead><tr><th>Name</th><th>Ansatz</th><th>Beschreibung</th><th className="num">Wert</th><th /></tr></thead>
+        <tbody>
+          {variablen.map((v) => (
+            <tr key={v.id}>
+              <td><input className="w8 mono" disabled={disabled} defaultValue={v.name} aria-label={`${titel} Name`} onBlur={(e) => e.target.value.trim() !== v.name && set(v.id, (x) => { x.name = e.target.value.trim(); })} /></td>
+              <td><input className="w12 mono" disabled={disabled} defaultValue={v.formel} aria-label={`${titel} ${v.name || 'neu'} Ansatz`} onBlur={(e) => e.target.value.trim() !== v.formel && set(v.id, (x) => { x.formel = e.target.value.trim(); })} /></td>
+              <td><input disabled={disabled} defaultValue={v.text ?? ''} onBlur={(e) => (e.target.value.trim() || undefined) !== v.text && set(v.id, (x) => { x.text = e.target.value.trim() || undefined; })} /></td>
+              <td className={`num${werte[v.id]?.fehler ? ' warn' : ''}`} title={werte[v.id]?.fehler}>{werte[v.id]?.fehler ? '!' : formatDecimal(werte[v.id]?.wert, 3)}</td>
+              <td>{!disabled && <button className="btn small" title="Entfernen" onClick={() => aendern((l) => { const i = l.findIndex((x) => x.id === v.id); if (i >= 0) l.splice(i, 1); })}>×</button>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!disabled && <button className="btn small" onClick={() => aendern((l) => { l.push(newAusmassVariable(`V${l.length + 1}`, '0')); })}>+ Variable</button>}
+    </div>
+  );
+}
+
 const ZUSCHLAEGE: [keyof Zuschlaege, string][] = [
   ['geschaeftsgemeinkosten', 'Geschäftsgemeinkosten'],
   ['bauzinsen', 'Bauzinsen'],
@@ -72,7 +123,11 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
   const katalog = useMemo(() => komponentenKatalog(k), [k]);
   const mitPa = hatPreisanteile(lv);
 
-  const aendern = (fn: (x: KalkulationDaten) => void) => mutate((d) => { d.kalkulation ??= leereKalkulation(); fn(d.kalkulation); });
+  const [importOffen, setImportOffen] = useState(false);
+  // Nach jeder Änderung die Rechenansätze (Variablen) neu rechnen
+  const aendern = (fn: (x: KalkulationDaten) => void) => mutate((d) => { d.kalkulation ??= leereKalkulation(); fn(d.kalkulation); kalkulationFormelnRechnen(d.kalkulation); });
+  const formelFehler = useMemo(() => (k ? kalkulationFormelnRechnen(structuredClone(k)) : []), [k]);
+  const importDialog = importOffen && <KBlaetterImport lv={lv} mutate={mutate} meldung={meldung} onClose={() => setImportOffen(false)} />;
   const posAendern = (id: string, fn: (p: PositionsKalkulation) => void) => aendern((x) => { const p = (x.positionen[id] ??= { komponenten: [] }); fn(p); });
 
   if (!k || !ml) {
@@ -81,7 +136,11 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
         <h3>Kalkulation nach ÖNORM B 2061</h3>
         <p className="muted">Ermitteln Sie Einheitspreise aus Mittellohnpreis (K3), Gesamtzuschlag (K6) und Aufwandswerten, Material, Geräten und Fremdleistungen je Position (K7).
           Die Preise lassen sich anschließend ins LV übernehmen, auf Wunsch mit den Preisanteilen Lohn und Sonstiges.</p>
-        {schreibrecht && <button className="btn primary" onClick={() => mutate((d) => { d.kalkulation = leereKalkulation(); })}>Kalkulation anlegen</button>}
+        <div className="row">
+          {schreibrecht && <button className="btn primary" onClick={() => mutate((d) => { d.kalkulation = leereKalkulation(); })}>Kalkulation anlegen</button>}
+          {schreibrecht && <button className="btn" onClick={() => setImportOffen(true)}>K-Blätter importieren …</button>}
+        </div>
+        {importDialog}
       </main>
     );
   }
@@ -110,6 +169,7 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
             meldung(r.geaendert ? `${r.geaendert} Komponentenpreise in ${r.positionen} Positionen aktualisiert.` : 'Alle Preise entsprechen den Stammdaten.');
           } catch (e) { meldung((e as Error).message, true); }
         }}>Preise aus Stammdaten aktualisieren</button>}
+        {schreibrecht && <button className="btn small" title="K3, K6, K7 und Variablen aus einem anderen Projekt oder einer K-Blätter-Datei übernehmen" onClick={() => setImportOffen(true)}>K-Blätter importieren …</button>}
         <a className="btn small" href={api.exportUrl(lv.id, 'kalkulation-xlsx')} target="_blank" rel="noreferrer">K-Blätter (Excel)</a>
         {schreibrecht && (
           <button className="btn small danger" onClick={() => { if (confirm('Kalkulation dieses LV löschen? Die Einheitspreise im LV bleiben erhalten.')) mutate((d) => { delete d.kalkulation; }); }}>Kalkulation löschen</button>
@@ -158,6 +218,13 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
           </table>
         </section>
 
+        <section className="kalk-var">
+          <h4>Variablen</h4>
+          <VariablenTabelle titel="Variable" variablen={g.variablen ?? []} alle={kalkulationsVariablen(k)} disabled={!schreibrecht}
+            aendern={(fn) => aendern((x) => { const l = (x.grundlagen.variablen ??= []); fn(l); if (!l.length) delete x.grundlagen.variablen; })} />
+          <p className="muted small">In Std/EH, Menge und Kosten je EH statt einer Zahl einen Ansatz eingeben, z.B. <span className="mono">Dicke*1,05</span>. Vordefiniert: <span className="mono">MLK</span> (Mittellohnkosten), <span className="mono">MLP</span> (Mittellohnpreis). Positionsvariablen im K7-Blatt der Position.</p>
+        </section>
+
         <section className="kalk-ergebnis">
           <h4>Mittellohnpreis</h4>
           <table className="grid">
@@ -174,6 +241,13 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
         </section>
       </div>
 
+      {formelFehler.length > 0 && (
+        <p className="fehler small">Fehlerhafte Rechenansätze (letzter Wert bleibt): {formelFehler.slice(0, 6).map((f) => {
+          const x = positionen.find((y) => y.pos.id === f.posId);
+          return `${x ? positionsSchluessel(x.nr, x.pos.mfv) : '?'} ${f.feld}: ${f.meldung}`;
+        }).join('; ')}{formelFehler.length > 6 ? ' …' : ''}</p>
+      )}
+      {importDialog}
       <section>
         <div className="row center">
           <h4 style={{ margin: 0 }}>K7 – Preisermittlung je Position</h4>
@@ -218,7 +292,7 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
                     <td>{x.pos.einheit}</td>
                     <td className="num">{formatDecimal(x.pos.menge)}</td>
                     <td className="num" onClick={(ev) => ev.stopPropagation()}>
-                      <Zahl disabled={!schreibrecht} wert={p?.aufwandswert} placeholder="–" onChange={(v) => posAendern(x.pos.id, (q) => { q.aufwandswert = v; })} />
+                      <ZahlFormel disabled={!schreibrecht} wert={p?.aufwandswert} formel={p?.aufwandswertFormel} placeholder="–" label={`Std/EH ${positionsSchluessel(x.nr, x.pos.mfv)}`} onChange={(v, f) => posAendern(x.pos.id, (q) => { q.aufwandswert = v; q.aufwandswertFormel = f; })} />
                     </td>
                     <td onClick={(ev) => ev.stopPropagation()}>
                       <input className="bas-feld" disabled={!schreibrecht} defaultValue={p?.bas ?? ''} key={p?.bas ?? ''} placeholder="–" aria-label={`BAS ${positionsSchluessel(x.nr, x.pos.mfv)}`}
@@ -267,9 +341,9 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
                       const vorlage = katalog.find((y) => y.bezeichnung === b && y.id !== c.id);
                       setze((t) => { t.bezeichnung = b; if (vorlage && t.preis === '0') { t.art = vorlage.art; t.einheit = vorlage.einheit; t.preis = vorlage.preis; } });
                     }} /></td>
-                    <td className="num"><Zahl disabled={!schreibrecht} wert={c.menge} onChange={(v) => setze((t) => { t.menge = v ?? '0'; })} /></td>
+                    <td className="num"><ZahlFormel disabled={!schreibrecht} wert={c.menge} formel={c.mengeFormel} label={`Menge ${c.bezeichnung}`} onChange={(v, f) => setze((t) => { t.menge = v ?? '0'; t.mengeFormel = f; })} /></td>
                     <td><input key={c.einheit ?? ''} className="w4" disabled={!schreibrecht} defaultValue={c.einheit ?? ''} onBlur={(e) => setze((t) => { t.einheit = e.target.value.trim() || undefined; })} /></td>
-                    <td className="num"><Zahl disabled={!schreibrecht} wert={c.preis} onChange={(v) => setze((t) => { t.preis = v ?? '0'; })} /></td>
+                    <td className="num"><ZahlFormel disabled={!schreibrecht} wert={c.preis} formel={c.preisFormel} label={`Kosten je EH ${c.bezeichnung}`} onChange={(v, f) => setze((t) => { t.preis = v ?? '0'; t.preisFormel = f; })} /></td>
                     <td className="num"><Zahl disabled={!schreibrecht} wert={c.zuschlagProzent} placeholder={formatDecimal(ml.gesamtzuschlagSonstiges)} onChange={(v) => setze((t) => { t.zuschlagProzent = v; })} /></td>
                     <td className="num">{ce ? formatDecimal(ce.kosten, 2) : ''}</td>
                     <td className="num">{ce ? formatDecimal(ce.preis, 2) : ''}</td>
@@ -299,6 +373,11 @@ export function Kalkulation({ lv, schreibrecht, mutate, meldung }: Props) {
               {pk && <button className="btn small danger" onClick={() => aendern((x) => { delete x.positionen[aktuell.pos.id]; })}>Kalkulation der Position löschen</button>}
             </div>
           )}
+          <details className="kalk-posvar" open={!!pk?.variablen?.length}>
+            <summary>Variablen dieser Position{pk?.variablen?.length ? ` (${pk.variablen.length})` : ''}</summary>
+            <VariablenTabelle titel="Positionsvariable" variablen={pk?.variablen ?? []} alle={kalkulationsVariablen(k, pk)} disabled={!schreibrecht}
+              aendern={(fn) => posAendern(aktuell.pos.id, (q) => { const l = (q.variablen ??= []); fn(l); if (!l.length) delete q.variablen; })} />
+          </details>
           {erg && (
             <p>
               Lohn: {formatDecimal(pk?.aufwandswert, 3)} h × {formatDecimal(ml.mittellohnpreis)} = <strong>{formatDecimal(erg.lohn)}</strong> ·

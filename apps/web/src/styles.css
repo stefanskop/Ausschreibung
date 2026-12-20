@@ -1048,3 +1048,9 @@ tr.zs-og td { font-style: italic; }
 body.spalte-ziehen, body.spalte-ziehen * { cursor: col-resize !important; user-select: none; }
 .neues-projekt .stack > label { display: grid; grid-template-columns: 170px 1fr; align-items: center; gap: 8px; }
 .neues-projekt .stack > label > input, .neues-projekt .stack > label > select { width: 100%; }
+.kalk-formel { color: #1e5fa8; font-style: italic; }
+.kalk-variablen input.w12 { width: 12em; }
+.kalk-posvar { margin: 8px 0; }
+.kalk-posvar summary { cursor: pointer; font-weight: 600; }
+.kblaetter-import { width: min(720px, 96vw); }
+.kblaetter-import .pd-schutz label.inline { display: block; margin: 4px 0; }
