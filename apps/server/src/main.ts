@@ -59,7 +59,7 @@ if (process.env.EINZELPLATZ === '1') {
 const pm = process.env.PM_URL ? new PmVerbindung(process.env.PM_URL, process.env.PM_ORIGIN ?? process.env.PM_URL) : undefined;
 const sameSite = (['strict', 'lax', 'none'] as const).find((s) => s === process.env.COOKIE_SAMESITE);
 
-const app = await buildApp({ repo, projekte, bim, webhooks, stammdaten, pm, cookieSameSite: sameSite, einbettenErlaubt: process.env.EINBETTEN_ERLAUBT, benutzer, webDir, logger: true, secureCookies: process.env.SECURE_COOKIES === '1' });
+const app = await buildApp({ repo, projekte, bim, webhooks, stammdaten, pm, cookieSameSite: sameSite, einbettenErlaubt: process.env.EINBETTEN_ERLAUBT, benutzer, webDir, fibuDatei: resolve(process.env.FIBU_DATEI ?? join(dataDir, 'fibu', 'Rechnungen.xml')), logger: true, secureCookies: process.env.SECURE_COOKIES === '1' });
 await app.listen({ port, host });
 
 /**
