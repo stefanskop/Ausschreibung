@@ -165,6 +165,9 @@ export function AufmassVerzeichnis({ lv, schreibrecht, mutate, meldung, onOeffne
       { text: 'Aufmaßblatt suchen', kurz: 'F2', onClick: () => document.querySelector<HTMLInputElement>('.ambv-suche')?.focus() },
       { text: 'Weitersuchen', kurz: 'F3', gesperrt: !suche.trim(), onClick: suchen },
     ] },
+    { titel: 'Rechnen', punkte: [
+      { text: 'Abrechnung …', gesperrt: ro || !blaetter.length, onClick: befehl('massen-rechnen') },
+    ] },
     { titel: 'Drucken', punkte: [
       { text: 'Aufmaßblätter', onClick: () => window.open(api.exportUrl(lv.id, 'aufmassblaetter-pdf'), '_blank') },
       { text: 'Summenblatt …', onClick: befehl('summenblatt') },

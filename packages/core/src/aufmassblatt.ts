@@ -287,14 +287,20 @@ export function summenblatt(lv: Leistungsverzeichnis, auswahl: BlattAuswahl = {}
 }
 
 /**
- * Übernimmt die Mengen aus den Aufmaßblättern in eine Rechnung (kumuliert bis zu ihrem
- * Abrechnungszeitraum): eingereicht = Ansätze des Auftragnehmers, geprüft = nach Prüfung.
- * Positionen ohne Blattzeilen behalten ihre bisherigen Mengen.
+ * „Rechnen › Abrechnung“ (Massen rechnen): übernimmt die Mengen aus den Aufmaßblättern in eine Rechnung
+ * (ohne Auswahl kumuliert bis zu ihrem Abrechnungszeitraum): eingereicht = Ansätze des Auftragnehmers,
+ * geprüft = nach Prüfung. Positionen ohne Blattzeilen behalten ihre bisherigen Mengen.
+ * Mit `auswahl` werden nur die eingegrenzten Blätter gerechnet; `aufsummieren` addiert das Ergebnis auf die
+ * bereits errechneten Massen (z.B. erst Bauteil 0001, dann 0003 aufsummiert = 0001 + 0003 ohne 0002).
  */
-export function mengenAusBlaettern(lv: Leistungsverzeichnis, r: Rechnung): number {
-  const s = summenblatt(lv, { bisRechnung: r.nr });
+export function mengenAusBlaettern(lv: Leistungsverzeichnis, r: Rechnung, o: { auswahl?: BlattAuswahl; aufsummieren?: boolean } = {}): number {
+  const s = summenblatt(lv, o.auswahl ?? { bisRechnung: r.nr });
+  const plus = (alt: string | undefined, neu: string) => (alt === undefined ? neu : fromScaled(toScaled(alt, 3) + toScaled(neu, 3), 3));
   for (const z of s.zeilen) {
-    r.mengen[z.key] = { ...r.mengen[z.key], eingereicht: z.original, geprueft: z.geprueft, ausmass: undefined };
+    const alt = r.mengen[z.key];
+    r.mengen[z.key] = o.aufsummieren
+      ? { ...alt, eingereicht: plus(alt?.eingereicht, z.original), geprueft: plus(alt?.geprueft ?? alt?.eingereicht, z.geprueft), ausmass: undefined }
+      : { ...alt, eingereicht: z.original, geprueft: z.geprueft, ausmass: undefined };
   }
   r.ausBlaettern = true;
   return s.zeilen.length;
