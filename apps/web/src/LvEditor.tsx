@@ -161,7 +161,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   const [sbDruck, setSbDruck] = useState(false);
   const [umrechnen, setUmrechnen] = useState<null | 'prozent' | 'waehrung'>(null);
   const [umProtokoll, setUmProtokoll] = useState(false);
-  const [generieren, setGenerieren] = useState<null | 'stoffgruppen' | 'einheitspreise'>(null);
+  const [generieren, setGenerieren] = useState<null | 'stoffgruppen' | 'einheitspreise' | 'langtexte'>(null);
   const [druckDialog, setDruckDialog] = useState<null | { preise?: boolean; kurz?: boolean; mengenberechnung?: boolean }>(null);
   const [detailAn, setDetailAn] = useState(() => localStorage.getItem('ausschreibung.lvtabelle.detail') === '1');
   const [abrAnsicht, setAbrAnsicht] = useState<AbrechnungAnsicht | undefined>();
@@ -671,7 +671,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
         punkt('ausschreibung'),
         { text: 'Fehlerprotokoll', onClick: () => setPruefung(datentraegerPruefen(lv)) },
         { text: 'HG/OG Nummern ändern …', onClick: () => setGruppierungOffen(true) },
-        { text: 'Langtexte generieren', trenner: true, gesperrt: true },
+        { text: 'Langtexte generieren', trenner: true, gesperrt: !schreibrecht, onClick: () => setGenerieren('langtexte') },
         { text: 'Stoffgruppen generieren', gesperrt: !schreibrecht, onClick: () => setGenerieren('stoffgruppen') },
         { text: 'Einheitspreise generieren', gesperrt: !schreibrecht, onClick: () => setGenerieren('einheitspreise') },
       ] },

@@ -49,3 +49,22 @@ describe('Zusatz- bzw. Vertragsanpassungs-LV', () => {
     expect(ziel.abrechnung!.nachtraege).toHaveLength(1);
   });
 });
+
+describe('Langtexte generieren', () => {
+  it('übernimmt fehlende Langtexte aus gleichnummerigen Positionen, wahlweise alle', async () => {
+    const { ausVorlageGenerieren } = await import('../src/index.js');
+    const vorlage = importOnlv(onlv);
+    const ziel = importOnlv(onlv);
+    const k = [...allePositionen(ziel)].filter((x) => x.pos.langtext?.length);
+    expect(k.length).toBeGreaterThan(0);
+    for (const x of k) x.pos.langtext = undefined;
+    const r = ausVorlageGenerieren(ziel, vorlage, 'langtexte');
+    expect(r.gesetzt).toBeGreaterThanOrEqual(k.length);
+    expect(k.every((x) => x.pos.langtext?.length)).toBe(true);
+    k[0]!.pos.langtext = ['eigener Text'];
+    ausVorlageGenerieren(ziel, vorlage, 'langtexte');
+    expect(k[0]!.pos.langtext).toEqual(['eigener Text']);
+    ausVorlageGenerieren(ziel, vorlage, 'langtexte', { ueberschreiben: true });
+    expect(k[0]!.pos.langtext).not.toEqual(['eigener Text']);
+  });
+});

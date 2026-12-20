@@ -489,18 +489,24 @@ function SchablonenDialog({ speichern, neu, name, onOeffnen, onClose, meldung }:
 }
 
 /** „Stoffgruppen generieren“ bzw. „Einheitspreise generieren“ aus einem Vorlage-LV */
-export function VorlageGenerierenDialog({ lv, art, mutate, meldung, onClose }: { lv: Leistungsverzeichnis; art: 'stoffgruppen' | 'einheitspreise'; mutate: Props['mutate']; meldung: Props['meldung']; onClose: () => void }) {
+export function VorlageGenerierenDialog({ lv, art, mutate, meldung, onClose }: { lv: Leistungsverzeichnis; art: 'stoffgruppen' | 'einheitspreise' | 'langtexte'; mutate: Props['mutate']; meldung: Props['meldung']; onClose: () => void }) {
   const [liste, setListe] = useState<LvSummary[]>([]);
   const [quelle, setQuelle] = useState('');
   const [ueberschreiben, setUeberschreiben] = useState(false);
-  useEffect(() => { api.list().then((l) => setListe(l.filter((x) => x.id !== lv.id && x.art !== 'leistungsbuch'))).catch(() => setListe([])); }, [lv.id]);
-  const titel = art === 'stoffgruppen' ? 'Stoffgruppen generieren' : 'Einheitspreise generieren';
+  const [von, setVon] = useState('');
+  const [bis, setBis] = useState('');
+  useEffect(() => {
+    Promise.all([art === 'langtexte' ? api.list('leistungsbuch').catch(() => []) : Promise.resolve([]), api.list().catch(() => [])])
+      .then(([lbs, lvs]) => setListe([...lbs, ...lvs].filter((x) => x.id !== lv.id && x.art !== 'leistungsbuch' || (art === 'langtexte' && x.id !== lv.id))));
+  }, [lv.id, art]);
+  const titel = art === 'stoffgruppen' ? 'Stoffgruppen generieren' : art === 'langtexte' ? 'Langtexte generieren' : 'Einheitspreise generieren';
+  const was = art === 'stoffgruppen' ? 'Stoffgruppen' : art === 'langtexte' ? 'Langtexte' : 'Einheitspreise';
   const los = async () => {
     try {
       const v = (await api.get(quelle)).lv;
       let r: ReturnType<typeof ausVorlageGenerieren> | undefined;
-      if (mutate((d) => { r = ausVorlageGenerieren(d, v, art, { ueberschreiben }); })) {
-        meldung(`${r!.gesetzt} ${art === 'stoffgruppen' ? 'Stoffgruppen' : 'Einheitspreise'} übernommen${r!.ohneVorlage ? `, ${r!.ohneVorlage} Positionen ohne passende Vorlage` : ''}. Rückgängig mit Strg+Z.`);
+      if (mutate((d) => { r = ausVorlageGenerieren(d, v, art, { ueberschreiben, von: von.trim() || undefined, bis: bis.trim() || undefined }); })) {
+        meldung(`${r!.gesetzt} ${was} übernommen${r!.ohneVorlage ? `, ${r!.ohneVorlage} Positionen ohne passende Vorlage` : ''}. Rückgängig mit Strg+Z.`);
         onClose();
       }
     } catch (e) { meldung((e as Error).message, true); }
@@ -510,12 +516,14 @@ export function VorlageGenerierenDialog({ lv, art, mutate, meldung, onClose }: {
       <div className="modal druck-dialog klein" role="dialog" aria-label={titel}>
         <header><strong>{titel}</strong></header>
         <div className="pad stack">
-          <p className="small muted">{art === 'stoffgruppen' ? 'Übernimmt die Stoffgruppe' : 'Übernimmt Einheitspreis und Preisanteile (bei gleicher Einheit)'} aus gleichnummerigen Positionen des Vorlageprojekts.</p>
+          <p className="small muted">{art === 'stoffgruppen' ? 'Übernimmt die Stoffgruppe' : art === 'langtexte' ? 'Übernimmt die Langtexte (Grundtext und Folgetext)' : 'Übernimmt Einheitspreis und Preisanteile (bei gleicher Einheit)'} aus gleichnummerigen Positionen des Vorlageprojekts.</p>
           <label>Vorlageprojekt<select value={quelle} onChange={(e) => setQuelle(e.target.value)}>
             <option value="">– LV wählen –</option>
             {liste.map((x) => <option key={x.id} value={x.id}>{lvName(x)}</option>)}
           </select></label>
-          <label className="inline"><input type="checkbox" checked={ueberschreiben} onChange={(e) => setUeberschreiben(e.target.checked)} /> vorhandene Werte überschreiben</label>
+          <div className="row"><label>Generieren von Position<input aria-label="von Position" value={von} onChange={(e) => setVon(e.target.value)} placeholder="alle" /></label>
+            <label>bis Position<input aria-label="bis Position" value={bis} onChange={(e) => setBis(e.target.value)} placeholder="alle" /></label></div>
+          <label className="inline"><input type="checkbox" checked={ueberschreiben} onChange={(e) => setUeberschreiben(e.target.checked)} /> {art === 'langtexte' ? 'alle Positionen generieren (vorhandene Langtexte überschreiben)' : 'vorhandene Werte überschreiben'}</label>
         </div>
         <footer className="row end">
           <button className="btn" onClick={onClose}>Abbrechen</button>

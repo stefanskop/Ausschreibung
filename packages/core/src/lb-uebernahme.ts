@@ -169,12 +169,35 @@ function lueckenLeeren(t: RichText): RichText {
  * (mit Preisanteilen) aus gleichnummerigen Positionen eines Vorlage-LV.
  */
 export function ausVorlageGenerieren(
-  lv: Leistungsverzeichnis, vorlage: Leistungsverzeichnis, art: 'stoffgruppen' | 'einheitspreise', o: { ueberschreiben?: boolean } = {},
+  lv: Leistungsverzeichnis, vorlage: Leistungsverzeichnis, art: 'stoffgruppen' | 'einheitspreise' | 'langtexte', o: { ueberschreiben?: boolean; von?: string; bis?: string } = {},
 ): { gesetzt: number; ohneVorlage: number } {
   const quelle = new Map<string, Position>();
-  for (const k of allePositionen(vorlage)) quelle.set(k.nr, k.pos);
+  const quelleGt = new Map<string, Grundtextnummer>();
+  for (const k of allePositionen(vorlage)) { quelle.set(k.nr, k.pos); quelleGt.set(`${k.lg.nr}${k.ulg.nr}${k.gt.nr}`, k.gt); }
   let gesetzt = 0, ohneVorlage = 0;
+  const gtFertig = new Set<string>();
+  const leer = (t?: RichText) => !t || !t.length || (t.length === 1 && typeof t[0] === 'string' && !t[0].trim());
   for (const k of allePositionen(lv)) {
+    if (o.von && k.nr < o.von) continue;
+    if (o.bis && k.nr > o.bis && !k.nr.startsWith(o.bis)) continue;
+    if (art === 'langtexte') {
+      // Langtext des Grundtexts (einmal je Grundtext) und der Folgeposition aus der gleichnummerigen Vorlage
+      const gtNr = `${k.lg.nr}${k.ulg.nr}${k.gt.nr}`;
+      const qgt = quelleGt.get(gtNr);
+      if (!gtFertig.has(gtNr)) {
+        gtFertig.add(gtNr);
+        if (qgt?.grundtext?.langtext && !leer(qgt.grundtext.langtext) && (o.ueberschreiben || leer(k.gt.grundtext?.langtext))) {
+          k.gt.grundtext = { ...(k.gt.grundtext ?? {}), langtext: clone(qgt.grundtext.langtext) };
+          gesetzt++;
+        }
+      }
+      const q = quelle.get(k.nr);
+      if (!o.ueberschreiben && !leer(k.pos.langtext)) continue;
+      if (!q || leer(q.langtext)) { if (!qgt) ohneVorlage++; continue; }
+      k.pos.langtext = clone(q.langtext);
+      gesetzt++;
+      continue;
+    }
     if (k.pos.einheit === undefined) continue;
     const q = quelle.get(k.nr);
     if (art === 'stoffgruppen') {
