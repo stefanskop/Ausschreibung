@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Menuezeile } from './Aufgabenleiste';
 import {
@@ -57,6 +57,7 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
   const [mengen, setMengen] = useState<Record<string, string>>({});
   const [suche, setSuche] = useState('');
   const [aktZeile, setAktZeile] = useState(0);
+  const anker = useRef<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [nurMarkierte, setNurMarkierte] = useState(false);
   const [langtextAn, setLangtextAn] = useState(false);
@@ -125,6 +126,14 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
     if (z.art === 'pos') markierenAus([z.id], !markiert.has(z.id));
     else markierenAus(z.positionen, !z.positionen.every((i) => markiert.has(i)));
   };
+  /** Umschalt+Klick bzw. zweites F6: alle Zeilen zwischen Anker und Ziel markieren */
+  const bereich = (bis: number) => {
+    if (!schreibrecht) return;
+    const von = anker.current ?? bis;
+    const [a, b] = von < bis ? [von, bis] : [bis, von];
+    markierenAus(zeilen.slice(a, b + 1).flatMap((z) => (z.art === 'pos' ? [z.id] : z.positionen)), true);
+    anker.current = null;
+  };
   const gruppenStatus = (z: Zeile) => {
     if (z.art === 'pos') return markiert.has(z.id) ? 'voll' : '';
     const n = z.positionen.filter((i) => markiert.has(i)).length;
@@ -143,11 +152,14 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
   };
 
   const uebernehmen = async () => {
-    if (!vorlage || !aktivId || !markiert.size) return;
+    // ohne Markierung gilt die aktuelle Zeile (Position bzw. alle Positionen der Gruppe)
+    const akt = zeilen[aktZeile];
+    const auswahl = markiert.size ? markiert : new Set(akt ? (akt.art === 'pos' ? [akt.id] : akt.positionen) : []);
+    if (!vorlage || !aktivId || !auswahl.size) return;
     const jeGt = new Map<string, string[]>();
-    for (const z of baum) if (z.art === 'pos' && markiert.has(z.id)) jeGt.set(z.gtId, [...(jeGt.get(z.gtId) ?? []), z.id]);
+    for (const z of baum) if (z.art === 'pos' && auswahl.has(z.id)) jeGt.set(z.gtId, [...(jeGt.get(z.gtId) ?? []), z.id]);
     const mengenJePosition: Record<string, string> = {};
-    for (const [id, m] of Object.entries(mengen)) { const n = zahl(m); if (n !== undefined && markiert.has(id)) mengenJePosition[id] = n; }
+    for (const [id, m] of Object.entries(mengen)) { const n = zahl(m); if (n !== undefined && auswahl.has(id)) mengenJePosition[id] = n; }
     setBusy(true);
     try {
       await onUebernehmen(aktivId, [...jeGt].map(([grundtextId, positionIds]) => ({ grundtextId, positionIds })), {
@@ -181,9 +193,20 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
     meldung(`${quelle.size} ${art === 'lv' ? 'LV-Mengen' : 'Abrechnungsmengen'} übernommen und Positionen markiert.`);
   };
   const aktuelle = zeilen[aktZeile];
+  const aktuelleUebernehmbar = register === 2 && !!vorlage && !!aktuelle && (aktuelle.art === 'pos' || aktuelle.positionen.length > 0);
   const tasten = (e: React.KeyboardEvent) => {
     if ((e.target as HTMLElement).tagName === 'INPUT') return;
-    if (e.key === 'F6' && aktuelle) { e.preventDefault(); umschalten(aktuelle); }
+    if (e.key === 'F6' && aktuelle) {
+      e.preventDefault();
+      // F6 setzt den Bereichsanfang, ein zweites F6 an anderer Stelle markiert den Bereich
+      if (anker.current !== null && anker.current !== aktZeile) bereich(aktZeile);
+      else { anker.current = aktZeile; umschalten(aktuelle); }
+    }
+    else if ((e.key === ' ' || (e.key.length === 1 && /[a-z0-9+*]/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey)) && aktuelle) {
+      // Eingabe in der Spalte P markiert die Position (Leertaste schaltet um)
+      e.preventDefault();
+      if (e.key === ' ') umschalten(aktuelle); else if (gruppenStatus(aktuelle) !== 'voll') umschalten(aktuelle);
+    }
     else if (e.key === 'F5') { e.preventDefault(); setDialog('demarkieren'); }
     else if (e.key === 'F9') { e.preventDefault(); setLangtextAn((x) => !x); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); setAktZeile((i) => Math.min(zeilen.length - 1, i + 1)); }
@@ -195,7 +218,7 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
       { text: 'Markieren', kurz: 'F6', gesperrt: !schreibrecht || register !== 2 || !aktuelle, onClick: () => aktuelle && umschalten(aktuelle) },
       { text: 'Markierungen löschen …', kurz: 'F5', gesperrt: !markiert.size, onClick: () => setDialog('demarkieren') },
       { text: 'Darüberliegende Gruppen nachmarkieren', onClick: () => { setO({ ...o, gruppenMarkieren: true }); meldung('Darüberliegende Gruppen werden wieder automatisch markiert.'); } },
-      { text: 'Positionen übernehmen', trenner: true, gesperrt: !schreibrecht || !markiert.size || busy, onClick: () => void uebernehmen() },
+      { text: 'Positionen übernehmen', trenner: true, gesperrt: !schreibrecht || (!markiert.size && !aktuelleUebernehmbar) || busy, onClick: () => void uebernehmen() },
       { text: 'LV Zusammenfügen', gesperrt: !schreibrecht || !vorlage, onClick: zusammenfuegen },
       { text: 'Gruppennummern voranstellen', trenner: true, onClick: () => { setRegister(3); requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[aria-label="Obergruppe"]')?.focus()); } },
       { text: 'HG/OG Nummern ändern', onClick: () => window.dispatchEvent(new CustomEvent('lveditor:befehl', { detail: 'hgog' })) },
@@ -250,7 +273,7 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
           neu={aktivId ? { vorlageId: aktivId, positionen: [...markiert], mengen } : undefined} meldung={meldung} />
       )}
       <div className="ausschr-werkzeug">
-        <button className="btn small primary" disabled={!schreibrecht || !markiert.size || busy} onClick={() => void uebernehmen()} title="Markierte Positionen ins LV übernehmen">
+        <button className="btn small primary" disabled={!schreibrecht || (!markiert.size && !aktuelleUebernehmbar) || busy} onClick={() => void uebernehmen()} title={markiert.size ? 'Markierte Positionen ins LV übernehmen' : 'Aktuelle Position bzw. Gruppe ins LV übernehmen (mehrere: in Spalte P markieren)'}>
           Positionen übernehmen{markiert.size ? ` (${markiert.size})` : ''}
         </button>
         <input className="ausschr-suche" value={suche} onChange={(e) => { setSuche(e.target.value); setRegister(2); }} placeholder="Suchen: Nummer oder Text" aria-label="Positionen suchen" />
@@ -320,13 +343,13 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
                     const st = gruppenStatus(z);
                     const vorhanden = z.art === 'pos' && imLv.has(z.nr);
                     return (
-                      <tr key={z.id} data-zeile={i} className={`lvt-${z.art === 'ulg' ? 'ulg' : z.art}${i === aktZeile ? ' aktiv' : ''}${vorhanden ? ' ausser' : ''}`} onClick={() => setAktZeile(i)} title={vorhanden ? 'Bereits im LV' : undefined}>
+                      <tr key={z.id} data-zeile={i} className={`lvt-${z.art === 'ulg' ? 'ulg' : z.art}${i === aktZeile ? ' aktiv' : ''}${vorhanden ? ' ausser' : ''}`} onClick={() => setAktZeile(i)} onDoubleClick={() => umschalten(z)} title={vorhanden ? 'Bereits im LV' : 'Markieren: Klick in Spalte P, Doppelklick, Enter oder Leertaste; Bereich mit Umschalt+Klick'}>
                         <td className="lvt-nr">{i + 1}</td>
                         <td className="mitte">{(z.art === 'lg' || z.art === 'ulg') && !suche && <button className="klapp" onClick={(e) => { e.stopPropagation(); klappen(z.id); }}>{offen.has(z.id) ? '-' : '+'}</button>}</td>
                         <td className="lvt-posnr mono">{z.nr}</td>
                         <td className="lvt-kurz">{z.text}</td>
                         <td className="lvt-gr">{z.art === 'lg' ? 'LG' : z.art === 'ulg' ? 'UG' : z.art === 'gp' ? 'GP' : '--'}</td>
-                        <td className={`ausschr-p ${st}`} onClick={(e) => { e.stopPropagation(); setAktZeile(i); umschalten(z); }} role="checkbox" aria-checked={st === 'voll'} aria-label={`${z.nr} markieren`} />
+                        <td className={`ausschr-p ${st}`} onClick={(e) => { e.stopPropagation(); setAktZeile(i); if (e.shiftKey && anker.current !== null) bereich(i); else { anker.current = i; umschalten(z); } }} role="checkbox" aria-checked={st === 'voll'} aria-label={`${z.nr} markieren`}>{st === 'voll' ? '✓' : st === 'teil' ? '•' : ''}</td>
                         <td className="num">
                           {z.art === 'pos' && z.einheit !== undefined && (
                             <input className="ausschr-menge" value={mengen[z.id] ?? (o.mengen && z.menge && Number(z.menge) ? formatDecimal(z.menge, 3) : '')} disabled={!schreibrecht}
