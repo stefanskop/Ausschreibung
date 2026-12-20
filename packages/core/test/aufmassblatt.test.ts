@@ -72,6 +72,20 @@ describe('Aufmaßblätter', () => {
     expect(r.mengen[P2]).toMatchObject({ eingereicht: '150.000', geprueft: '125.000' });
   });
 
+  it('Massen rechnen mit Auswahl und Aufsummierung (Rechenprobe 0001 + 0003 = 17 m²)', () => {
+    const lv = importOnlv(fixture);
+    lv.abrechnung = leereAbrechnung();
+    for (const [bt, m] of [['0001', '10'], ['0002', '4'], ['0003', '7']] as const) neuesAufmassblatt(lv, { bauteil: bt }).zeilen.push(neueBlattZeile(P1, m));
+    const r = rechnungAnlegen(lv);
+    const bauteile = (von: string, bis: string) => ({ bereiche: { bauteil: { von, bis } } });
+    mengenAusBlaettern(lv, r, { auswahl: bauteile('0001', '0003') });
+    expect(r.mengen[P1]).toMatchObject({ eingereicht: '21.000', geprueft: '21.000' });
+    mengenAusBlaettern(lv, r, { auswahl: bauteile('0001', '0001') });
+    expect(r.mengen[P1]!.geprueft).toBe('10.000');
+    mengenAusBlaettern(lv, r, { auswahl: bauteile('0003', '0003'), aufsummieren: true });
+    expect(r.mengen[P1]).toMatchObject({ eingereicht: '17.000', geprueft: '17.000' });
+  });
+
   it('erstellt Mengenvergleich, Korrekturprotokoll und offene Zeilen', () => {
     const lv = lvMitBlaettern();
     const v = mengenvergleich(lv, { schwelleProzent: '20' });

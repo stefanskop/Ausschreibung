@@ -70,6 +70,7 @@ import { PrognoseErfassen } from './PrognoseErfassen';
 import { OnlvExportDialog } from './OnlvExportDialog';
 import { Projektdaten } from './Projektdaten';
 import { SummenblattDruckDialog } from './SummenblattDruckDialog';
+import { MassenRechnenDialog } from './MassenRechnenDialog';
 import { BieterpreiseErfassen } from './BieterpreiseErfassen';
 import { Ausschreibung, VorlageGenerierenDialog } from './Ausschreibung';
 import { LvUmrechnenDialog, UmrechnungsprotokollDialog, PruefsummenDialog } from './LvUmrechnenDialog';
@@ -158,6 +159,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   const [onlvExport, setOnlvExport] = useState(false);
   const [projektdatenOffen, setProjektdatenOffen] = useState<false | true | 'allgemein' | 'kenndaten'>(false);
   const [sbDruck, setSbDruck] = useState(false);
+  const [massenRechnen, setMassenRechnen] = useState(false);
   const [umrechnen, setUmrechnen] = useState<null | 'prozent' | 'waehrung'>(null);
   const [umProtokoll, setUmProtokoll] = useState(false);
   const [generieren, setGenerieren] = useState<null | 'stoffgruppen' | 'einheitspreise' | 'langtexte'>(null);
@@ -621,7 +623,8 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
     : ansicht === 'tabelle' || ansicht === 'lv' ? `${istLb ? 'Leistungsbuch' : 'Leistungsverzeichnis'} (${lv.kenndaten.waehrung ?? 'EUR'})`
     : aktiverEintrag ? (aktiverEintrag.id.startsWith('quick') ? 'Quick Info' : aktiverEintrag.text) : 'Leistungsverzeichnis';
   befehlRef.current = (b: string) => {
-    if (b === 'abr-mengen') abrMengen(false);
+    if (b === 'massen-rechnen') setMassenRechnen(true);
+    else if (b === 'abr-mengen') abrMengen(false);
     else if (b === 'abr-mengen-mb') abrMengen(true);
     else if (b === 'rueckgaengig') rueckgaengig();
     else if (b === 'wiederherstellen') wiederherstellen();
@@ -697,7 +700,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
         { text: 'Prozent-/Pauschalumrechnung …', onClick: () => setUmrechnen('prozent') },
         { text: 'Währungsumrechnung …', onClick: () => setUmrechnen('waehrung') },
       ] },
-      istAngebot && { text: 'Abrechnung', onClick: zeige('abrechnung', 'rechnungen') },
+      istAngebot && { text: 'Abrechnung …', gesperrt: !schreibrecht || !lv.abrechnung?.aufmassblaetter?.length, onClick: () => setMassenRechnen(true) },
     ] },
     { titel: 'Drucken', punkte: [
       !istLb && { text: 'Ausschreibung', unter: [
@@ -920,6 +923,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       {umrechnen && <LvUmrechnenDialog lv={lv} art={umrechnen} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onClose={() => setUmrechnen(null)} />}
       {umProtokoll && <UmrechnungsprotokollDialog lv={lv} schreibrecht={schreibrecht} mutate={mutate} onClose={() => setUmProtokoll(false)} />}
       {projektdatenOffen && <Projektdaten start={projektdatenOffen === true ? undefined : projektdatenOffen} lv={lv} schreibrecht={schreibrecht} projekte={projekte} mutate={mutate} onClose={() => setProjektdatenOffen(false)} />}
+      {massenRechnen && <MassenRechnenDialog lv={lv} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onClose={() => setMassenRechnen(false)} />}
       {sbDruck && <SummenblattDruckDialog lv={lv} dirty={dirty} onClose={() => setSbDruck(false)} />}
       {onlvExport && <OnlvExportDialog lv={lv} dirty={dirty} onClose={() => setOnlvExport(false)} />}
       {gruppierungOffen && <GruppierungDialog lv={lv} schreibrecht={schreibrecht} mutate={mutate} onClose={() => setGruppierungOffen(false)} />}

@@ -117,6 +117,9 @@ export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, o
       ...bauteile.map((bt) => ({ text: `Bauteil ${bt || '(ohne)'}`, onClick: () => setFBauteil(bt || '–') })),
       { text: 'Alle Blätter', trenner: true, onClick: () => { setFBauteil(''); setFZeitraum(''); setFStatus(''); onPositionZuruecksetzen?.(); } },
     ] },
+    { titel: 'Rechnen', punkte: [
+      { text: 'Abrechnung …', gesperrt: !schreibrecht || !blaetter.length, onClick: befehl('massen-rechnen') },
+    ] },
     { titel: 'Fenster', punkte: [
       { text: 'Aufmaßblattverzeichnis', gesperrt: !onVerzeichnis, onClick: () => onVerzeichnis?.() },
       { text: `${listeAn ? '✓ ' : ''}Blattliste mit Filtern`, trenner: true, onClick: listeUmschalten },

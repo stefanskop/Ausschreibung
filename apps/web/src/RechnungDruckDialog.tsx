@@ -205,7 +205,7 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
             <div className="rd-unten">
               <fieldset className="rd-gruppe rd-summen">
                 <legend>Summen</legend>
-                <button className="btn rd-breit" onClick={() => befehl('abr-mengen')}><T t="Abrechnungsmassen rechnen" i={16} /></button>
+                <button className="btn rd-breit" onClick={() => befehl('massen-rechnen')}><T t="Abrechnungsmassen rechnen" i={16} /></button>
                 <label className="rd-pz">Deckungsrücklass vor UST<input disabled value={erg?.ruecklassArt === 'Deckungsrücklass' ? prozent(erg.ruecklassProzent) : ''} title="Aus der Rechnung (Rechnungsverwaltung)" /><span>%</span></label>
                 <label className="rd-pz">Deckungsrücklass nach UST<input aria-label="Deckungsrücklass nach UST" disabled={!!erg && Number(erg.ruecklassProzent) !== 0} title={erg && Number(erg.ruecklassProzent) !== 0 ? 'Neben Deckungsrücklass vor UST bzw. Haftrücklass nicht zulässig' : undefined} value={rnu} onChange={(ev) => setRnu(ev.target.value)} /><span>%</span></label>
                 <label className="rd-pz">Haftrücklass<input disabled value={erg?.ruecklassArt === 'Haftrücklass' ? prozent(erg.ruecklassProzent) : ''} title="Aus der Rechnung (Rechnungsverwaltung)" /><span>%</span></label>
