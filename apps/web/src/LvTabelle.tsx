@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSpaltenbreiten } from './spaltenbreiten';
 import {
   addPosition, findPosition, formatDecimal, lvSortieren, lvTabelle, normalizeDecimal, SAMMEL_SPALTEN, spaltenwerteSetzen, zusammenstellung,
   type Leistungsverzeichnis, type LvTabellenZeile, type Position, type SammelSpalte,
@@ -25,6 +26,8 @@ interface Props {
   kannVor: boolean;
   kopieren: () => void;
   einfuegen: () => void;
+  /** Im Standard-Leistungsbuch vergebene Nummern (für neue Z-Positionen gesperrt) */
+  lbNummern?: ReadonlySet<string>;
   loeschen: () => void;
   gesperrt: (id: string) => string | undefined;
   /** Prognosemenge erfassen: zusätzliche, editierbare Spalte; übrige Felder gesperrt */
@@ -64,6 +67,7 @@ export function LvTabelle(p: Props) {
   const [sammel, setSammel] = useState(false);
   const [hinweis, setHinweis] = useState('');
   const box = useRef<HTMLDivElement>(null);
+  useSpaltenbreiten(box, 'lvtabelle');
   const sucheRef = useRef<HTMLInputElement>(null);
   const ro = !schreibrecht;
   const pa = preisanteile && !istLb;
@@ -111,7 +115,7 @@ export function LvTabelle(p: Props) {
     const ulg = ulgVon(aktiv);
     if (!ulg) return;
     let neu = '';
-    mutate((dd) => { for (const lg of dd.leistungsgruppen) for (const u of lg.ulgs) if (u.id === ulg) neu = addPosition(u, istLb ? { menge: undefined, positionsart: undefined } : {}).pos.id; });
+    mutate((dd) => { for (const lg of dd.leistungsgruppen) for (const u of lg.ulgs) if (u.id === ulg) neu = addPosition(u, istLb ? { menge: undefined, positionsart: undefined } : {}, { lgNr: lg.nr, nummern: p.lbNummern }).pos.id; });
     if (neu) setTimeout(() => { const t = document.querySelector<HTMLElement>(`[data-zeile-id="${neu}"]`); t?.click(); }, 50);
   };
   const suchen = (text: string, abIndex: number) => {
@@ -139,7 +143,7 @@ export function LvTabelle(p: Props) {
     else if (b === 'nur-mengen') { setNurMengen(!nurMengen); setNurPreise(false); }
     else if (b === 'sortieren' && !ro) { let n = 0; mutate((dd) => { n = lvSortieren(dd); }); setHinweis(n ? 'LV nach Nummern sortiert.' : 'Das LV war bereits sortiert.'); }
     else if (b.startsWith('spalte:')) { const k = b.slice(7) as Spaltengruppe; setSpalten({ ...spalten, [k]: !spalten[k] }); }
-    else if (b === 'optimale-breite') { box.current?.querySelector('table')?.style.removeProperty('width'); setHinweis('Spaltenbreiten an den Inhalt angepasst.'); }
+    else if (b === 'optimale-breite') { window.dispatchEvent(new CustomEvent('spaltenbreiten:zuruecksetzen', { detail: 'lvtabelle' })); box.current?.querySelector('table')?.style.removeProperty('width'); setHinweis('Spaltenbreiten an den Inhalt angepasst.'); }
   };
   useEffect(() => {
     const h = (e: Event) => befehlRef.current((e as CustomEvent<string>).detail);

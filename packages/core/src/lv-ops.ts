@@ -64,8 +64,16 @@ export function addUnterleistungsgruppe(lg: Leistungsgruppe, ueberschrift: strin
 }
 
 /** Legt eine neue frei formulierte Position (Herkunft "Z") in einer ULG an. */
-export function addPosition(ulg: Unterleistungsgruppe, data: Partial<Position> = {}): { gt: Grundtextnummer; pos: Position } {
-  const nr = pad2(Math.max(0, ...ulg.grundtexte.map((g) => Number(g.nr) || 0)) + 1);
+export function addPosition(ulg: Unterleistungsgruppe, data: Partial<Position> = {}, lb?: { lgNr: string; nummern?: ReadonlySet<string> }): { gt: Grundtextnummer; pos: Position } {
+  const hoechste = Math.max(0, ...ulg.grundtexte.map((g) => Number(g.nr) || 0));
+  // nach der höchsten Nummer; im Standard-Leistungsbuch vergebene Grundtextnummern überspringen
+  const belegt = new Set(ulg.grundtexte.map((g) => g.nr));
+  const frei = (i: number) => !belegt.has(pad2(i)) && !lb?.nummern?.has(`${lb.lgNr}${ulg.nr}${pad2(i)}`);
+  let i = hoechste + 1;
+  while (i <= 99 && !frei(i)) i++;
+  if (i > 99) { i = 1; while (i <= 99 && !frei(i)) i++; }
+  if (i > 99) throw new Error(`In der ULG ${ulg.nr} ist keine Grundtextnummer mehr frei.`);
+  const nr = pad2(i);
   const pos: Position = {
     id: newId('pos'),
     typ: 'folgeposition',
@@ -86,9 +94,11 @@ export function addPosition(ulg: Unterleistungsgruppe, data: Partial<Position> =
 }
 
 /** Fügt einer Grundtextnummer eine weitere Folgeposition (nächster Buchstabe) hinzu. */
-export function addFolgeposition(gt: Grundtextnummer, data: Partial<Position> = {}): Position {
+export function addFolgeposition(gt: Grundtextnummer, data: Partial<Position> = {}, lb?: { praefix: string; nummern?: ReadonlySet<string> }): Position {
   const used = new Set(gt.positionen.map((p) => p.ftnr));
-  const ftnr = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').find((c) => !used.has(c)) ?? 'Z';
+  const alle = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+  // im Standard-Leistungsbuch vergebene Folgetexte nicht für Z-Positionen verwenden
+  const ftnr = alle.find((c) => !used.has(c) && !lb?.nummern?.has(`${lb.praefix}${c}`)) ?? alle.find((c) => !used.has(c)) ?? 'Z';
   const pos: Position = {
     id: newId('pos'), typ: 'folgeposition', ftnr, mfv: '', stichwort: 'Neue Position', herkunftskennzeichen: 'Z',
     einheit: 'Stk', positionsart: 'normalposition', leistungsteil: '1', menge: '1.00', nichtAngeboten: true, ...data,

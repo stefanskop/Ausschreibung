@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSpaltenbreiten } from './spaltenbreiten';
 import { FensterMenue } from './Aufgabenleiste';
 import {
   allePositionen, formatDecimal, kurztextVon, normalizeDecimal, positionsSchluessel, prognoseAlsLvMenge, prognoseAusAbrechnung, prognoseAusLv, prognoseBerechnen,
@@ -35,6 +36,7 @@ export function PrognoseErfassen({ lv, schreibrecht, mutate, meldung }: Props) {
   const pm = (p: Position) => prognoseVon(p, spalte);
   const hatAufmass = !!lv.abrechnung?.aufmassblaetter?.length;
   const box = useRef<HTMLDivElement>(null);
+  useSpaltenbreiten(box, 'prognose');
   const z = zeilen[Math.min(akt, zeilen.length - 1)];
 
   const geheZu = (i: number, fokus = true) => {

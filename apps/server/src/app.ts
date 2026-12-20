@@ -72,7 +72,7 @@ import { exportEbInterface, type EbPartei, type EbUeberschreibungen } from '@aus
 import { exportAngebotsbuchXlsx, exportControllingXlsx, exportNuPreisspiegelXlsx, exportStundenvorgabeXlsx, exportVorgabeLvPdf, exportVorgabescheinePdf, exportDeckungsbeitragXlsx } from '@ausschreibung/core/export/unternehmer';
 import { angebotsbuchEintrag, angebotsbuchTermine, haftbriefEintraege, haftbriefTermine, kalenderIcs, type AngebotsbuchEintrag, type HaftbriefEintrag } from '@ausschreibung/core';
 import { exportLvVergleichPdf, exportLvVergleichXlsx, exportNachtragshistoriePdf, exportTopsXlsx, exportUebersetzungXlsx, uebersetzungAusXlsx } from '@ausschreibung/core/export/werkzeuge';
-import { mengenbasisAus, datentraegerPruefen, exportOnre, lvAusOnre, lvInZweitsprache, onreLesen, teilLv } from '@ausschreibung/core';
+import { lbNummernVon, mengenbasisAus, datentraegerPruefen, exportOnre, lvAusOnre, lvInZweitsprache, onreLesen, teilLv } from '@ausschreibung/core';
 import { csvZeilen, lvAusCsv, lvAusXlsx, zeilenAusXlsx } from '@ausschreibung/core/tabelle-import';
 import { datanormLesen, datanormText, preislisteAusZeilen, type K3Satz, type Preisliste, type StammdatenArt } from '@ausschreibung/core';
 import { STAMMDATEN_ARTEN, type StammdatenDokument, type StammdatenRepository } from './stammdaten-repository.js';
@@ -488,6 +488,30 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
       ? await repo.list({ art: 'leistungsbuch', externeId: req.query.externeId })
       : await repo.list({ ohneLeistungsbuecher: true, projektId: req.query.projekt, externeId: req.query.externeId });
     return liste.filter((l) => sieht(req, l));
+  });
+
+  /**
+   * Belegte Nummern der Standard-Leistungsbücher (aus ONLB-Datenträgern, z.B. LB-HB): Grundtext- und Positionsnummern.
+   * Das Programm vergibt für Z-Positionen nur Nummern, die hier nicht vorkommen.
+   */
+  const lbNummernCache = new Map<string, { version: number; nummern: string[] }>();
+  app.get('/api/leistungsbuecher/nummern', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    const lbs: { id: string; lvCode?: string; vorhaben?: string }[] = [];
+    const alle = new Set<string>();
+    for (const l of await repo.list({ art: 'leistungsbuch' })) {
+      let c = lbNummernCache.get(l.id);
+      if (!c || c.version !== l.version) {
+        const s = await repo.get(l.id).catch(() => undefined);
+        if (!s) continue;
+        c = { version: l.version, nummern: s.lv.quelle?.format === 'ONLB' ? lbNummernVon(s.lv) : [] };
+        lbNummernCache.set(l.id, c);
+      }
+      if (!c.nummern.length) continue;
+      lbs.push({ id: l.id, lvCode: l.lvCode, vorhaben: l.vorhaben });
+      for (const n of c.nummern) alle.add(n);
+    }
+    return { lbs, nummern: [...alle] };
   });
 
   /** Angebotsbuch: alle sichtbaren LVs mit Angebotsdaten (Unternehmerseite) */

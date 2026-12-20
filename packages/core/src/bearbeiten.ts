@@ -4,7 +4,8 @@
  *
  * Grundregel: Positionen aus Standard-Leistungsbüchern behalten ihre Nummer.
  * Frei formulierte Positionen (Herkunftskennzeichen "Z") bzw. Kopien
- * bekommen die nächste freie Grundtextnummer in der Ziel-ULG.
+ * bekommen die nächste freie Grundtextnummer in der Ziel-ULG. Nummern, die in einem
+ * Standard-Leistungsbuch (z.B. LB-HB) vergeben sind, sind für Z-Positionen gesperrt.
  */
 import {
   newId,
@@ -14,7 +15,7 @@ import {
   type Position,
   type Unterleistungsgruppe,
 } from './model.js';
-import { findPosition } from './lv-ops.js';
+import { allePositionen, findPosition } from './lv-ops.js';
 
 /** Inhalt der Zwischenablage: Grundtexte mit den gewählten Positionen. */
 export interface Zwischenablage {
@@ -41,23 +42,58 @@ export function kopieren(lv: Leistungsverzeichnis, positionIds: string[]): Zwisc
   };
 }
 
-/** Nächste freie Grundtextnummer in einer ULG (01–99). */
-export function naechsteGrundtextnummer(ulg: Unterleistungsgruppe, belegt = new Set(ulg.grundtexte.map((g) => g.nr))): string {
-  for (let i = 1; i <= 99; i++) if (!belegt.has(pad2(i))) return pad2(i);
-  throw new Error(`In der ULG ${ulg.nr} sind alle Grundtextnummern belegt.`);
+/**
+ * Im Standard-Leistungsbuch vergebene Nummern: Grundtexte (LLUUGG) und Positionen (LLUUGG + Folgetext).
+ * Z-Positionen dürfen diese Nummern nicht verwenden.
+ */
+export type LbNummern = ReadonlySet<string>;
+
+/** Alle Grundtext- und Positionsnummern eines Leistungsbuchs */
+export function lbNummernVon(lb: Leistungsverzeichnis): string[] {
+  const out = new Set<string>();
+  for (const lg of lb.leistungsgruppen) for (const ulg of lg.ulgs) for (const gt of ulg.grundtexte) {
+    const g = `${lg.nr}${ulg.nr}${gt.nr}`;
+    out.add(g);
+    for (const p of gt.positionen) if (p.ftnr) out.add(`${g}${p.ftnr}`);
+  }
+  return [...out];
+}
+
+/** Nächste freie Grundtextnummer in einer ULG (01–99); mit `lb` (Präfix LG+ULG) ohne die im Leistungsbuch vergebenen. */
+export function naechsteGrundtextnummer(ulg: Unterleistungsgruppe, belegt = new Set(ulg.grundtexte.map((g) => g.nr)), lb?: { praefix: string; nummern?: LbNummern }, ab = 1): string {
+  const frei = (nr: string) => !belegt.has(nr) && !lb?.nummern?.has(`${lb.praefix}${nr}`);
+  for (let i = ab; i <= 99; i++) if (frei(pad2(i))) return pad2(i);
+  for (let i = 1; i < ab; i++) if (frei(pad2(i))) return pad2(i);
+  throw new Error(`In der ULG ${ulg.nr} ist keine Grundtextnummer mehr frei${lb?.nummern?.size ? ' (die übrigen sind im Standard-Leistungsbuch vergeben)' : ''}.`);
+}
+
+/**
+ * Z-Positionen, deren Nummer im Standard-Leistungsbuch vergeben ist: eine frei formulierte Position mit einer
+ * LB-Positionsnummer oder ein frei formulierter Grundtext mit einer LB-Grundtextnummer.
+ */
+export function zNummernKonflikte(lv: Leistungsverzeichnis, nummern: LbNummern): string[] {
+  const out: string[] = [];
+  for (const k of allePositionen(lv)) {
+    if (k.pos.herkunftskennzeichen !== 'Z') continue;
+    const g = `${k.lg.nr}${k.ulg.nr}${k.gt.nr}`;
+    if ((k.pos.ftnr && nummern.has(`${g}${k.pos.ftnr}`)) || (istFrei(k.gt) && nummern.has(g))) out.push(`${g}${k.pos.ftnr ?? ''}`);
+  }
+  return out;
 }
 
 /**
  * Fügt die Zwischenablage in eine ULG ein. Jeder Grundtext erhält eine neue,
- * freie Nummer; IDs werden neu vergeben. Gibt die neuen Positions-IDs zurück.
+ * freie Nummer (nicht im Standard-Leistungsbuch vergeben); IDs werden neu vergeben.
+ * Gibt die neuen Positions-IDs zurück.
  */
-export function einfuegen(ulg: Unterleistungsgruppe, ablage: Zwischenablage): string[] {
+export function einfuegen(ulg: Unterleistungsgruppe, ablage: Zwischenablage, o: { lgNr?: string; lbNummern?: LbNummern } = {}): string[] {
   const neu: string[] = [];
+  const lb = o.lgNr !== undefined ? { praefix: `${o.lgNr}${ulg.nr}`, nummern: o.lbNummern } : undefined;
   for (const src of ablage.grundtexte) {
     const gt: Grundtextnummer = {
       ...structuredClone(src),
       id: newId('gt'),
-      nr: naechsteGrundtextnummer(ulg),
+      nr: naechsteGrundtextnummer(ulg, undefined, lb),
       positionen: src.positionen.map((p) => {
         const id = newId('pos');
         neu.push(id);
@@ -106,13 +142,13 @@ function istFrei(gt: Grundtextnummer): boolean {
  * Folgepositionen alphabetisch neu. Standardpositionen behalten ihre Nummern.
  * Gibt die Zuordnung alt → neu zurück.
  */
-export function umnummerieren(lg: Leistungsgruppe, ulg: Unterleistungsgruppe): Record<string, string> {
+export function umnummerieren(lg: Leistungsgruppe, ulg: Unterleistungsgruppe, lbNummern?: LbNummern): Record<string, string> {
   const zuordnung: Record<string, string> = {};
   const standard = new Set(ulg.grundtexte.filter((g) => !istFrei(g)).map((g) => g.nr));
   const belegt = new Set(standard);
   for (const gt of ulg.grundtexte) {
     if (!istFrei(gt)) continue;
-    const nr = naechsteGrundtextnummer(ulg, belegt);
+    const nr = naechsteGrundtextnummer(ulg, belegt, { praefix: `${lg.nr}${ulg.nr}`, nummern: lbNummern });
     belegt.add(nr);
     gt.positionen.forEach((p, i) => {
       if (p.typ !== 'folgeposition') {
