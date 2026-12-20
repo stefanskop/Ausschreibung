@@ -60,6 +60,7 @@ import { QuickInfo, type QuickInfoBereich } from './QuickInfo';
 import { LvDruckDialog } from './LvDruckDialog';
 import { RechnungDruckDialog } from './RechnungDruckDialog';
 import { RechnungsverwaltungDialog } from './RechnungsverwaltungDialog';
+import { PreisperiodenDialog } from './PreisperiodenDialog';
 import { VersionsverwaltungDialog } from './VersionsverwaltungDialog';
 import { ERechnungDialog } from './ERechnungDialog';
 import { DirektfakturaDialog, KurzansichtDialog } from './DirektfakturaDialog';
@@ -146,6 +147,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   const [prognoseModus, setPrognoseModus] = useState(false);
   const [rechnungDruck, setRechnungDruck] = useState(false);
   const [rechnungsverwaltung, setRechnungsverwaltung] = useState(false);
+  const [preisperioden, setPreisperioden] = useState<'perioden' | 'gruppen' | null>(null);
   const [direktfaktura, setDirektfaktura] = useState(false);
   const [versionenOffen, setVersionenOffen] = useState(false);
   const [eRechnung, setERechnung] = useState<{ nr: number; art?: string } | null>(null);
@@ -614,6 +616,8 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
     else if (b === 'hgog') setGruppierungOffen(true);
     else if (b === 'rechnungsverwaltung') setRechnungsverwaltung(true);
     else if (b === 'direktfaktura') setDirektfaktura(true);
+    else if (b === 'preisperioden') setPreisperioden('perioden');
+    else if (b === 'indexgruppen') setPreisperioden('gruppen');
     else if (b === 'versionen') setVersionenOffen(true);
     else if (b === 'kurzansicht') setKurzansichtOffen(true);
     else geh(b)?.onClick();
@@ -667,7 +671,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
         { text: 'Löschen', kurz: 'Entf', gesperrt: !lvAktion || !schreibrecht || !anzahlMarkiert, onClick: aktionLoeschen },
       ] },
       istAusschreibung && { text: 'Preisvergleich', unter: [punkt('preisvergleich'), punkt('ps-grund')] },
-      istAngebot && { text: 'Abrechnung', trenner: true, unter: [punkt('verzeichnis'), punkt('blaetter'), punkt('rechnungen'), { text: 'Rechnungsverwaltung', onClick: () => setRechnungsverwaltung(true) }, { text: 'Direktfaktura', onClick: () => setDirektfaktura(true) }, punkt('vergleich'), punkt('tarif'), punkt('einstellungen'), punkt('mobil')] },
+      istAngebot && { text: 'Abrechnung', trenner: true, unter: [punkt('verzeichnis'), punkt('blaetter'), punkt('rechnungen'), { text: 'Rechnungsverwaltung', onClick: () => setRechnungsverwaltung(true) }, { text: 'Direktfaktura', onClick: () => setDirektfaktura(true) }, { text: 'Preisperioden bestimmen', onClick: () => setPreisperioden('perioden') }, { text: 'Indexgruppen festlegen', onClick: () => setPreisperioden('gruppen') }, punkt('vergleich'), punkt('tarif'), punkt('einstellungen'), punkt('mobil')] },
       !istLb && { text: 'Kalkulation und Controlling', trenner: !istAngebot, unter: [punkt('kalkulation'), punkt('unternehmer'), punkt('stundenvorgabe'), punkt('planung'), punkt('bim'), punkt('sollist'), punkt('bas')] },
     ] },
     { titel: 'Anzeigen', punkte: [
@@ -908,6 +912,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       {eRechnung && <ERechnungDialog lv={lv} nr={eRechnung.nr} rechnungsart={eRechnung.art} onClose={() => setERechnung(null)} />}
       {versionenOffen && <VersionsverwaltungDialog lvId={lv.id} dirty={dirty} schreibrecht={schreibrecht} speichern={speichern} onWiederhergestellt={neuLaden}
         onKopie={(nid) => { setVersionenOffen(false); onOpen?.(nid); }} onClose={() => setVersionenOffen(false)} />}
+      {preisperioden && <PreisperiodenDialog lv={lv} schreibrecht={schreibrecht} mutate={mutate} start={preisperioden} meldung={(text, fehler) => setMeldung({ text, fehler })} onClose={() => setPreisperioden(null)} />}
       {direktfaktura && <DirektfakturaDialog lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onClose={() => setDirektfaktura(false)} />}
       {kurzansichtOffen && <KurzansichtDialog lv={lv} onClose={() => setKurzansichtOffen(false)} />}
       {rechnungsverwaltung && <RechnungsverwaltungDialog lv={lv} schreibrecht={schreibrecht} mutate={mutate} onClose={() => setRechnungsverwaltung(false)} />}

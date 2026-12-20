@@ -10,6 +10,7 @@ import ExcelJS from 'exceljs';
 import { beteiligterKurz, beteiligterLesen } from '../beteiligte.js';
 import { HAFTBRIEF_ARTEN, indexFuerLg, rechnungsFristen } from '../rechnungswesen.js';
 import { allePositionen } from '../lv-ops.js';
+import { lzVonRechnung, ppBezeichnung, ppFuerLz } from '../preisperioden.js';
 import { toPlainText } from '../richtext.js';
 import { mitDatenbasis, rechnungSummen } from '../rechnungsverwaltung.js';
 export { rechnungSummen };
@@ -49,6 +50,8 @@ export interface RechnungDruckOptionen {
   langtexte?: boolean;
   /** Fehlerprotokoll (Mehrmengen, fehlende Prüfmengen, Preisgleitung) anhängen */
   fehlerprotokoll?: boolean;
+  /** Layout 5: ältere Preisperioden (vor der Periode dieser Rechnung) in einer Zeile bündeln */
+  ppBuendeln?: boolean;
   /** Abstand vor jeder Mengenposition in mm */
   abstandMm?: number;
   /** Deckungsrücklass nach Umsatzsteuer in Prozent vom Bruttobetrag */
@@ -145,10 +148,10 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
   const basis = optionen.datenbasis ?? 'ueberarbeitung';
   const abstand = Math.max(0, Math.min(10, optionen.abstandMm ?? 0)) * 2.835;
   const langtexte = new Map<string, string>();
-  const posInfo = new Map<string, { lg: string; lo?: string; so?: string }>();
+  const posInfo = new Map<string, { lg: string; lo?: string; so?: string; igr?: string }>();
   for (const k of allePositionen(lv)) {
     const key = k.nr + (k.pos.mfv ?? '');
-    posInfo.set(key, { lg: k.lg.nr, lo: k.pos.preisanteilLohn, so: k.pos.preisanteilSonstiges });
+    posInfo.set(key, { lg: k.lg.nr, lo: k.pos.preisanteilLohn, so: k.pos.preisanteilSonstiges, igr: k.pos.indexgruppe });
     if (optionen.langtexte) { const t = toPlainText(k.pos.langtext).trim(); if (t) langtexte.set(key, t); }
   }
   const fs = 7.5;
@@ -214,10 +217,23 @@ export async function exportRechnungPdf(lv: Leistungsverzeichnis, nr: number, op
     } else {
       // Layout 5: Mengen je Preisperiode (Zuwachs je Abrechnungsperiode) mit Anteilen und Indexgruppe
       const pg = a.preisgleitung;
-      const igr = pg ? indexFuerLg(pg, info?.lg ?? '')?.bezeichnung ?? '' : '';
+      const ppm = e.ppMengen?.[p.key];
+      const igr = ppm && pg ? info?.igr ?? pg.standardIndexgruppe ?? '' : pg ? indexFuerLg(pg, info?.lg ?? '')?.bezeichnung ?? '' : '';
       zeilen.push([zelle(nrText, { ...top, bold: true }), zelle(p.stichwort, { ...top, bold: true, colSpan: 3 }), {}, {}, leer(), rechts(igr, top)]);
       zeilen.push([leer(), zelle(`${f(ep)} / ${p.einheit ?? ''}`), rechts(lo !== undefined ? f(lo) : ''), leer(), rechts(so !== undefined ? f(so) : ''), leer()]);
-      for (let i = 0; i <= idx; i++) {
+      const ppZeile = (titel: string, menge: string) => zeilen.push([zelle(titel), zelle(`${f(menge, 2)} ${p.einheit ?? ''}`), rechts(lo !== undefined ? f(betrag(menge, lo)) : ''), leer(), rechts(so !== undefined ? f(betrag(menge, so)) : ''), rechts(f(betrag(menge, ep)))]);
+      if (ppm && pg) {
+        // Mengen je Preisperiode (nach Beginn-LZ); wahlweise frühere Perioden gebündelt
+        const aktuell = ppFuerLz(pg, lzVonRechnung(r) || undefined);
+        let frueher = 0n, frueherBis = -1;
+        ppm.forEach((menge, i) => {
+          if (toScaled(menge, 3) === 0n) return;
+          if (optionen.ppBuendeln && i < aktuell) { frueher += toScaled(menge, 3); frueherBis = i; return; }
+          if (frueherBis >= 0) { ppZeile(frueherBis === 0 ? ppBezeichnung(pg, 0) : `${ppBezeichnung(pg, 0)} – ${ppBezeichnung(pg, frueherBis)}`, fromScaled(frueher, 3)); frueherBis = -1; frueher = 0n; }
+          ppZeile(ppBezeichnung(pg, i), menge);
+        });
+        if (frueherBis >= 0) ppZeile(frueherBis === 0 ? ppBezeichnung(pg, 0) : `${ppBezeichnung(pg, 0)} – ${ppBezeichnung(pg, frueherBis)}`, fromScaled(frueher, 3));
+      } else for (let i = 0; i <= idx; i++) {
         const kum = p.mengen[i], vor = i > 0 ? p.mengen[i - 1] : undefined;
         if (kum === undefined) continue;
         const zuw = fromScaled(toScaled(kum, 3) - toScaled(vor ?? '0', 3), 3);

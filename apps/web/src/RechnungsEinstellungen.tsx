@@ -94,6 +94,7 @@ export function RechnungsEinstellungen({ lv, schreibrecht, mutate, meldung }: Pr
             Der feste Anteil bleibt unverändert; liegt die Änderung nicht über dem Schwellenwert, entfällt die Umrechnung für die Periode.
             Leistungsmonat = „Leistung bis“ der Rechnung, sofern dort nichts anderes eingetragen ist.
           </p>
+          {pg.perioden && <p className="small hinweis">Preisperioden sind bestimmt (Bearbeiten › Abrechnung › Preisperioden bestimmen). Umgerechnet wird nach Preisperioden und Indexgruppen, die Indexreihen unten gelten dann nicht.</p>}
           <div className="row center">
             <label className="inline">Basismonat<input type="month" disabled={ro} value={pg.basisMonat ?? ''} onChange={(e) => pgAendern((p) => { p.basisMonat = e.target.value || undefined; })} /></label>
             <label className="inline">Schwellenwert %<input className="num w4" disabled={ro} defaultValue={komma(pg.schwelleProzent)} onBlur={(e) => pgAendern((p) => { p.schwelleProzent = zahl(e.target.value); })} /></label>

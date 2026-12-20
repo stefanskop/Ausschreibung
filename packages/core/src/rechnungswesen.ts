@@ -9,6 +9,7 @@
  * entfällt die Umrechnung für diese Periode. Indexwerte (z.B. Baukostenindex) werden eingegeben.
  */
 import type { Leistungsverzeichnis } from './model.js';
+import type { Indexwerte, Preisperiode } from './preisperioden.js';
 import { divRound, fromScaled, toScaled } from './util/decimal.js';
 
 export interface ZuschlagNachlass {
@@ -44,6 +45,14 @@ export interface Preisgleitung {
   zuordnung?: Record<string, string>;
   /** Indexreihe für Leistungsgruppen ohne eigene Zuordnung */
   standardIndex?: string;
+  /** Preisperioden nach Beginn-LZ mit Indexwerten je Indexgruppe und Anteil (ersetzt die Umrechnung nach Indexreihen) */
+  perioden?: Preisperiode[];
+  /** Nummer der ersten Preisperiode: 0 = PP 0 ist die Urpreisbasis, 1 = Basiswerte getrennt (urwerte) */
+  erstePreisperiode?: 0 | 1;
+  /** Basiswerte je Indexgruppe bei erster Preisperiode 1 */
+  urwerte?: Record<string, Indexwerte>;
+  /** Indexgruppe für Positionen ohne eigene */
+  standardIndexgruppe?: string;
 }
 
 export type HaftbriefArt = 'deckungsruecklass' | 'haftruecklass' | 'vorauszahlung' | 'erfuellung' | 'sonstig';
