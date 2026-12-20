@@ -13,6 +13,7 @@
  */
 import { zaehltZurSumme } from './calc.js';
 import { allePositionen } from './lv-ops.js';
+import { indexgruppen, lzVonRechnung, mengenJePp, ppAenderung, ppBetragPosition, ppBezeichnung, ppFuerLz, preisperiodenAktiv } from './preisperioden.js';
 import { newId, type Leistungsverzeichnis, type Position } from './model.js';
 import { betrag, divRound, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
 import { ausmassAuswerten, FormelFehler, type AusmassZeile, type RechenUmgebung } from './mengenermittlung.js';
@@ -186,6 +187,8 @@ export interface RechnungsErgebnis {
   /** Preisgleitung kumuliert und je Abrechnungsperiode */
   preisgleitung: string;
   preisgleitungPerioden: { nr: number; monat?: string; basis: string; betrag: string; aenderungen: { index: string; aenderungProzent?: string; wirksamProzent?: string }[]; fehler: string[] }[];
+  /** Bei Preisperioden: kumulierte Menge je Position und Preisperiode */
+  ppMengen?: Record<string, string[]>;
   /** Leistung LV-Positionen kumuliert je Leistungsgruppe */
   leistungJeLg: Record<string, string>;
   /** Gesamtleistung kumuliert netto (nach Nachlass, Aufschlägen und Preisgleitung) */
@@ -245,12 +248,17 @@ export function abrechnungsstand(lv: Leistungsverzeichnis): Abrechnungsstand {
   let vorigeJeLg = new Map<string, bigint>();
   let pgKum = 0n;
   const pgPerioden: RechnungsErgebnis['preisgleitungPerioden'] = [];
+  const ppAktiv = preisperiodenAktiv(a.preisgleitung);
+  const lzKum = new Map<string, Map<string, bigint>>();
   const summeLgs = (m: Map<string, bigint>, lgs?: string[]) => [...m].filter(([lg]) => !lgs?.length || lgs.includes(lg)).reduce((s, [, v]) => s + v, 0n);
   const ergebnisse: RechnungsErgebnis[] = rechnungen.map((r) => {
     let lp = 0n;
     const jeLg = new Map<string, bigint>();
     const mehrmengen: RechnungsErgebnis['mehrmengen'] = [];
     const korrigiert: RechnungsErgebnis['korrigiert'] = [];
+    const ppFehler: string[] = [];
+    const ppMengen: Record<string, string[]> = {};
+    let ppKum = 0n;
     for (const k of pos) {
       const key = positionsSchluessel(k.nr, k.pos.mfv);
       const m = rechnungsMenge(r, key, lv);
@@ -259,6 +267,24 @@ export function abrechnungsstand(lv: Leistungsverzeichnis): Abrechnungsstand {
         const b = toScaled(betrag(m, k.pos.einheitspreis ?? '0'), 2);
         lp += b;
         jeLg.set(k.lg.nr, (jeLg.get(k.lg.nr) ?? 0n) + b);
+        if (ppAktiv) {
+          // Kumulierte Menge je Leistungszeitraum: Aufteilung aus der Datei, sonst Zuwachs im LZ der Rechnung
+          const mk = toScaled(m, 3);
+          const zr = r.mengen[key]?.zeitraeume;
+          let jeLz: Map<string, bigint>;
+          if (zr?.length && zr.reduce((s, x) => s + toScaled(x.menge, 3), 0n) === mk) {
+            jeLz = new Map();
+            for (const x of zr) jeLz.set(x.lz, (jeLz.get(x.lz) ?? 0n) + toScaled(x.menge, 3));
+          } else {
+            jeLz = new Map(lzKum.get(key) ?? []);
+            const zuw = mk - [...jeLz.values()].reduce((s, v) => s + v, 0n);
+            if (zuw !== 0n) { const lz = lzVonRechnung(r); jeLz.set(lz, (jeLz.get(lz) ?? 0n) + zuw); }
+          }
+          lzKum.set(key, jeLz);
+          const jePp = mengenJePp(a.preisgleitung!, jeLz);
+          ppMengen[key] = jePp.map((v) => fromScaled(v, 3));
+          ppKum += ppBetragPosition(a.preisgleitung!, { igr: k.pos.indexgruppe, ep: k.pos.einheitspreis, lohn: k.pos.preisanteilLohn, sonstiges: k.pos.preisanteilSonstiges }, jePp, ppFehler);
+        }
       }
       if (k.pos.menge !== undefined && toScaled(m, 3) > toScaled(k.pos.menge, 3)) mehrmengen.push({ pos: key, auftrag: normalizeDecimal(k.pos.menge)!, menge: m });
       const rm = r.mengen[key];
@@ -294,7 +320,18 @@ export function abrechnungsstand(lv: Leistungsverzeichnis): Abrechnungsstand {
     const nl = nachlassVon(summe);
     // Preisgleitung: Leistungszuwachs dieser Periode je Indexreihe (nach Nachlass) × wirksame Indexänderung
     const pg = a.preisgleitung;
-    if (pg?.aktiv) {
+    if (ppAktiv) {
+      const lz = lzVonRechnung(r);
+      const i = ppFuerLz(pg!, lz || undefined);
+      const kum = ppKum - pct(ppKum, nlP);
+      const aenderungen: { index: string; aenderungProzent?: string; wirksamProzent?: string }[] = [];
+      for (const igr of indexgruppen(pg!)) for (const an of ['lohn', 'sonstiges'] as const) {
+        const ae = ppAenderung(pg!, i, igr, an);
+        if (!ae.fehler) aenderungen.push({ index: `${ppBezeichnung(pg!, i)} IGr ${igr} ${an === 'lohn' ? 'Lohn' : 'Sonstiges'}`, aenderungProzent: ae.aenderungProzent, wirksamProzent: ae.wirksamProzent });
+      }
+      pgPerioden.push({ nr: r.nr, monat: lz || undefined, basis: fromScaled(lp, 2), betrag: fromScaled(kum - pgKum, 2), aenderungen, fehler: ppFehler });
+      pgKum = kum;
+    } else if (pg?.aktiv) {
       const monat = r.preisgleitungMonat ?? monatVon(r.leistungBis) ?? monatVon(r.datum);
       const fehler: string[] = [];
       const aenderungen: { index: string; aenderungProzent?: string; wirksamProzent?: string }[] = [];
@@ -333,6 +370,7 @@ export function abrechnungsstand(lv: Leistungsverzeichnis): Abrechnungsstand {
       leistungPositionen: fromScaled(lp, 2), leistungRegie: fromScaled(regie, 2),
       nachlassProzent: nlP, nachlass: fromScaled(nl, 2), zuschlaege,
       preisgleitung: fromScaled(pgKum, 2), preisgleitungPerioden: [...pgPerioden],
+      ...(ppAktiv ? { ppMengen } : {}),
       leistungJeLg: Object.fromEntries([...jeLg].map(([k, v]) => [k, fromScaled(v, 2)])),
       gesamtleistung: fromScaled(gesamt, 2),
       ruecklassArt: schluss ? 'Haftrücklass' : 'Deckungsrücklass', ruecklassProzent: rlP, ruecklass: fromScaled(-rl, 2),

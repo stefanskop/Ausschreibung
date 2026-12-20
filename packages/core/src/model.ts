@@ -63,6 +63,8 @@ export interface Position {
   /** V = Vorbemerkung beachten */
   vorbemerkungskennzeichen?: string;
   einheit?: string;
+  /** Indexgruppe für die Preisgleitung nach Preisperioden (bis 2 Zeichen) */
+  indexgruppe?: string;
   positionsart?: Positionsart;
   /** Zuordnungskennzeichen (2 Zeichen, A–Z/0–9): Zusammengehörigkeits- bzw. Wahlgruppe */
   zz?: string;

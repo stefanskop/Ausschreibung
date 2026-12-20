@@ -1424,7 +1424,7 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
               deckblatt: q.kopfdaten === 'ohne' ? 'ohne' : undefined, druckmaske: q.maske === 'zweizeilig' ? 'zweizeilig' : /^[1-5]$/.test(q.maske ?? '') ? (Number(q.maske) as 1 | 2 | 3 | 4 | 5) : undefined,
               datenbasis: q.basis === 'original' || q.basis === 'korrektur' || q.basis === 'ueberarbeitung' ? q.basis : undefined,
               rechnungskopf: q.briefkopf === 'auftragnehmer' || q.briefkopf === 'auftraggeber' ? q.briefkopf : undefined,
-              langtexte: q.langtexte === '1', fehlerprotokoll: q.fehler === '1', abstandMm: q.abstand ? Number(q.abstand) || 0 : undefined,
+              langtexte: q.langtexte === '1', fehlerprotokoll: q.fehler === '1', abstandMm: q.abstand ? Number(q.abstand) || 0 : undefined, ppBuendeln: q.ppb === '1',
               ruecklassNachUstProzent: betragParam(q.rnu), skonto: betragParam(q.skonto),
               korrekturen: [[q.k1, q.k1u], [q.k2, q.k2u]].filter(([b]) => betragParam(b)).map(([b, u]) => ({ brutto: betragParam(b)!, ust: betragParam(u) })),
               abzueglich: q.abz === 'zahlungen' || q.abz === 'rechnungen' || q.abz === 'keine' ? q.abz : undefined,

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { abrechnungsstand, formatDecimal, rechnungSummen, type GestellteRechnung, type Leistungsverzeichnis, type RechnungSummenOptionen } from '@ausschreibung/core';
+import { abrechnungsstand, formatDecimal, preisperiodenAktiv, rechnungSummen, type GestellteRechnung, type Leistungsverzeichnis, type RechnungSummenOptionen } from '@ausschreibung/core';
 import { api } from './api';
 
 /**
@@ -22,11 +22,12 @@ interface Einstellung {
   fehler: boolean;
   onre: boolean;
   abstand: string;
+  ppBuendeln: boolean;
   abz: 'bisherige' | 'zahlungen' | 'rechnungen' | 'keine';
 }
 const STANDARD: Einstellung = {
   gliederung: 'positionen', deckblatt: 'mit', maske: '1', basis: 'ueberarbeitung', briefkopf: 'keiner', art: '', endsumme: '', seite: '1',
-  zs: true, zsSeite: false, ohnePreise: false, langtexte: false, fehler: false, onre: false, abstand: '0', abz: 'bisherige',
+  zs: true, zsSeite: false, ohnePreise: false, langtexte: false, fehler: false, onre: false, abstand: '0', ppBuendeln: true, abz: 'bisherige',
 };
 const SCHLUESSEL = 'ausschreibung.rechnungsdruck';
 const ARTEN = ['Teilrechnung', 'Teilschlussrechnung', 'Schlussrechnung', 'Abschlagsrechnung'];
@@ -70,6 +71,7 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
   const r = rechnungen.find((x) => x.nr === nr);
   const erg = useMemo(() => { try { return abrechnungsstand(lv).rechnungen.find((x) => x.nr === nr); } catch { return undefined; } }, [lv, nr]);
   const mitPg = !!lv.abrechnung?.preisgleitung?.aktiv;
+  const ppAktiv = preisperiodenAktiv(lv.abrechnung?.preisgleitung);
   // Layout 5 nur mit Preisgleitung, Layouts 1–4 ohne (wie im Original)
   const maske: Einstellung['maske'] = mitPg ? '5' : e.maske === '5' ? '1' : e.maske;
   const prozent = (v?: string) => (v ? formatDecimal(v, 2) : '');
@@ -95,6 +97,7 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
       if (e.langtexte) q.set('langtexte', '1');
       if (e.fehler) q.set('fehler', '1');
       if (e.abstand !== '0') q.set('abstand', e.abstand);
+      if (ppAktiv && e.ppBuendeln) q.set('ppb', '1');
       if (rnu.trim()) q.set('rnu', rnu.trim());
       if (skonto.trim()) q.set('skonto', skonto.trim());
       korr.forEach(([b, u], i) => { if (b.trim()) { q.set(`k${i + 1}`, b.trim()); if (u.trim()) q.set(`k${i + 1}u`, u.trim()); } });
@@ -133,7 +136,7 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
     onClose();
   };
   const befehl = (id: string) => { onClose(); window.dispatchEvent(new CustomEvent('lveditor:befehl', { detail: id })); };
-  const haken = (k: 'zs' | 'zsSeite' | 'ohnePreise' | 'fehler' | 'onre' | 'langtexte', titel: React.ReactNode, opt: { eingerueckt?: boolean; aus?: boolean } = {}) => (
+  const haken = (k: 'zs' | 'zsSeite' | 'ohnePreise' | 'fehler' | 'onre' | 'langtexte' | 'ppBuendeln', titel: React.ReactNode, opt: { eingerueckt?: boolean; aus?: boolean } = {}) => (
     <label className={`rd-haken${opt.eingerueckt ? ' rd-ein' : ''}${opt.aus ? ' aus' : ''}`}>
       <span>{titel}</span><input type="checkbox" disabled={opt.aus} checked={!opt.aus && e[k]} onChange={(ev) => set(k, ev.target.checked)} />
     </label>
@@ -235,7 +238,7 @@ export function RechnungDruckDialog({ lv, dirty, onClose, onVerwaltung, onRechnu
                 {haken('langtexte', <T t="Langtexte mitdrucken" i={0} />, { aus: e.gliederung === 'lg' })}
                 {haken('zs', <T t="Zusammenstellung drucken" i={0} />)}
                 {haken('zsSeite', 'Zusammenstellung auf neue Seite', { eingerueckt: true, aus: !e.zs })}
-                {grau(<T t="frühere PP's zusammenfassen" i={0} />, 'Nur bei Preisgleitung mit mehreren Perioden je Rechnung')}
+                {ppAktiv ? haken('ppBuendeln', <T t="frühere PP's zusammenfassen" i={0} />) : grau(<T t="frühere PP's zusammenfassen" i={0} />, 'Nur bei Preisgleitung nach Preisperioden')}
                 {grau('Doppelte Preisauszeichnung', 'Nur bei LV mit Zweitwährung')}
                 {haken('ohnePreise', 'Preise unterdrücken', { aus: maske !== '1' })}
                 <div className="rd-luecke" />

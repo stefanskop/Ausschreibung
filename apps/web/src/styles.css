@@ -972,6 +972,8 @@ tr.zs-og td { font-style: italic; }
 /* Rechnungsverwaltung */
 .rv-dialog { width: 760px; max-width: 97vw; height: auto; max-height: 92vh; }
 .rv-dialog header { display: flex; justify-content: space-between; }
+.pp-dialog { width: 980px; }
+.pp-tabelle input.w6 { width: 5.5em; }
 .rv-register { display: flex; gap: 2px; padding: 6px 10px 0; border-bottom: 1px solid #c9c9c9; }
 .rv-register button { border: 1px solid #c9c9c9; border-bottom: 0; background: #ececec; padding: 3px 10px; cursor: pointer; font-size: 13px; }
 .rv-register button.active { background: #fff; position: relative; top: 1px; }
