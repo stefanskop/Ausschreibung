@@ -9,7 +9,7 @@
  */
 import { positionsbetrag, zaehltZurSumme } from './calc.js';
 import { allePositionen } from './lv-ops.js';
-import { newId, type Leistungsverzeichnis, type Position } from './model.js';
+import { newId, prognoseVon, type Leistungsverzeichnis, type Position, type PrognoseNr } from './model.js';
 import { betrag, divRound, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
 import { beteiligterSchreiben } from './beteiligte.js';
 import { child, childElements, childText, type XmlElement } from './xml/tree.js';
@@ -171,8 +171,18 @@ export const VERFAHRENSARTEN = [
   'Direktvergabe',
 ] as const;
 
-/** LV-Menge (ausgeschrieben) oder Prognosemenge (erwartete Ausführung) */
-export type Mengenbasis = 'lv' | 'prognose';
+/** LV-Menge (ausgeschrieben) oder Prognosemenge 1–4 (erwartete Ausführung); 'prognose' = Prognose 1 */
+export type Mengenbasis = 'lv' | 'prognose' | 'prognose2' | 'prognose3' | 'prognose4';
+export const MENGENBASEN: { wert: Mengenbasis; text: string }[] = [
+  { wert: 'lv', text: 'LV-Menge' }, { wert: 'prognose', text: 'Prognose 1' }, { wert: 'prognose2', text: 'Prognose 2' },
+  { wert: 'prognose3', text: 'Prognose 3' }, { wert: 'prognose4', text: 'Prognose 4' },
+];
+/** Prognosespalte einer Mengenbasis (undefined bei LV-Menge) */
+export const prognoseNrVon = (basis: Mengenbasis | undefined): PrognoseNr | undefined =>
+  basis === 'prognose' ? 1 : basis === 'prognose2' ? 2 : basis === 'prognose3' ? 3 : basis === 'prognose4' ? 4 : undefined;
+/** Mengenbasis aus einem Abfrageparameter (unbekannte Werte = undefined) */
+export const mengenbasisAus = (q: string | undefined): Mengenbasis | undefined =>
+  MENGENBASEN.some((m) => m.wert === q) ? q as Mengenbasis : undefined;
 
 export interface Zuschlagskriterium {
   id: string;
@@ -189,8 +199,10 @@ export interface Zuschlagskriterium {
 }
 
 /** Menge einer Position je nach Mengenbasis */
-export const wertungsMenge = (pos: Position, basis: Mengenbasis | undefined): string | undefined =>
-  basis === 'prognose' && pos.prognoseMenge !== undefined ? pos.prognoseMenge : pos.menge;
+export const wertungsMenge = (pos: Position, basis: Mengenbasis | undefined): string | undefined => {
+  const nr = prognoseNrVon(basis);
+  return (nr ? prognoseVon(pos, nr) : undefined) ?? pos.menge;
+};
 
 export const leereVergabe = (): Vergabe => ({ bieter: [], angebote: [] });
 

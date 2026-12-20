@@ -24,7 +24,7 @@ import {
 import { beteiligterKurz, beteiligterLesen } from '../beteiligte.js';
 import type { Leistungsverzeichnis } from '../model.js';
 import { formatDecimal } from '../util/decimal.js';
-import { leereVergabe, preisspiegel } from '../vergabe.js';
+import { leereVergabe, MENGENBASEN, preisspiegel } from '../vergabe.js';
 import { bestbieter } from '../wertung.js';
 import { pdfAusDefinition } from './pdf.js';
 
@@ -95,7 +95,7 @@ export function vergabevermerkInhalt(lv: Leistungsverzeichnis): VermerkInhalt {
       ['Ende der Angebotsfrist', datum(m.angebotsfristBis)],
       ['Zuschlagsprinzip', m.zuschlagsprinzip === 'bestbieter' ? 'Bestbieterprinzip' : m.zuschlagsprinzip === 'billigst' ? 'Billigstbieterprinzip' : ''],
       ...((m.zuschlagsprinzip === 'bestbieter' || m.kriterien) && !v.zuschlagskriterien?.length ? [['Zuschlagskriterien', m.kriterien ?? ''] as [string, string]] : []),
-      ...(v.mengenbasis === 'prognose' ? [['Mengenbasis der Wertung', 'Prognosemengen'] as [string, string]] : []),
+      ...(v.mengenbasis && v.mengenbasis !== 'lv' ? [['Mengenbasis der Wertung', MENGENBASEN.find((m) => m.wert === v.mengenbasis)?.text ?? 'Prognosemengen'] as [string, string]] : []),
     ],
   });
 

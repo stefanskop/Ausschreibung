@@ -7,7 +7,7 @@
  */
 import type { Komponente, KomponentenArt, PositionsKalkulation } from './kalkulation.js';
 import { allePositionen } from './lv-ops.js';
-import { newId, type Grundtextnummer, type Leistungsverzeichnis, type Position, type Unterleistungsgruppe } from './model.js';
+import { newId, prognosenLoeschen, type Grundtextnummer, type Leistungsverzeichnis, type Position, type Unterleistungsgruppe } from './model.js';
 import { divRound, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
 
 export type StammdatenArt = 'preisliste' | 'betriebsmittel' | 'lieferant' | 'bauelement' | 'lohntafel' | 'k3satz' | 'lvversion';
@@ -368,7 +368,7 @@ export function bauelementAusLv(lv: Leistungsverzeichnis, positionIds: string[],
   for (const k of allePositionen(lv)) {
     if (!positionIds.includes(k.pos.id) || k.pos.einheit === undefined) continue;
     const p = structuredClone(k.pos);
-    delete p.mengenermittlung; delete p.topMengen; delete p.nachtrag; delete p.prognoseMenge;
+    delete p.mengenermittlung; delete p.topMengen; delete p.nachtrag; prognosenLoeschen(p);
     const kalk = lv.kalkulation?.positionen[k.pos.id];
     teile.push({ position: { ...p, menge: undefined }, faktor: fromScaled(divRound(toScaled(k.pos.menge ?? '1', 4) * 10000n, menge), 4), ...(kalk ? { kalkulation: structuredClone(kalk) } : {}) });
   }

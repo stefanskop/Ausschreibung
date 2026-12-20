@@ -46,8 +46,7 @@ import {
   type LbAuswahl,
   schutzVerletzung,
   abrechnungsmengenUebernehmen,
-  type UebernahmeOptionen,
-} from '@ausschreibung/core';
+  type UebernahmeOptionen, PROGNOSE_FELDER, prognoseVon } from '@ausschreibung/core';
 import { api, ApiError, VERBINDUNG, type LvEvent, type LvSummary, type Projekt } from './api';
 import { RichTextView } from './RichTextView';
 import { RichTextEditor } from './RichTextEditor';
@@ -1232,9 +1231,11 @@ function PositionDetail({
               : <input className="num" key={pos.menge} defaultValue={pos.menge?.replace('.', ',')} onBlur={(e) => update({ menge: normalizeDecimal(e.target.value) })} />}
           </label>
           <label>EH<input value={pos.einheit ?? ''} onChange={(e) => update({ einheit: e.target.value })} /></label>
-          <label title="Erwartete tatsächliche Menge, z.B. für den Preisspiegel mit Prognosemengen (wird nicht ausgeschrieben)">Prognosemenge
-            <input className="num" key={`p${pos.prognoseMenge}`} placeholder="–" defaultValue={pos.prognoseMenge?.replace('.', ',')} onBlur={(e) => update({ prognoseMenge: normalizeDecimal(e.target.value) })} />
-          </label>
+          {([1, 2, 3, 4] as const).map((n) => (
+            <label key={n} title="Erwartete tatsächliche Menge als alternative Vergleichsmenge für Preisspiegel, Wertung und Druck (wird nicht ausgeschrieben)">Prognose {n}
+              <input key={`p${n}${prognoseVon(pos, n)}`} placeholder="–" defaultValue={prognoseVon(pos, n)?.replace('.', ',')} onBlur={(e) => update({ [PROGNOSE_FELDER[n]]: normalizeDecimal(e.target.value) })} />
+            </label>
+          ))}
           <label>Positionsart
             <select value={pos.positionsart ?? 'normalposition'} onChange={(e) => {
               const art = e.target.value;

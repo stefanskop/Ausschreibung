@@ -412,3 +412,4 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - LV-Tabelle: kein Absatzzeichen (¶) mehr hinter Kurztexten mit Langtext
 - A2063 LB-Preisdatenträger (ONPR): Preise aus einem Preisdatenträger über die Positionsnummer einlesen (auch Preisanteile) und eigenen Preisdatenträger exportieren; A2063 Zusatz- bzw. Vertragsanpassungs-LV einlesen: neue Positionen als Nachtrag ins Auftrags-LV, vorhandene werden gemeldet
 - Bearbeiten › Langtexte generieren: Langtexte (Grundtext und Folgetext) aus gleichnummerigen Positionen eines Vorlage-LV oder Leistungsbuchs übernehmen, Bereich von/bis Position, nur fehlende oder alle
+- Prognosemengen 1 bis 4 je Position (wie Pm1–Pm4): aktive Spalte in „Prognosemengen erfassen“, Übernehmen › Abrechnungsmengen original/geprüft innerhalb der Positionsgrenzen von/bis; Vergleichsmenge in Preisspiegel, Wertung und LV-Druck wählbar (LV-Menge, Prognose 1–4)

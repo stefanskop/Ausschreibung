@@ -5,7 +5,7 @@
 import { zaehltZurSumme } from './calc.js';
 import { allePositionen } from './lv-ops.js';
 import { offeneBieterluecken, pruefsummen, type Pruefsummen } from './lv-werkzeuge.js';
-import { newId, type Leistungsverzeichnis } from './model.js';
+import { newId, prognosenLoeschen, type Leistungsverzeichnis } from './model.js';
 import { betrag, divRound, fromScaled, toScaled } from './util/decimal.js';
 import { positionsSchluessel } from './vergabe.js';
 
@@ -58,7 +58,7 @@ export function teilLv(lv: Leistungsverzeichnis, o: TeilLvOptionen = {}): Leistu
         });
         for (const p of g.positionen) {
           if (!o.vollstaendig) p.id = newId('pos');
-          if (!o.vollstaendig) { delete p.nachtrag; delete p.prognoseMenge; delete p.topMengen; }
+          if (!o.vollstaendig) { delete p.nachtrag; prognosenLoeschen(p); delete p.topMengen; }
           if (!o.mitPreisen) { p.einheitspreis = undefined; p.preisanteilLohn = undefined; p.preisanteilSonstiges = undefined; p.pospreis = undefined; }
           if (o.ohnePreisanteile) { p.preisanteilLohn = undefined; p.preisanteilSonstiges = undefined; }
         }

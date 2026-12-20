@@ -12,8 +12,7 @@ import {
   type Bieter,
   type Vergabevermerk,
   type Leistungsverzeichnis,
-  type Pruefbericht,
-} from '@ausschreibung/core';
+  type Pruefbericht, MENGENBASEN, mengenbasisAus } from '@ausschreibung/core';
 import { api } from './api';
 import { AbcAnalyse, Bestbieter, Preispruefung, Preisuebernahme } from './VergabeWertung';
 import { Bieterstamm } from './Bieterstamm';
@@ -196,9 +195,8 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
             <label className="inline"><input type="checkbox" checked={mitGb} onChange={(e) => setMitGb(e.target.checked)} /> Gesamtbeträge zeigen</label>
             <label className="inline"><input type="checkbox" checked={nurAuffaellig} onChange={(e) => setNurAuffaellig(e.target.checked)} /> nur auffällige / fehlende Preise</label>
             <label className="inline" title="Prognosemengen tragen Sie in den Positionsdetails ein; ohne Prognosemenge gilt die LV-Menge">Mengen
-              <select disabled={!schreibrecht} value={v.mengenbasis ?? 'lv'} onChange={(e) => vergabeAendern((x) => { x.mengenbasis = e.target.value === 'prognose' ? 'prognose' : undefined; })}>
-                <option value="lv">LV-Mengen</option>
-                <option value="prognose">Prognosemengen</option>
+              <select disabled={!schreibrecht} value={v.mengenbasis ?? 'lv'} onChange={(e) => vergabeAendern((x) => { x.mengenbasis = e.target.value === 'lv' ? undefined : mengenbasisAus(e.target.value); })}>
+                {MENGENBASEN.map((m) => <option key={m.wert} value={m.wert}>{m.text}</option>)}
               </select>
             </label>
             <label className="inline">Auffällig ab

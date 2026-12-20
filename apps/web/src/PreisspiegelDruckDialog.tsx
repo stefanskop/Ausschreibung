@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { preisspiegel, type Leistungsverzeichnis } from '@ausschreibung/core';
+import { preisspiegel, type Leistungsverzeichnis, MENGENBASEN, type Mengenbasis } from '@ausschreibung/core';
 import { api } from './api';
 
 /**
@@ -10,7 +10,7 @@ import { api } from './api';
 type Umfang = 'lv' | 'positionen' | 'markiert' | 'teil';
 type OptionKey = 'mittel' | 'billigst' | 'eigen' | 'kosten' | 'anmerkungen' | 'bieterdaten' | 'nachlaesse';
 interface Einstellung extends Record<OptionKey, boolean> {
-  mengen: 'lv' | 'prognose';
+  mengen: Mengenbasis;
   variante: 'hoch4' | 'quer6' | '';
   fehlend: '' | 'mittel' | 'billigst' | 'hoechst';
 }
@@ -34,7 +34,7 @@ function Taste({ text, i }: { text: string; i: number }) {
 
 export function PreisspiegelDruckDialog({ lv, dirty, onClose }: { lv: Leistungsverzeichnis; dirty: boolean; onClose: () => void }) {
   const [e, setE] = useState<Einstellung>(() => {
-    try { return { ...STANDARD, mengen: lv.vergabe?.mengenbasis === 'prognose' ? 'prognose' : 'lv', ...JSON.parse(localStorage.getItem(SCHLUESSEL) ?? '{}') }; } catch { return STANDARD; }
+    try { return { ...STANDARD, mengen: lv.vergabe?.mengenbasis ?? 'lv', ...JSON.parse(localStorage.getItem(SCHLUESSEL) ?? '{}') }; } catch { return STANDARD; }
   });
   const [umfang, setUmfang] = useState<Umfang>('lv');
   const [lgs, setLgs] = useState<string[]>([]);
@@ -92,7 +92,7 @@ export function PreisspiegelDruckDialog({ lv, dirty, onClose }: { lv: Leistungsv
             <option value="teil">Teilangebote (Leistungsgruppen)</option>
           </select>)}
           {zeile('Vergleichsmenge', <select aria-label="Vergleichsmenge" value={e.mengen} onChange={(ev) => set('mengen', ev.target.value as Einstellung['mengen'])}>
-            <option value="lv">LV-Menge</option><option value="prognose">Prognosemenge</option>
+            {MENGENBASEN.map((m) => <option key={m.wert} value={m.wert}>{m.text}</option>)}
           </select>)}
           {zeile('Bieter', <select aria-label="Bieter" value={bieterModus} onChange={(ev) => { const m = ev.target.value as 'alle' | 'auswahl'; setBieterModus(m); if (m === 'auswahl') { if (!bieterAuswahl.length) setBieterAuswahl(bieter.map((b) => b.id)); setPopup('bieter'); } }}>
             <option value="alle">Alle Bieter</option><option value="auswahl">Ausgewählte Bieter</option>

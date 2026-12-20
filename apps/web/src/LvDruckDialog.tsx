@@ -1,3 +1,4 @@
+import { MENGENBASEN, type Mengenbasis } from '@ausschreibung/core';
 import { useState } from 'react';
 import type { Leistungsverzeichnis } from '@ausschreibung/core';
 import { api } from './api';
@@ -5,7 +6,7 @@ import { api } from './api';
 /** „Leistungsverzeichnis drucken“: Drucktitel, Mengenbasis, Umfang, Druckmaske, Textauswahl und Druckoptionen. */
 interface Einstellung {
   titel: string;
-  mengen: 'lv' | 'prognose';
+  mengen: Mengenbasis;
   umfang: 'mit-zusammenstellung' | 'ohne-zusammenstellung' | 'nur-zusammenstellung';
   preise: boolean;
   deckblatt: boolean;
@@ -41,7 +42,7 @@ export function LvDruckDialog({ lv, voreinstellung, dirty, onClose }: { lv: Leis
   const query = () => {
     const q = new URLSearchParams();
     if (e.titel.trim()) q.set('titel', e.titel.trim());
-    if (e.mengen === 'prognose') q.set('mengen', 'prognose');
+    if (e.mengen !== 'lv') q.set('mengen', e.mengen);
     if (e.umfang !== 'mit-zusammenstellung') q.set('umfang', e.umfang);
     if (lgs.length) q.set('lgs', lgs.join(','));
     if (e.preise && !istLb) q.set('preise', '1');
@@ -67,7 +68,7 @@ export function LvDruckDialog({ lv, voreinstellung, dirty, onClose }: { lv: Leis
             <label>Drucktitel<input list="drucktitel" value={e.titel} onChange={(ev) => set('titel', ev.target.value)} /></label>
             <datalist id="drucktitel">{TITEL.map((t) => <option key={t} value={t} />)}</datalist>
             {!istLb && <label>Mengenbasis<select value={e.mengen} onChange={(ev) => set('mengen', ev.target.value as Einstellung['mengen'])}>
-              <option value="lv">LV-Menge</option><option value="prognose">Prognosemenge</option>
+              {MENGENBASEN.map((m) => <option key={m.wert} value={m.wert}>{m.text}</option>)}
             </select></label>}
             <label>Druckumfang<select value={e.umfang} onChange={(ev) => set('umfang', ev.target.value as Einstellung['umfang'])}>
               <option value="mit-zusammenstellung">Ganzes LV mit Zusammenstellung</option>

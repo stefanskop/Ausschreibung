@@ -72,7 +72,7 @@ import { exportEbInterface, type EbPartei, type EbUeberschreibungen } from '@aus
 import { exportAngebotsbuchXlsx, exportControllingXlsx, exportNuPreisspiegelXlsx, exportStundenvorgabeXlsx, exportVorgabeLvPdf, exportVorgabescheinePdf, exportDeckungsbeitragXlsx } from '@ausschreibung/core/export/unternehmer';
 import { angebotsbuchEintrag, angebotsbuchTermine, haftbriefEintraege, haftbriefTermine, kalenderIcs, type AngebotsbuchEintrag, type HaftbriefEintrag } from '@ausschreibung/core';
 import { exportLvVergleichPdf, exportLvVergleichXlsx, exportNachtragshistoriePdf, exportTopsXlsx, exportUebersetzungXlsx, uebersetzungAusXlsx } from '@ausschreibung/core/export/werkzeuge';
-import { datentraegerPruefen, exportOnre, lvAusOnre, lvInZweitsprache, onreLesen, teilLv } from '@ausschreibung/core';
+import { mengenbasisAus, datentraegerPruefen, exportOnre, lvAusOnre, lvInZweitsprache, onreLesen, teilLv } from '@ausschreibung/core';
 import { csvZeilen, lvAusCsv, lvAusXlsx, zeilenAusXlsx } from '@ausschreibung/core/tabelle-import';
 import { datanormLesen, datanormText, preislisteAusZeilen, type K3Satz, type Preisliste, type StammdatenArt } from '@ausschreibung/core';
 import { STAMMDATEN_ARTEN, type StammdatenDokument, type StammdatenRepository } from './stammdaten-repository.js';
@@ -1432,7 +1432,7 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           return send(await exportPdf(q.sprache === '2' ? lvInZweitsprache(lv) : lv, {
             mitPreisen: q.preise === '1', langtext: q.kurz !== '1',
             titel: q.titel?.trim().slice(0, 120) || undefined,
-            mengenbasis: q.mengen === 'prognose' ? 'prognose' : undefined,
+            mengenbasis: mengenbasisAus(q.mengen),
             umfang, lgs: q.lgs ? q.lgs.split(',').filter(Boolean) : undefined,
             deckblatt: q.deckblatt !== '0', inhaltsverzeichnis: q.inhalt !== '0',
             ersteSeite: q.seite ? Number(q.seite) || 1 : undefined,
@@ -1464,7 +1464,7 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           const q = req.query as Record<string, string | undefined>;
           const liste = (v?: string) => (v ? v.split(',').map((x) => x.trim()).filter(Boolean) : undefined);
           return send(await exportPreisspiegelPdf(lv, {
-            mengenbasis: q.mengen === 'prognose' ? 'prognose' : q.mengen === 'lv' ? 'lv' : undefined,
+            mengenbasis: mengenbasisAus(q.mengen),
             lgs: liste(q.lgs), bieter: liste(q.bieter),
             variante: q.variante === 'hoch4' || q.variante === 'quer6' ? q.variante : undefined,
             von: q.von?.slice(0, 20), bis: q.bis?.slice(0, 20), markierung: q.markierung?.slice(0, 1),
@@ -1557,14 +1557,14 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
         case 'oeffnungsprotokoll-docx':
           return send(await exportOeffnungsprotokollDocx(lv), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx', 'Angebotsoeffnung');
         case 'abweichung-pdf':
-          return send(await exportAbweichungsanalysePdf(lv, { mengenbasis: (req.query as Record<string, string>).mengen === 'prognose' ? 'prognose' : undefined }), 'application/pdf', 'pdf', 'Abweichungsanalyse');
+          return send(await exportAbweichungsanalysePdf(lv, { mengenbasis: mengenbasisAus((req.query as Record<string, string>).mengen) }), 'application/pdf', 'pdf', 'Abweichungsanalyse');
         case 'varianten-pdf':
-          return send(await exportVariantenPdf(lv, { mengenbasis: (req.query as Record<string, string>).mengen === 'prognose' ? 'prognose' : undefined }), 'application/pdf', 'pdf', 'Varianten');
+          return send(await exportVariantenPdf(lv, { mengenbasis: mengenbasisAus((req.query as Record<string, string>).mengen) }), 'application/pdf', 'pdf', 'Varianten');
         case 'idente-pdf':
           return send(await exportIdentePdf(lv, { nurHgOg: (req.query as Record<string, string>).hgog === '1' }), 'application/pdf', 'pdf', 'Idente Positionen');
         case 'abc-xlsx': {
           const q = req.query as Record<string, string | undefined>;
-          return send(await exportAbcXlsx(lv, { bieterId: q.bieter || undefined, grenzeA: q.a || undefined, grenzeB: q.b || undefined, mengenbasis: q.mengen === 'prognose' ? 'prognose' : undefined }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'ABC-Analyse');
+          return send(await exportAbcXlsx(lv, { bieterId: q.bieter || undefined, grenzeA: q.a || undefined, grenzeB: q.b || undefined, mengenbasis: mengenbasisAus(q.mengen) }), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'ABC-Analyse');
         }
         case 'vergabevermerk-docx':
           return send(await exportVergabevermerkDocx(lv), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx', 'Vergabevermerk');
