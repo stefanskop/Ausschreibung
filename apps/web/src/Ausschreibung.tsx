@@ -17,6 +17,7 @@ const erste = (t: string, n = 90) => { const z = t.split(/\r?\n/).map((x) => x.t
 
 const VORLAGEN = 'ausschreibung.vorlagen';
 const OPTIONEN = 'ausschreibung.uebernahmeoptionen';
+const BAUM = 'ausschreibung.vorlagebaum.';
 const SCHABLONEN = 'ausschreibung.schablonen';
 /** Ausschreibungsschablone: häufig benötigte Positionen eines Vorlageprojekts (Nummer 000–999) */
 interface Schablone { nr: string; name: string; vorlageId: string; positionen: string[]; mengen: Record<string, string> }
@@ -79,11 +80,26 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
     setLaedt(true);
     api.get(aktivId).then((s) => {
       setVorlage(s.lv);
-      // kleine Vorlagen ganz aufklappen, große (Leistungsbücher) nur bis zur LG
-      if ([...allePositionen(s.lv)].length <= 400) setOffen(new Set(s.lv.leistungsgruppen.flatMap((g) => [g.id, ...g.ulgs.map((u) => u.id)])));
+      // zuletzt geöffnete LG/ULG dieser Vorlage wiederherstellen; sonst kleine Vorlagen ganz aufklappen, große nur bis zur LG
+      const gemerkt = (() => { try { return JSON.parse(localStorage.getItem(BAUM + aktivId) ?? 'null') as { offen: string[]; zeile?: string } | null; } catch { return null; } })();
+      if (gemerkt) { setOffen(new Set(gemerkt.offen)); zeileWiederherstellen.current = gemerkt.zeile ?? null; }
+      else if ([...allePositionen(s.lv)].length <= 400) setOffen(new Set(s.lv.leistungsgruppen.flatMap((g) => [g.id, ...g.ulgs.map((u) => u.id)])));
     }).catch((e) => meldung((e as Error).message, true)).finally(() => setLaedt(false));
   }, [aktivId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Baumzustand und aktuelle Zeile je Vorlage merken
+  const zeileWiederherstellen = useRef<string | null>(null);
+  useEffect(() => {
+    if (!vorlage || !aktivId || vorlage.id !== aktivId) return;
+    localStorage.setItem(BAUM + aktivId, JSON.stringify({ offen: [...offen], zeile: zeilen[aktZeile]?.id }));
+  }, [offen, aktZeile, vorlage, aktivId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const id = zeileWiederherstellen.current;
+    if (!id || !vorlage || register !== 2) return;
+    const i = zeilen.findIndex((z) => z.id === id);
+    zeileWiederherstellen.current = null;
+    if (i >= 0) { setAktZeile(i); setTimeout(() => document.querySelector(`.ausschr-tabelle tr[data-zeile="${i}"]`)?.scrollIntoView({ block: 'center' }), 50); }
+  }, [vorlage, register]); // eslint-disable-line react-hooks/exhaustive-deps
   const name = (id: string) => { const x = alle.find((a) => a.id === id); return x ? lvName(x) : id; };
   const imLv = useMemo(() => new Set([...allePositionen(lv)].map((k) => k.nr)), [lv]);
 
