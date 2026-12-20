@@ -64,7 +64,7 @@ import { PreisperiodenDialog } from './PreisperiodenDialog';
 import { VersionsverwaltungDialog } from './VersionsverwaltungDialog';
 import { ERechnungDialog } from './ERechnungDialog';
 import { DirektfakturaDialog, KurzansichtDialog } from './DirektfakturaDialog';
-import { beteiligterLesen, gestellteRechnungEintragen } from '@ausschreibung/core';
+import { beteiligterLesen, decodeXml, exportOnpr, gestellteRechnungEintragen, importFile, isZip, lbPreiseEinlesen, zusatzLvEinlesen } from '@ausschreibung/core';
 import { GruppierungDialog } from './GruppierungDialog';
 import { PreisspiegelDruckDialog } from './PreisspiegelDruckDialog';
 import { PrognoseErfassen } from './PrognoseErfassen';
@@ -503,6 +503,19 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
     if (dirty) setMeldung({ text: 'Hinweis: Druck verwendet den zuletzt gespeicherten Stand.', fehler: true });
     window.open(api.exportUrl(lv.id, f, q), '_blank');
   };
+  /** Datei auswählen und als XML-Text lesen */
+  const dateiLesen = async (accept: string, fn: (text: string, name: string) => void) => {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = accept;
+    inp.onchange = async () => {
+      const f = inp.files?.[0]; if (!f) return;
+      try {
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        if (isZip(bytes)) throw new Error('Bitte die Datei vorher entpacken.');
+        fn(decodeXml(bytes), f.name);
+      } catch (e) { setMeldung({ text: (e as Error).message, fehler: true }); }
+    };
+    inp.click();
+  };
   const einlesenStart = () => { if (dirty && !confirm('Ungespeicherte Änderungen verwerfen?')) return; onClose(); window.setTimeout(() => window.dispatchEvent(new CustomEvent('ausschreibung:start', { detail: 'einlesen' })), 150); };
   const abrMengen = (mitBerechnung: boolean) => {
     if (!confirm(`Die LV-Mengen werden durch die geprüften Mengen aus den Aufmaßblättern ersetzt${mitBerechnung ? ' (mit den Ansätzen als Mengenberechnung)' : ''}. Fortfahren?`)) return;
@@ -723,11 +736,21 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
     { titel: 'Datenaustausch', punkte: [
       { text: 'A2063 Leistungsbeschreibung einlesen', onClick: einlesenStart },
       { text: 'A2063 Leistungsbeschreibung exportieren', gesperrt: !istLb, onClick: () => exp('onlb') },
-      { text: 'A2063 Preis von LB-Preisdatenträger einlesen', trenner: true, gesperrt: true },
-      { text: 'A2063 LB-Preisdatenträger exportieren', gesperrt: true },
+      { text: 'A2063 Preis von LB-Preisdatenträger einlesen', trenner: true, gesperrt: !schreibrecht, onClick: () => void dateiLesen('.onpr,.xml', (text) => {
+        let r: ReturnType<typeof lbPreiseEinlesen> | undefined;
+        if (mutate((d) => { r = lbPreiseEinlesen(d, text); })) setMeldung({ text: `${r!.zugeordnet} Preise übernommen${r!.kopf.preisherausgeber ? ` (${r!.kopf.preisherausgeber})` : ''}${r!.unbekannt.length ? `, ${r!.unbekannt.length} Positionen nicht im ${istLb ? 'LB' : 'LV'}: ${r!.unbekannt.slice(0, 5).join(', ')}${r!.unbekannt.length > 5 ? ' …' : ''}` : ''}. Rückgängig mit Strg+Z.`, fehler: !r!.zugeordnet });
+      }) },
+      { text: 'A2063 LB-Preisdatenträger exportieren', onClick: () => {
+        const blob = new Blob([exportOnpr(lv)], { type: 'application/xml' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${lv.kenndaten.lvCode ?? 'LB'}.onpr`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      } },
       { text: 'A2063 Leistungsverzeichnis einlesen', trenner: true, onClick: einlesenStart },
       { text: 'A2063 Leistungsverzeichnis exportieren …', gesperrt: istLb, onClick: () => setOnlvExport(true) },
-      { text: 'A2063 Zusatz- bzw. Vertragsanpassungs LV einlesen', gesperrt: true },
+      { text: 'A2063 Zusatz- bzw. Vertragsanpassungs LV einlesen', gesperrt: !istAngebot || !schreibrecht, onClick: () => void dateiLesen('.onlv,.xml', (text, name) => {
+        let r: ReturnType<typeof zusatzLvEinlesen> | undefined;
+        const quelle = importFile(name, text);
+        if (mutate((d) => { r = zusatzLvEinlesen(d, quelle); })) setMeldung({ text: r!.positionen ? `${r!.positionen} Positionen als Nachtrag ${r!.nachtrag.nr} „${r!.nachtrag.bezeichnung}“ eingefügt${r!.vorhanden.length ? `, ${r!.vorhanden.length} waren bereits im LV` : ''}. Rückgängig mit Strg+Z.` : 'Das Zusatz-LV enthält keine neuen Positionen.', fehler: !r!.positionen });
+      }) },
       { text: 'A2063 Abrechnungsdatenträger einlesen', trenner: true, gesperrt: !istAngebot || !schreibrecht, onClick: () => { setAnsicht('abrechnung'); setAbrAnsicht('rechnungen'); setTimeout(() => document.querySelector<HTMLInputElement>('input[accept=".onre,.xml"]')?.click(), 120); } },
       { text: 'A2063 Abrechnungsdatenträger exportieren', gesperrt: !istAngebot || !lv.abrechnung?.rechnungen.length, onClick: drucken('onre') },
       { text: 'Weitere Formate', trenner: true, unter: [
