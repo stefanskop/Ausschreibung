@@ -591,6 +591,11 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .lvt td.ausschr-p:not(.voll):not(.teil):hover { background: #e8f1fb; }
 .lvt td.ausschr-p.voll { background: #1e7ad6; }
 .lvt td.ausschr-p.teil { background: #f28c28; }
+.lvt td.ausschr-p .ausschr-kaestchen { display: inline-block; width: 13px; height: 13px; line-height: 12px; font-size: 11px; border: 1px solid #8a96a3; border-radius: 2px; background: #fff; color: #1e7ad6; }
+.lvt td.ausschr-p.voll .ausschr-kaestchen, .lvt td.ausschr-p.teil .ausschr-kaestchen { border-color: #fff; background: transparent; color: #fff; }
+.ausschr-hilfe { margin-left: 8px; }
+.abrechnen-hinweis { max-width: 980px; }
+.abrechnen-hinweis section { margin-top: 14px; }
 .lvt .klapp { border: none; background: none; font: inherit; cursor: pointer; width: 18px; padding: 0; font-weight: 700; }
 .ausschr-menge { width: 100px; text-align: right; border: none; background: transparent; font: inherit; padding: 1px 3px; }
 .ausschr-menge:focus { background: #fffbe6; outline: 1px solid var(--accent, #2563eb); }

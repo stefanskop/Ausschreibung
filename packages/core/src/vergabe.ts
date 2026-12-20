@@ -573,18 +573,23 @@ export function preisspiegel(lv: Leistungsverzeichnis, optionen: { mengenbasis?:
  * Erstellt aus dem Ausschreibungs-LV und dem Angebot eines Bieters ein
  * bepreistes LV (Angebots-LV des Auftragnehmers) als Grundlage für Auftrag und Abrechnung.
  */
-export function auftragsLv(lv: Leistungsverzeichnis, bieterId: string): Leistungsverzeichnis {
+/**
+ * Auftrags-LV aus dem Ausschreibungs-LV: Kopie mit den Preisen und dem Nachlass des gewählten Bieters.
+ * Ohne Bieter (z.B. Direktvergabe) bleiben die Einheitspreise des Ausschreibungs-LV erhalten.
+ */
+export function auftragsLv(lv: Leistungsverzeichnis, bieterId?: string): Leistungsverzeichnis {
   const v = lv.vergabe;
-  const b = v?.bieter.find((x) => x.id === bieterId);
-  const a = v?.angebote.find((x) => x.bieterId === bieterId);
-  if (!b || !a) throw new Error('Für diesen Bieter liegt kein Angebot vor.');
+  const b = bieterId ? v?.bieter.find((x) => x.id === bieterId) : undefined;
+  const a = bieterId ? v?.angebote.find((x) => x.bieterId === bieterId) : undefined;
+  if (bieterId && (!b || !a)) throw new Error('Für diesen Bieter liegt kein Angebot vor.');
   const neu = structuredClone(lv);
   neu.id = newId('lv');
   neu.art = 'angebots-lv';
   neu.ausschreibungId = lv.id;
   delete neu.vergabe;
   neu.quelle = { ...(neu.quelle ?? { format: 'NEU' }), dateiname: undefined };
-  neu.kenndaten.lvBezeichnung = `${lv.kenndaten.lvBezeichnung ?? ''} – Auftrag ${b.name}`.trim().slice(0, 60);
+  neu.kenndaten.lvBezeichnung = `${lv.kenndaten.lvBezeichnung ?? ''} – Auftrag${b ? ` ${b.name}` : ''}`.trim().slice(0, 60);
+  if (!b || !a) return neu;
   neu.kenndaten.bieter = beteiligterSchreiben(undefined, 'bieter_auftragnehmer', {
     art: 'firma', name: b.name, strasse: b.strasse, plz: b.plz, ort: b.ort, land: b.ort ? 'AUT' : undefined,
     telefon: b.telefon, email: b.email, nachname: b.kontaktperson,

@@ -1384,12 +1384,13 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
   );
 
   /** Auftrags-LV aus dem Angebot eines Bieters erstellen (neues LV im selben Projekt). */
-  app.post<{ Params: { id: string }; Body: { bieterId: string } }>('/api/lvs/:id/auftrag', async (req, reply) => {
+  app.post<{ Params: { id: string }; Body: { bieterId?: string } }>('/api/lvs/:id/auftrag', async (req, reply) => {
     if (!erlaubt(req, reply, 'bearbeiter')) return;
     const s = await laden(req.params.id, reply, req, true);
     if (!s) return;
     try {
-      const lv = auftragsLv(s.lv, req.body?.bieterId);
+      if (s.lv.art !== 'ausschreibungs-lv') return reply.code(400).send({ fehler: 'Ein Auftrags-LV kann nur aus einem Ausschreibungs-LV erstellt werden.' });
+      const lv = auftragsLv(s.lv, req.body?.bieterId || undefined);
       const gespeichert = await repo.save(lv, undefined, bearbeiter(req));
       const bieter = s.lv.vergabe?.bieter.find((b) => b.id === req.body?.bieterId);
       const projekt = lv.projektId && projekte ? await projekte.get(lv.projektId).catch(() => undefined) : undefined;
