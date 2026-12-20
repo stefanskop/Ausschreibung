@@ -63,7 +63,7 @@ describe('Kalkulation nach ÖNORM B 2061', () => {
     lv.kalkulation.positionen[pos.id] = { aufwandswert: '1', komponenten: [neueKomponente('material', { bezeichnung: 'Beton', menge: '2', preis: '10' })] };
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load((await exportKalkulationXlsx(lv)) as unknown as ArrayBuffer);
-    expect(wb.worksheets.map((w) => w.name)).toEqual(['K3 Mittellohnpreis', 'K6 Gesamtzuschlag', 'K7 Preisermittlung']);
+    expect(wb.worksheets.filter((w) => w.state === 'visible').map((w) => w.name)).toEqual(['K3 Mittellohnpreis', 'K6 Gesamtzuschlag', 'K7 Preisermittlung']);
     const k7 = wb.getWorksheet('K7 Preisermittlung')!;
     expect(k7.getRow(5).getCell(13).value).toBe(69.84);
     expect(String(k7.getRow(6).getCell(2).value)).toContain('Material: Beton');

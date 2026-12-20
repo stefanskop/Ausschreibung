@@ -1,4 +1,4 @@
-import type { AngebotsbuchEintrag, HaftbriefEintrag, Artikel, Bauelement, Betriebsmittel, K3Satz, Lieferant, Lohntafel, Preisliste, BimModell, BimModellInfo, Bautagebuch, KontoAuswertung, Kostenplan, Kostenverfolgung, Partner, Projektkonto, Projektpartner, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht, UebernahmeOptionen, KostenEintrag, RechnungSummenOptionen } from '@ausschreibung/core';
+import type { AngebotsbuchEintrag, HaftbriefEintrag, Artikel, Bauelement, Betriebsmittel, K3Satz, Lieferant, Lohntafel, Preisliste, BimModell, BimModellInfo, Bautagebuch, KontoAuswertung, Kostenplan, Kostenverfolgung, Partner, Projektkonto, Projektpartner, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht, UebernahmeOptionen, KostenEintrag, RechnungSummenOptionen, KBlaetter } from '@ausschreibung/core';
 
 export interface LvSummary {
   id: string;
@@ -250,6 +250,7 @@ export const api = {
   modulSpeichern: (id: string, modul: 'bautagebuch' | 'partner' | 'konto', daten: unknown) => post(`/api/projekte/${id}/modul/${modul}`, daten, 'PUT').then(json<Projekt>),
   kosten: (projektId: string) => fetch(`/api/projekte/${projektId}/kosten`).then(json<{ projekt: Projekt; plan: Kostenplan; verfolgung: Kostenverfolgung }>),
   kostenplanSpeichern: (projektId: string, plan: Kostenplan) => post(`/api/projekte/${projektId}/kostenplan`, plan, 'PUT').then(json<Projekt>),
+  kBlaetterLesen: (datei: File) => fetch(`/api/kblaetter/lesen?dateiname=${encodeURIComponent(datei.name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: datei }).then(json<KBlaetter>),
   kostenImport: (projektId: string, datei: File) => fetch(`/api/projekte/${projektId}/kosten/import?dateiname=${encodeURIComponent(datei.name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: datei }).then(json<{ eintraege: KostenEintrag[]; uebersprungen: number }>),
   kostenVorlagen: () => fetch('/api/kosten/vorlagen').then(json<{ projektId: string; name: string; stufe?: string; bgf?: string; summen: Record<string, string>; anteile: Record<string, string> }[]>),
   auftrag: (id: string, bieterId?: string) => post(`/api/lvs/${id}/auftrag`, { bieterId }).then(json<StoredLv>),

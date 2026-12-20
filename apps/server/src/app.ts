@@ -81,7 +81,7 @@ import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
 import { exportTarifrechnungPdf, exportTarifStatistikXlsx } from '@ausschreibung/core/export/kontrahenten';
 import { exportAusschreibungslistePdf, LISTEN_TITEL, type ListenArt } from '@ausschreibung/core/export/listen';
 import { exportAufmassblaetterPdf, exportMengenvergleichXlsx, exportSummenblattPdf, exportSummenblattXlsx } from '@ausschreibung/core/export/aufmassblatt';
-import { exportK3SatzXlsx, exportKalkulationXlsx } from '@ausschreibung/core/export/kalkulation';
+import { exportK3SatzXlsx, exportKalkulationXlsx, kBlaetterAusXlsx } from '@ausschreibung/core/export/kalkulation';
 import { exportKostenXlsx, exportPlanungXlsx } from '@ausschreibung/core/export/kosten';
 import { exportBautagebuchPdf } from '@ausschreibung/core/export/bautagebuch';
 import { exportBimXlsx } from '@ausschreibung/core/export/bim';
@@ -1278,6 +1278,17 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     return reply.code(204).send();
   });
   /** Preisliste einlesen: DATANORM (.001, .dat, .txt), Excel oder CSV */
+  /** K-Blätter (K3/K6/K7) aus einer Excel-Arbeitsmappe lesen; übernommen wird im Browser ins geöffnete LV */
+  app.post<{ Querystring: { dateiname?: string }; Body: Buffer }>('/api/kblaetter/lesen', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ fehler: 'Datei als application/octet-stream senden' });
+    try {
+      return await kBlaetterAusXlsx(req.body, req.query.dateiname ?? 'Excel');
+    } catch (e) {
+      return reply.code(400).send({ fehler: /zip|signature|central directory/i.test((e as Error).message) ? 'Die Datei ist keine Excel-Arbeitsmappe (.xlsx).' : (e as Error).message });
+    }
+  });
+
   app.post<{ Querystring: { dateiname?: string }; Body: Buffer }>('/api/stammdaten/preisliste/import', async (req, reply) => {
     if (!erlaubt(req, reply, 'bearbeiter')) return;
     if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ fehler: 'Datei als application/octet-stream senden' });

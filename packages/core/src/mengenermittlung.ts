@@ -197,7 +197,7 @@ export interface AusmassAuswertung {
  * Variablen dürfen in beliebiger Reihenfolge definiert sein; Zirkelbezüge
  * werden erkannt. Zeilenvariablen haben Vorrang vor Variablen der Umgebung.
  */
-export function ausmassAuswerten(zeilen: AusmassZeile[] | undefined, umgebung: RechenUmgebung = {}): AusmassAuswertung {
+export function ausmassAuswerten(zeilen: AusmassZeile[] | undefined, umgebung: RechenUmgebung = {}, stellen = 3): AusmassAuswertung {
   type Def = { formel: string; ebene: 'zeile' | 'global'; doppelt?: boolean };
   const defs = new Map<string, Def>();
   for (const v of umgebung.variablen ?? []) {
@@ -252,15 +252,15 @@ export function ausmassAuswerten(zeilen: AusmassZeile[] | undefined, umgebung: R
       const name = z.variable?.trim();
       if (name) { const nf = variablenNameFehler(name); if (nf) throw new FormelFehler(nf); }
       const v = name ? env.variable(name) : rechne(z.formel, env);
-      const w = runden(v, 3);
+      const w = runden(v, stellen);
       erg[z.id] = { wert: w };
-      if (!z.hilfe) summe += toScaled(w, 3);
+      if (!z.hilfe) summe += toScaled(w, stellen);
     } catch (e) {
       erg[z.id] = { fehler: e instanceof FormelFehler ? e.message : 'Ungültiger Ansatz' };
       fehlerhaft = true;
     }
   }
-  return { zeilen: erg, summe: fromScaled(summe, 3), fehlerhaft };
+  return { zeilen: erg, summe: fromScaled(summe, stellen), fehlerhaft };
 }
 
 /** Ergebnis einer Zeile ohne Bezug zu anderen Zeilen oder undefined bei fehlerhaftem Ansatz */
@@ -294,3 +294,11 @@ export function variablenWerte(umgebung: RechenUmgebung): Record<string, ZeilenW
   }
   return a;
 }
+
+/** Einzelner Rechenansatz mit Variablen (z.B. in der Kalkulation); Ergebnis auf `stellen` Nachkommastellen */
+export function formelWert(formel: string, variablen: AusmassVariable[] = [], stellen = 6): ZeilenWert {
+  return ausmassAuswerten([{ id: 'f', formel }], { variablen }, stellen).zeilen.f ?? { fehler: 'Ungültiger Ansatz' };
+}
+
+/** Ist die Eingabe eine reine Zahl (dann kein Rechenansatz)? */
+export const istReineZahl = (v: string) => /^\s*-?[\d.]*[,.]?\d*\s*$/.test(v) && /\d/.test(v);
