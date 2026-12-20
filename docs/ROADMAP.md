@@ -409,3 +409,4 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - Ausschreibung › Vorlage: Leistungsbücher stehen wieder als Vorlageprojekt zur Auswahl (die LV-Liste enthält keine Leistungsbücher)
 - Ausschreibung › Positionen: Spalte P zeigt die Markierung (✓), Markieren auch per Doppelklick, Leertaste oder Eingabe eines Zeichens, Bereiche mit Umschalt+Klick bzw. zweitem F6; „Positionen übernehmen“ ohne Markierung übernimmt die aktuelle Position bzw. Gruppe
 - Ausschreibung › Positionen: geöffnete LG/ULG und die aktuelle Zeile werden je Vorlageprojekt gemerkt und beim nächsten Öffnen wiederhergestellt
+- LV-Tabelle: kein Absatzzeichen (¶) mehr hinter Kurztexten mit Langtext

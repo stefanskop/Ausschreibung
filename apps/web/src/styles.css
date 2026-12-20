@@ -517,7 +517,6 @@ button.link { background: none; border: 0; padding: 0; color: #2563eb; cursor: p
 .lvt tr:hover td { background: color-mix(in srgb, var(--accent, #2563eb) 5%, transparent); }
 .lvt tr.aktiv td { background: color-mix(in srgb, var(--accent, #2563eb) 14%, transparent); }
 .lvt tr.aktiv td.lvt-posnr { background: #fde68a; color: #111; font-weight: 600; }
-.lvt td.mit-lt::after { content: ' ¶'; color: var(--muted); font-size: 10px; }
 .lvt td.edit { padding: 0; }
 .lvt td.edit input { width: 100%; min-width: 50px; height: 24px; border: 1px solid var(--accent, #2563eb); border-radius: 0; padding: 0 4px; font: inherit; background: var(--panel); color: inherit; }
 .lvt td.edit.lvt-kurz input { min-width: 260px; }
