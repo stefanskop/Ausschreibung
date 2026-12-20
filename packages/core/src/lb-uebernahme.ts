@@ -7,7 +7,7 @@
  */
 import { lgsInObergruppe } from './gruppen.js';
 import { allePositionen } from './lv-ops.js';
-import { newId, type Grundtextnummer, type Leistungsverzeichnis, type Position, type RichText } from './model.js';
+import { newId, prognosenLoeschen, type Grundtextnummer, type Leistungsverzeichnis, type Position, type RichText } from './model.js';
 
 export interface LbAuswahl {
   /** Grundtextnummer-ID im Leistungsbuch */
@@ -146,7 +146,7 @@ function alsLvPosition(p: Position, o: UebernahmeOptionen = {}, ausLv = false): 
   if (ausLv) {
     if (!o.preise) { delete pos.einheitspreis; delete pos.preisanteilLohn; delete pos.preisanteilSonstiges; delete pos.pospreis; }
     if (!o.mengenermittlung) delete pos.mengenermittlung;
-    if (!o.mengen && !o.mengenermittlung && pos.einheit !== undefined) { pos.menge = '0.00'; delete pos.prognoseMenge; }
+    if (!o.mengen && !o.mengenermittlung && pos.einheit !== undefined) { pos.menge = '0.00'; prognosenLoeschen(pos); }
     // Abrechnungs- und Bieterdaten gehören nicht in die Vorlage
     delete pos.nachtrag;
   }

@@ -14,6 +14,7 @@ import { BETEILIGTE, beteiligterKurz, beteiligterLesen } from '../beteiligte.js'
 import { ausmassAuswerten } from '../mengenermittlung.js';
 import { lvUmgebung } from '../ausmass-lv.js';
 import { variantenzusammenstellung } from '../positionsarten.js';
+import { wertungsMenge, type Mengenbasis } from '../vergabe.js';
 
 const require = createRequire(import.meta.url);
 
@@ -26,7 +27,7 @@ export interface PdfExportOptions {
   mitPreisen?: boolean;
   titel?: string;
   /** Mengenbasis: LV-Menge (Standard) oder Prognosemenge */
-  mengenbasis?: 'lv' | 'prognose';
+  mengenbasis?: Mengenbasis;
   /** Druckumfang: ganzes LV mit/ohne Zusammenstellung, nur Zusammenstellung; optional nur bestimmte LG */
   umfang?: 'mit-zusammenstellung' | 'ohne-zusammenstellung' | 'nur-zusammenstellung';
   lgs?: string[];
@@ -165,8 +166,8 @@ export function buildPdfDefinition(lv: Leistungsverzeichnis, opts: PdfExportOpti
             });
           }
           if (pos.einheit !== undefined) {
-            const menge = opts.leer ? undefined : opts.mengenbasis === 'prognose' ? pos.prognoseMenge ?? pos.menge : pos.menge;
-            const pp = opts.mitPreisen ? (opts.mengenbasis === 'prognose' ? positionsbetrag({ ...pos, menge }) : positionsbetrag(pos)) : undefined;
+            const menge = opts.leer ? undefined : wertungsMenge(pos, opts.mengenbasis);
+            const pp = opts.mitPreisen ? (opts.mengenbasis && opts.mengenbasis !== 'lv' ? positionsbetrag({ ...pos, menge }) : positionsbetrag(pos)) : undefined;
             body.push(preiszeile(menge, pos.einheit, opts.mitPreisen ? pos.einheitspreis : undefined, pp, !zaehltZurSumme(pos), opts.leer));
           }
           content.push({

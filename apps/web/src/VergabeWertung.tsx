@@ -195,7 +195,7 @@ export function AbcAnalyse({ lv }: { lv: Leistungsverzeichnis }) {
   const [alle, setAlle] = useState(false);
   const abc = useMemo(() => abcAnalyse(lv, { bieterId: bieterId || undefined, grenzeA: grenzen.a, grenzeB: grenzen.b, mengenbasis: v.mengenbasis }), [lv, bieterId, grenzen, v.mengenbasis]);
   const zeilen = alle ? abc.zeilen : abc.zeilen.filter((z) => z.klasse === 'A');
-  const query = `?${new URLSearchParams({ ...(bieterId ? { bieter: bieterId } : {}), a: grenzen.a, b: grenzen.b, ...(v.mengenbasis === 'prognose' ? { mengen: 'prognose' } : {}) })}`;
+  const query = `?${new URLSearchParams({ ...(bieterId ? { bieter: bieterId } : {}), a: grenzen.a, b: grenzen.b, ...(v.mengenbasis && v.mengenbasis !== 'lv' ? { mengen: v.mengenbasis } : {}) })}`;
   return (
     <section>
       <h3>ABC-Analyse</h3>

@@ -85,6 +85,10 @@ export interface Position {
   markierung?: string;
   /** Prognosemenge: erwartete tatsächliche Menge für Preisspiegel und Kostenprognose (intern, nicht im Datenträger) */
   prognoseMenge?: string;
+  /** Prognosemengen 2 bis 4: weitere alternative Vergleichsmengen (intern) */
+  prognoseMenge2?: string;
+  prognoseMenge3?: string;
+  prognoseMenge4?: string;
   /** Bieter: Einheitspreis gesamt */
   einheitspreis?: string;
   /** Mengenermittlung (Rechenansätze), deren Summe die LV-Menge ergibt */
@@ -267,6 +271,20 @@ export interface Leistungsverzeichnis {
 /** Positionsnummer nach ÖNORM: LG(2) + ULG(2) + Grundtext(2) + Folgetext(1) */
 export function positionsnummer(lg: Leistungsgruppe, ulg: Unterleistungsgruppe, gt: Grundtextnummer, pos: Position): string {
   return `${lg.nr}${ulg.nr}${gt.nr}${pos.ftnr ?? ''}`;
+}
+
+/** Nummer der Prognosemengenspalte (Prognose 1 bis 4) */
+export type PrognoseNr = 1 | 2 | 3 | 4;
+export const PROGNOSE_FELDER = { 1: 'prognoseMenge', 2: 'prognoseMenge2', 3: 'prognoseMenge3', 4: 'prognoseMenge4' } as const;
+/** Prognosemenge einer Spalte */
+export const prognoseVon = (pos: Position, nr: PrognoseNr = 1): string | undefined => pos[PROGNOSE_FELDER[nr]];
+/** Prognosemenge einer Spalte setzen oder (undefined) löschen */
+export function prognoseSetzen(pos: Position, nr: PrognoseNr, wert: string | undefined): void {
+  if (wert === undefined) delete pos[PROGNOSE_FELDER[nr]]; else pos[PROGNOSE_FELDER[nr]] = wert;
+}
+/** Alle Prognosemengen einer Position löschen */
+export function prognosenLoeschen(pos: Position): void {
+  for (const f of Object.values(PROGNOSE_FELDER)) delete pos[f];
 }
 
 let counter = 0;
