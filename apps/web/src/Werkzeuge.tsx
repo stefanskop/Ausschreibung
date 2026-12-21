@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { a2063Ausgabe } from './a2063Ausgabe';
 import {
   allePositionen, bauelementAusLv, bauelementEinfuegen, bieterlueckenFuellen, positionsSchluessel, type Bauelement, datentraegerPruefen, preiseAusLv, type DatentraegerBericht, formatDecimal, lvEinfuegen, lvSortieren, lvVergleichen, mengeNachSchluessel, normalizeDecimal,
   offeneBieterluecken, preiseUmrechnen, prognoseAlsLvMenge, prognoseAusLv, prognoseBerechnen, rechnungsMenge, type PrognoseQuelle, pruefsummen, stoffgruppenAuswertung, topAuswertung, uebersetzungenUebernehmen,
@@ -224,7 +225,7 @@ export function Werkzeuge({ lv, schreibrecht, mutate, meldung, springen }: Props
         <div className="row center">
           <label className="inline">Teil-LV zum Auspreisen, LG<input className="w8" value={teilLgs} onChange={(e) => setTeilLgs(e.target.value)} placeholder="alle" title="z.B. 03, 05" /></label>
           <label className="inline"><input type="checkbox" checked={teilPreise} onChange={(e) => setTeilPreise(e.target.checked)} /> mit Preisen</label>
-          <a className="btn small" href={api.exportUrl(lv.id, 'teil-onlv', `?${new URLSearchParams({ ...(lgListe(teilLgs).length ? { lgs: lgListe(teilLgs).join(',') } : {}), ...(teilPreise ? { preise: '1' } : {}) })}`)}>ONLV erstellen</a>
+          <a className="btn small" href={api.exportUrl(lv.id, 'teil-onlv', `?${new URLSearchParams({ ...(lgListe(teilLgs).length ? { lgs: lgListe(teilLgs).join(',') } : {}), ...(teilPreise ? { preise: '1' } : {}), version: a2063Ausgabe() })}`)}>ONLV erstellen</a>
         </div>
         {schreibrecht && (
           <div className="row center">

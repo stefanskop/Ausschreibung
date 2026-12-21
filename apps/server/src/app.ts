@@ -72,7 +72,7 @@ import { exportEbInterface, type EbPartei, type EbUeberschreibungen } from '@aus
 import { exportAngebotsbuchXlsx, exportControllingXlsx, exportNuPreisspiegelXlsx, exportStundenvorgabeXlsx, exportVorgabeLvPdf, exportVorgabescheinePdf, exportDeckungsbeitragXlsx } from '@ausschreibung/core/export/unternehmer';
 import { angebotsbuchEintrag, angebotsbuchTermine, haftbriefEintraege, haftbriefTermine, kalenderIcs, type AngebotsbuchEintrag, type HaftbriefEintrag } from '@ausschreibung/core';
 import { exportLvVergleichPdf, exportLvVergleichXlsx, exportNachtragshistoriePdf, exportTopsXlsx, exportUebersetzungXlsx, uebersetzungAusXlsx } from '@ausschreibung/core/export/werkzeuge';
-import { lbNummernVon, lvAusStamm, mengenbasisAus, datentraegerPruefen, exportOnre, lvAusOnre, lvInZweitsprache, onreLesen, teilLv } from '@ausschreibung/core';
+import { A2063_AKTUELL, istA2063Version, lbNummernVon, lvAusStamm, mengenbasisAus, datentraegerPruefen, exportOnre, lvAusOnre, lvInZweitsprache, onreLesen, teilLv } from '@ausschreibung/core';
 import { csvZeilen, lvAusCsv, lvAusXlsx, zeilenAusXlsx } from '@ausschreibung/core/tabelle-import';
 import { datanormLesen, datanormText, preislisteAusZeilen, type K3Satz, type Preisliste, type StammdatenArt } from '@ausschreibung/core';
 import { STAMMDATEN_ARTEN, type StammdatenDokument, type StammdatenRepository } from './stammdaten-repository.js';
@@ -1445,6 +1445,8 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
       const s = await laden(req.params.id, reply, req);
       if (!s) return;
       const lv = s.lv;
+      const vq = (req.query as Record<string, string | undefined>).version;
+      const version = istA2063Version(vq) ? vq : A2063_AKTUELL;
       const base = safeFilename(`${lv.kenndaten.lvCode ?? 'LV'} ${lv.kenndaten.lvBezeichnung ?? ''}`.trim());
       const send = (data: Buffer | string, type: string, ext: string, vorsatz = '') => {
         const name = vorsatz ? safeFilename(`${vorsatz} ${base}`) : base;
@@ -1456,11 +1458,11 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
       switch (req.params.format.toLowerCase()) {
         case 'onlv': {
           const q = req.query as Record<string, string | undefined>;
-          if (!q.art && !q.von && !q.bis && !q.markierung && !q.nachtrag && q.anteile !== '0') return send(exportOnlv(lv, { dateiname: `${base}.onlv` }), 'application/xml; charset=utf-8', 'onlv');
+          if (!q.art && !q.von && !q.bis && !q.markierung && !q.nachtrag && q.anteile !== '0') return send(exportOnlv(lv, { version, dateiname: `${base}.onlv` }), 'application/xml; charset=utf-8', 'onlv');
           try {
             const art = q.art === 'angebots-lv' || q.art === 'ausschreibungs-lv' ? q.art : lv.art === 'angebots-lv' ? 'angebots-lv' : 'ausschreibungs-lv';
             const t = teilLv(lv, { vollstaendig: true, art, mitPreisen: art === 'angebots-lv', ohnePreisanteile: q.anteile === '0', von: q.von, bis: q.bis, markierung: q.markierung, nachtrag: q.nachtrag });
-            return send(exportOnlv(t, { dateiname: `${base}.onlv` }), 'application/xml; charset=utf-8', 'onlv');
+            return send(exportOnlv(t, { version, dateiname: `${base}.onlv` }), 'application/xml; charset=utf-8', 'onlv');
           } catch (e) {
             return reply.code(400).send({ fehler: (e as Error).message });
           }
@@ -1488,13 +1490,13 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           const q = req.query as Record<string, string | undefined>;
           try {
             const t = teilLv(lv, { lgs: q.lgs ? q.lgs.split(',') : undefined, positionIds: q.pos ? q.pos.split(',') : undefined, mitPreisen: q.preise === '1' });
-            return send(exportOnlv(t, { dateiname: `${base}.onlv` }), 'application/xml; charset=utf-8', 'onlv', `Teil-LV${q.lgs ? ` LG ${q.lgs.replace(/,/g, ' ')}` : ''}`);
+            return send(exportOnlv(t, { version, dateiname: `${base}.onlv` }), 'application/xml; charset=utf-8', 'onlv', `Teil-LV${q.lgs ? ` LG ${q.lgs.replace(/,/g, ' ')}` : ''}`);
           } catch (e) {
             return reply.code(400).send({ fehler: (e as Error).message });
           }
         }
         case 'onlb':
-          return send(exportOnlb(lv, { dateiname: `${base}.onlb` }), 'application/xml; charset=utf-8', 'onlb');
+          return send(exportOnlb(lv, { version, dateiname: `${base}.onlb` }), 'application/xml; charset=utf-8', 'onlb');
         case 'x81': case 'x83': case 'x84': case 'x86': {
           const phase = req.params.format.slice(1) as GaebPhase;
           return send(exportGaebXml(lv, { phase }), 'application/xml; charset=utf-8', `x${phase}`);
@@ -1586,7 +1588,7 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
             const nr = Number(req.query.nr);
             const r = lv.abrechnung?.rechnungen.find((x) => x.nr === nr);
             const name = `${r?.art === 'schluss' ? 'SR' : 'TR'} ${nr}`;
-            return send(exportOnre(lv, nr, { mitBlaettern: (req.query as Record<string, string>).blaetter !== '0', dateiname: `${base} ${nr}.${r?.art === 'schluss' ? 'SR' : 'TR'}.onre` }), 'application/xml; charset=utf-8', 'onre', name);
+            return send(exportOnre(lv, nr, { version, mitBlaettern: (req.query as Record<string, string>).blaetter !== '0', dateiname: `${base} ${nr}.${r?.art === 'schluss' ? 'SR' : 'TR'}.onre` }), 'application/xml; charset=utf-8', 'onre', name);
           } catch (e) {
             return reply.code(404).send({ fehler: (e as Error).message });
           }

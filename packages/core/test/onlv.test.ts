@@ -65,17 +65,20 @@ describe('ONLV-Import', () => {
 
 describe('ONLV-Export', () => {
   it('Round-Trip ist verlustfrei', () => {
-    const out = exportOnlv(importOnlv(fixture));
-    expect(canonical(out)).toEqual(canonical(fixture));
+    const out = exportOnlv(importOnlv(fixture), { version: '2015' });
+    // Einzige Änderung: die LV-Menge hat laut Schema höchstens 2 Nachkommastellen
+    expect(canonical(out)).toEqual(canonical(fixture.replace('<on:lvmenge>120.125</on:lvmenge>', '<on:lvmenge>120.13</on:lvmenge>')));
   });
 
   it('schreibt eigene Metadaten, BOM und Namespace', () => {
-    const out = exportOnlv(importOnlv(fixture), { erstelltAm: new Date(2024, 0, 1, 12, 0, 0) });
+    const out = exportOnlv(importOnlv(fixture), { erstelltAm: new Date(2024, 0, 1, 12, 0, 0), version: '2015' });
     expect(out.charCodeAt(0)).toBe(0xfeff);
     expect(out).toContain('<on:erstelltam>2024-01-01T12:00:00</on:erstelltam>');
     expect(out).toContain('xmlns:on="http://www.oenorm.at/schema/A2063/2015-07-15"');
     expect(out).toContain('<on:p>Anzahl Personen: <on:al> 2 </on:al></on:p>');
     expect(out).toContain('Nutzer &amp; Mieter');
+    // Standard ist die aktuelle Ausgabe 2021
+    expect(exportOnlv(importOnlv(fixture))).toContain('xmlns:on="http://www.oenorm.at/schema/A2063/2021-03-01"');
   });
 
   it('übernimmt Änderungen', () => {

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { leereVergabe, newId, type Bieter, type ErforderlicheEingaben, type Leistungsverzeichnis } from '@ausschreibung/core';
+import { versionsParameter } from './a2063Ausgabe';
 import { api } from './api';
 
 /**
@@ -111,7 +112,7 @@ export function Bieterstamm({ lv, schreibrecht, mutate, startId, onClose, onVerg
         </div>
         {popup === 'unterlagen' && <div className="bs-popup" role="group" aria-label="Unterlagen für die Bieter">
           <strong>Unterlagen für die Bieter</strong>
-          <a href={api.exportUrl(lv.id, 'onlv')} target="_blank" rel="noreferrer">ONLV-Datenträger</a>
+          <a href={api.exportUrl(lv.id, 'onlv', `?${versionsParameter()}`)} target="_blank" rel="noreferrer">ONLV-Datenträger</a>
           <a href={api.exportUrl(lv.id, 'xlsx')} target="_blank" rel="noreferrer">Excel zum Ausfüllen</a>
           <a href={api.exportUrl(lv.id, 'pdf')} target="_blank" rel="noreferrer">PDF Langtext</a>
           <button className="btn" onClick={() => setPopup(null)}>Schließen</button>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { versionsParameter } from './a2063Ausgabe';
 import {
   allePositionen, ANGEBOTS_STATUS, controllingAuswerten, formatDecimal, KOSTEN_ARTEN, neueBuchung, normalizeDecimal, NU_STATUS, nuAnfrageAnlegen,
   nuPreisspiegel, nuPreiseAusLv, nuPreiseUebernehmen, positionsSchluessel, stundenvorgabe, stundenvorgabeBlaetter, deckungsbeitraege, leistungsbewertung, newId, zusammenstellung,
@@ -116,7 +117,7 @@ function Nachunternehmer({ lv, schreibrecht, mutate, meldung }: Props) {
     mutate((d) => { n = nuPreiseUebernehmen(d, a.id, { zuschlagProzent: zahl(zuschlag) }).positionen; });
     meldung(`${n} Positionen als Fremdleistung „NU ${a.firma}“ in die Kalkulation übernommen.`);
   };
-  const teilLvUrl = (a: NuAnfrage) => api.exportUrl(lv.id, 'teil-onlv', `?pos=${a.positionen.map((k) => ids.get(k)).filter(Boolean).join(',')}`);
+  const teilLvUrl = (a: NuAnfrage) => api.exportUrl(lv.id, 'teil-onlv', `?${versionsParameter()}&pos=${a.positionen.map((k) => ids.get(k)).filter(Boolean).join(',')}`);
 
   return (
     <>

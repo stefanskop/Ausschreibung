@@ -101,7 +101,7 @@ function ohneMetadaten(xml: string): unknown {
 describe('ONLB-Export', () => {
   it('gibt ein importiertes Leistungsbuch verlustfrei wieder aus', () => {
     const lb = importFile('t.onlb', onlb);
-    const out = exportOnlb(lb);
+    const out = exportOnlb(lb, { version: '2015' });
     expect(ohneMetadaten(out)).toEqual(ohneMetadaten(onlb));
   });
 

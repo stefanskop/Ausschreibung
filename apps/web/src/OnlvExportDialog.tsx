@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import type { Leistungsverzeichnis } from '@ausschreibung/core';
+import { A2063_VERSIONEN, type A2063Version, type Leistungsverzeichnis } from '@ausschreibung/core';
 import { api } from './api';
+import { a2063Ausgabe, a2063AusgabeSetzen } from './a2063Ausgabe';
 
 /** „ÖNORM A2063 Leistungsverzeichnis exportieren“: LV-Art des Datenträgers, Preisanteile und Umfang */
 const ARTEN = { 'ausschreibungs-lv': 'Ausschreibungs LV', 'angebots-lv': 'Angebots LV' } as const;
@@ -10,6 +11,7 @@ export function OnlvExportDialog({ lv, dirty, onClose }: { lv: Leistungsverzeich
   const aktuell: Art = lv.art === 'angebots-lv' ? 'angebots-lv' : 'ausschreibungs-lv';
   const [art, setArt] = useState<Art>(aktuell);
   const [anteile, setAnteile] = useState(true);
+  const [version, setVersion] = useState<A2063Version>(a2063Ausgabe);
   const [umfang, setUmfang] = useState<'alle' | 'bereich' | 'markiert' | 'nachtrag'>('alle');
   const [von, setVon] = useState('');
   const [bis, setBis] = useState('');
@@ -20,6 +22,8 @@ export function OnlvExportDialog({ lv, dirty, onClose }: { lv: Leistungsverzeich
 
   const exportieren = () => {
     const q = new URLSearchParams();
+    q.set('version', version);
+    a2063AusgabeSetzen(version);
     if (art !== aktuell) q.set('art', art);
     if (art === 'angebots-lv' && !anteile) q.set('anteile', '0');
     if (umfang === 'bereich') { if (von.trim()) q.set('von', von.trim()); if (bis.trim()) q.set('bis', bis.trim()); }
@@ -38,6 +42,11 @@ export function OnlvExportDialog({ lv, dirty, onClose }: { lv: Leistungsverzeich
           {dirty && <p className="small warn">Exportiert wird der gespeicherte Stand. Bitte vorher speichern.</p>}
           <fieldset>
             <legend>Optionen</legend>
+            <div className="onlv-zeile"><span>Ausgabe der Norm</span>
+              <select value={version} onChange={(e) => setVersion(e.target.value as A2063Version)} aria-label="Ausgabe der ÖNORM A 2063">
+                {A2063_VERSIONEN.map((v) => <option key={v.version} value={v.version}>{v.text}</option>)}
+              </select>
+            </div>
             <div className="onlv-zeile"><span>Aktuelle LV Art</span><strong>{ARTEN[aktuell]}</strong></div>
             <div className="onlv-zeile"><span>LV Art des Datenträgers</span>
               <select value={art} onChange={(e) => setArt(e.target.value as Art)} aria-label="LV Art des Datenträgers">

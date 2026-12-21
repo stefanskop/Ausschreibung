@@ -10,8 +10,17 @@
   <on:leistungsteiltabelle>
     <on:leistungsteil nr="1">
       <on:bezeichnung>Hauptleistung</on:bezeichnung>
+      <on:definition>
+        <on:festpreise />
+      </on:definition>
     </on:leistungsteil>
   </on:leistungsteiltabelle>
+  <on:zugelassenenachlaesse>
+    <on:aufsummen />
+    <on:hierarchiestufen>
+      <on:auflvsumme />
+    </on:hierarchiestufen>
+  </on:zugelassenenachlaesse>
   <on:ausschreibungs-lv>
     <on:kenndaten>
       <on:lvcode>01</on:lvcode>
@@ -41,6 +50,11 @@
       <on:preiserstellungsverfahren>Preisangebotsverfahren</on:preiserstellungsverfahren>
       <on:lb>
         <on:bezeichnung>Leistungsbeschreibung Hochbau</on:bezeichnung>
+        <on:herausgeber>
+          <on:firma>
+            <on:name>Muster Herausgeber</on:name>
+          </on:firma>
+        </on:herausgeber>
         <on:lbkennung>HB</on:lbkennung>
         <on:versionsnummer>22</on:versionsnummer>
         <on:versionsdatum>2021-12-31</on:versionsdatum>

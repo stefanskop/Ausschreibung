@@ -13,6 +13,7 @@ import {
   type Vergabevermerk,
   type Leistungsverzeichnis,
   type Pruefbericht, MENGENBASEN, mengenbasisAus } from '@ausschreibung/core';
+import { versionsParameter } from './a2063Ausgabe';
 import { api } from './api';
 import { AbcAnalyse, Bestbieter, Preispruefung, Preisuebernahme } from './VergabeWertung';
 import { Bieterstamm } from './Bieterstamm';
@@ -97,7 +98,7 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
         {stamm !== null && <Bieterstamm lv={lv} schreibrecht={schreibrecht} mutate={mutate} startId={stamm || undefined} onClose={() => setStamm(null)} onVergabe={() => document.querySelector('.vergabe .vermerk')?.scrollIntoView({ behavior: 'smooth' })} />}
         <p className="muted small">
           Unterlagen für die Bieter:{' '}
-          <a href={api.exportUrl(lv.id, 'onlv')} target="_blank" rel="noreferrer">ONLV-Datenträger</a> ·{' '}
+          <a href={api.exportUrl(lv.id, 'onlv', `?${versionsParameter()}`)} target="_blank" rel="noreferrer">ONLV-Datenträger</a> ·{' '}
           <a href={api.exportUrl(lv.id, 'xlsx')} target="_blank" rel="noreferrer">Excel zum Ausfüllen</a> ·{' '}
           <a href={api.exportUrl(lv.id, 'pdf')} target="_blank" rel="noreferrer">PDF Langtext</a>.
           Angebote lesen Sie als Angebots-ONLV, GAEB X84 oder ausgefüllte Excel-Datei ein.

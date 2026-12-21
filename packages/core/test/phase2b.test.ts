@@ -140,12 +140,13 @@ describe('Zusammenführen paralleler Änderungen', () => {
 });
 
 describe('Schemaversionen', () => {
-  it.each(['2021-03-01', '2009-06-01'])('liest und schreibt ONLV %s ohne Präfix im gleichen Namespace', (ns) => {
+  it.each(['2021-03-01', '2009-06-01'])('liest und schreibt ONLV %s ohne Präfix und schreibt sie nach A 2063:2021', (ns) => {
     const v = fixture.replace(/2015-07-15/g, ns).replace(/ xmlns:on="[^"]*"/, '').replace(/<(\/?)on:/g, '<$1');
     const lv = importOnlv(v);
     expect(nrs(lv)).toEqual(['011202A', '011202B', '011240', '033301A']);
     const out = exportOnlv(lv);
-    expect(out).toContain(`<onlv xmlns="http://www.oenorm.at/schema/A2063/${ns}"`);
+    // Ausgabe immer nach der aktuellen ÖNORM A 2063:2021
+    expect(out).toContain('<onlv xmlns="http://www.oenorm.at/schema/A2063/2021-03-01"');
     expect(out).not.toContain('<on:');
     expect(nrs(importOnlv(out))).toEqual(nrs(lv));
   });

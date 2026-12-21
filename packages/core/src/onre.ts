@@ -14,7 +14,9 @@ import { blattAuswerten, mitFaktor, type Aufmassblatt, type AufmassblattZeile } 
 import { allePositionen } from './lv-ops.js';
 import { newId, type Leistungsgruppe, type Leistungsverzeichnis, type Position } from './model.js';
 import { readKenndaten, readLg } from './onlv/import.js';
-import { ONLV_NAMESPACE_2015, PROGRAMMNAME, PROGRAMMVERSION, formatDateTime, writeKenndaten } from './onlv/export.js';
+import { A2063_AKTUELL, A2063_NAMESPACE, einheitA2063, stabileUuid, type A2063Version } from './a2063.js';
+import { lbKopf, leistungsteiltabelleErgaenzen, leistungsteiltabelleStandard } from './onlv/export.js';
+import { PROGRAMMNAME, PROGRAMMVERSION, formatDateTime, writeKenndaten } from './onlv/export.js';
 import { monatVon } from './rechnungswesen.js';
 import { fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
 import { positionsSchluessel } from './vergabe.js';
@@ -51,7 +53,7 @@ export interface OnreDatei {
   summeInklNachlass?: string;
 }
 
-const RECHNUNGS_ELEMENTE = ['abschlagsrechnung', 'teilrechnung', 'schlussrechnung', 'rechnung'];
+const RECHNUNGS_ELEMENTE = ['abschlagsrechnung', 'teilschlussrechnung', 'schlussrechnung', 'regierechnung', 'einzelrechnung', 'teilrechnung', 'rechnung', 'nurmengenermittlung'];
 const menge3 = (v: string) => fromScaled(toScaled(normalizeDecimal(v.replace(',', '.')) ?? '0', 3), 3);
 const betrag2 = (v: bigint) => fromScaled(v, 2);
 /** Betrag = Menge (3 NK) × Preis (2 NK), kaufmännisch auf 2 NK */
@@ -141,18 +143,65 @@ function blaetterAusOnre(re: XmlElement, nr: number): Aufmassblatt[] {
   return childElements(mb, 'ambl').map((a) => {
     const zeilen: AufmassblattZeile[] = [];
     let lz: string | undefined;
-    for (const p of childElements(a, 'p')) {
+    const schluessel = (p: XmlElement) => {
       const pn = child(p, 'posnr');
-      const key = pn ? positionsSchluessel(`${childText(pn, 'lg') ?? ''}${childText(pn, 'ulg') ?? ''}${childText(pn, 'gtnr') ?? ''}${childText(pn, 'ftnr') ?? ''}`, childText(pn, 'mfv') ?? '') : '';
+      return pn ? positionsSchluessel(`${childText(pn, 'lg') ?? ''}${childText(pn, 'ulg') ?? ''}${childText(pn, 'gtnr') ?? ''}${childText(pn, 'ftnr') ?? ''}`, childText(pn, 'mfv') ?? '') : '';
+    };
+    const ansatz = (x: XmlElement | undefined) => (x ? childText(x, 'rechenansatz') ?? '' : '');
+    const variable = (x: XmlElement | undefined) => (x ? childText(x, 'variable')?.trim() || undefined : undefined);
+    // Ausgabe 2021: <p-zeile><p/><berechnung><zeile abrechnungsid korrekturart>…</zeile></berechnung></p-zeile>
+    for (const pz of childElements(a, 'p-zeile')) {
+      const p = child(pz, 'p');
+      if (!p) continue;
+      const key = schluessel(p);
       lz ??= childText(p, 'lz');
-      const ber = child(p, 'berechnung');
       let text: string[] = [];
-      for (const z of ber ? childElements(ber) : []) {
-        if (z.name === 'k') text.push(textOf(z) ?? '');
-        else if (z.name === 'a') {
-          zeilen.push({ id: newId('az'), position: key, formel: childText(z, 'rechenansatz') ?? '', ...(text.length ? { text: text.join(' / ') } : {}) });
-          text = [];
-        }
+      const be = child(pz, 'berechnung');
+      for (const z of be ? childElements(be) : []) {
+        if (z.name !== 'zeile') continue;
+        const k = child(z, 'k-korrigiert') ?? child(z, 'k');
+        if (k) { if (z.attrs.korrekturart !== 'Gestrichen') text.push(textOf(k) ?? ''); continue; }
+        const haupt = child(z, 'a') ?? child(z, 'h');
+        if (!haupt) continue;
+        const tag = haupt.name;
+        const korr = child(z, `${tag}-korrigiert`);
+        const art = z.attrs.korrekturart;
+        zeilen.push({
+          id: newId('az'), position: key, formel: ansatz(haupt),
+          ...(z.attrs.abrechnungsid ? { abrechnungsId: z.attrs.abrechnungsid } : {}),
+          ...(text.length ? { text: text.join(' / ') } : {}),
+          ...(variable(korr) ?? variable(haupt) ? { variable: variable(korr) ?? variable(haupt) } : {}),
+          ...(tag === 'h' ? { hilfe: true } : {}),
+          ...(korr ? { korrektur: ansatz(korr), geprueft: true } : {}),
+          ...(art === 'Gestrichen' ? { gestrichen: true, geprueft: true } : {}),
+          ...(art === 'Ergänzt' ? { ergaenzt: true, geprueft: true } : {}),
+        });
+        text = [];
+      }
+      if (text.length) zeilen.push({ id: newId('az'), position: key, formel: '', text: text.join(' / '), hilfe: true });
+    }
+    // Ausgabe 2015 (und älter): <p><berechnung>k/a/t/h, optional gefolgt von <korrektur>Gefordert|Korrigiert</korrektur></berechnung></p>
+    for (const p of childElements(a, 'p')) {
+      const key = schluessel(p);
+      lz ??= childText(p, 'lz');
+      let text: string[] = [];
+      const bp = child(p, 'berechnung');
+      const ber = bp ? childElements(bp) : [];
+      for (let i = 0; i < ber.length; i++) {
+        const z = ber[i]!;
+        if (z.name === 'k') { text.push(textOf(z) ?? ''); continue; }
+        if (z.name !== 'a' && z.name !== 'h') continue;
+        const kk = ber[i + 1]?.name === 'korrektur' ? textOf(ber[i + 1]) : undefined;
+        const zeile: AufmassblattZeile = { id: newId('az'), position: key, formel: ansatz(z), ...(text.length ? { text: text.join(' / ') } : {}), ...(variable(z) ? { variable: variable(z) } : {}), ...(z.name === 'h' ? { hilfe: true } : {}) };
+        text = [];
+        if (kk === 'Gefordert') {
+          i++;
+          // Folgt der korrigierte Ansatz, gehören beide in eine Zeile; sonst wurde der Ansatz gestrichen
+          const n = ber[i + 1];
+          if (n && n.name === z.name && ber[i + 2]?.name === 'korrektur' && textOf(ber[i + 2]) === 'Korrigiert') { zeile.korrektur = ansatz(n); zeile.geprueft = true; i += 2; }
+          else { zeile.gestrichen = true; zeile.geprueft = true; }
+        } else if (kk === 'Korrigiert') { i++; zeile.ergaenzt = true; zeile.geprueft = true; }
+        zeilen.push(zeile);
       }
       if (text.length) zeilen.push({ id: newId('az'), position: key, formel: '', text: text.join(' / '), hilfe: true });
     }
@@ -240,6 +289,8 @@ export interface OnreExportOptionen {
   mitBlaettern?: boolean;
   erstelltAm?: Date;
   dateiname?: string;
+  /** Schemaversion der ÖNORM A 2063 (Standard: aktuelle Ausgabe 2021) */
+  version?: A2063Version;
 }
 
 interface Summe { pa1: bigint; pa2: bigint; g: bigint }
@@ -265,9 +316,97 @@ export function mengenNachZeitraum(lv: Leistungsverzeichnis, r: Rechnung, key: s
   return [...out].filter(([, v]) => v !== 0n).map(([lz, v]) => ({ ...(lz ? { lz } : {}), menge: fromScaled(v, 3) }));
 }
 
+/** Ausmaßblattnummer laut amblnr.type: A–Z, 0–9, Punkt, Bindestrich, 1–25 Zeichen */
+function amblNr(nr: string): string {
+  return nr.toUpperCase().replace(/[^A-Z0-9.-]/g, '-').slice(0, 25) || '1';
+}
+
+/** Stichwort laut stichwort.group: 1–60 Zeichen */
+const stichwortEl = (t: string | undefined) => textEl('stichwort', (t ?? '').trim().slice(0, 60) || '-')!;
+
+/** Variablenname laut variablenbezeichner.type, sonst entfällt die Angabe */
+const variableEl = (v: string | undefined) => (v && /^[A-Za-z_][0-9A-Za-z_]{0,29}$/.test(v.trim()) ? textEl('variable', v.trim()) : undefined);
+
+/**
+ * Positionsteilergebnisse eines Aufmaßblatts.
+ *
+ * 2021: je Positionsblock eine <p-zeile> mit Abrechnungs-ID; die Zeilen der Berechnung tragen ihre
+ * eigene Abrechnungs-ID, gestrichene Zeilen die Korrekturart „Gestrichen“, vom Prüfer ergänzte
+ * „Ergänzt“. Korrigierte Ansätze stehen als <a-korrigiert> neben dem geforderten Ansatz,
+ * Ergebnisse, die sich nur durch Korrekturen an anderer Stelle ändern, als <a-ergebniskorrigiert>.
+ *
+ * 2015: <p> mit Berechnung; korrigierte Ansätze als Paar „Gefordert“/„Korrigiert“, gestrichene nur „Gefordert“.
+ */
+function amblPositionen(lv: Leistungsverzeichnis, b: Aufmassblatt, posInfo: Map<string, { lg: string; ulg: string; gt: string; p: Position }>, lz: string, version: A2063Version): XmlElement[] {
+  const aw = blattAuswerten(lv, b);
+  // Aufeinanderfolgende Zeilen derselben Position bilden einen Positionsblock (Reihenfolge bleibt erhalten)
+  const gruppen: [string, AufmassblattZeile[]][] = [];
+  for (const z of b.zeilen) {
+    const letzte = gruppen[gruppen.length - 1];
+    if (letzte?.[0] === z.position) letzte[1].push(z); else gruppen.push([z.position, [z]]);
+  }
+  const w3 = (v: string | undefined) => fromScaled(toScaled(v ?? '0', 3), 3);
+  const id = (z: AufmassblattZeile, zusatz = '') => (zusatz ? stabileUuid(`${z.abrechnungsId ?? `${b.id}/${z.id}`}/${zusatz}`) : z.abrechnungsId ?? stabileUuid(`${b.id}/${z.id}`));
+  return gruppen.flatMap(([key, zs], gi) => {
+    const info = posInfo.get(key);
+    if (!info) return [];
+    const kopf = [
+      el('posnr', {}, compact([textEl('lg', info.lg), textEl('ulg', info.ulg), textEl('gtnr', info.gt), info.p.ftnr ? textEl('ftnr', info.p.ftnr) : undefined, info.p.mfv ? textEl('mfv', info.p.mfv) : undefined])),
+      info.p.stichwortKurz !== undefined ? textEl('stichwort-kurz', info.p.stichwortKurz.slice(0, 50) || '-')! : stichwortEl(info.p.stichwort),
+      ...(info.p.stichwortKurz !== undefined ? [textEl('stichwort-luecke', info.p.stichwortLuecke ?? '')!] : []),
+      textEl('eh', einheitA2063(info.p.einheit) ?? 'VE')!,
+      textEl('lz', lz)!,
+      el('akz'),
+    ];
+    let gefordert = 0n, geprueft = 0n;
+    const ber: XmlElement[] = [];
+    for (const z of zs) {
+      const e = aw.zeilen[z.id];
+      const orig = w3(e?.original.wert), gepr = w3(e?.geprueft.wert);
+      const ansatz = mitFaktor(z.formel.trim(), z.faktor);
+      const korr = z.korrektur?.trim() ? mitFaktor(z.korrektur.trim(), z.faktor) : undefined;
+      if (!z.hilfe) {
+        if (!z.ergaenzt) gefordert += toScaled(orig, 3);
+        if (!z.gestrichen) geprueft += toScaled(z.ergaenzt ? gepr : gepr, 3);
+      }
+      const tag = z.hilfe ? 'h' : 'a';
+      const fe = (name: string, f: string, wert: string) => el(name, {}, compact([textEl('rechenansatz', f), textEl('ergebnis', wert), variableEl(z.variable)]));
+      if (version === '2021') {
+        if (z.text) ber.push(el('zeile', { abrechnungsid: id(z, 'k') }, [textEl('k', z.text.slice(0, 60))!]));
+        if (!ansatz && !korr) continue;
+        const attrs: Record<string, string> = { abrechnungsid: id(z), ...(z.gestrichen ? { korrekturart: 'Gestrichen' } : z.ergaenzt ? { korrekturart: 'Ergänzt' } : {}) };
+        const kinder = [fe(tag, z.ergaenzt && korr ? korr : ansatz || korr!, z.ergaenzt ? gepr : orig)];
+        if (!z.gestrichen && !z.ergaenzt) {
+          if (korr) kinder.push(fe(`${tag}-korrigiert`, korr, gepr));
+          else if (gepr !== orig) kinder.push(textEl(`${tag}-ergebniskorrigiert`, gepr)!);
+        }
+        ber.push(el('zeile', attrs, kinder));
+      } else {
+        if (z.text) ber.push(textEl('k', z.text.slice(0, 60))!);
+        if (!ansatz && !korr) continue;
+        if (z.ergaenzt) { ber.push(fe(tag, korr ?? ansatz, gepr), textEl('korrektur', 'Korrigiert')!); continue; }
+        ber.push(fe(tag, ansatz || korr!, orig));
+        if (z.gestrichen) ber.push(textEl('korrektur', 'Gefordert')!);
+        else if (korr) ber.push(textEl('korrektur', 'Gefordert')!, fe(tag, korr, gepr), textEl('korrektur', 'Korrigiert')!);
+      }
+    }
+    if (!ber.length) return [];
+    if (version === '2021') {
+      const p = el('p', {}, [...kopf, textEl('ergebnis', fromScaled(gefordert, 3))!]);
+      return [el('p-zeile', { abrechnungsid: stabileUuid(`${b.id}/${key}/${gi}`) }, compact([
+        p,
+        geprueft !== gefordert ? textEl('p-ergebniskorrigiert', fromScaled(geprueft, 3)) : undefined,
+        el('berechnung', {}, ber),
+      ]))];
+    }
+    return [el('p', {}, [...kopf, el('berechnung', {}, ber), textEl('ergebnis', fromScaled(geprueft, 3))!])];
+  });
+}
+
 export function exportOnre(lv: Leistungsverzeichnis, rechnungNr: number, o: OnreExportOptionen = {}): string {
   const r = lv.abrechnung?.rechnungen.find((x) => x.nr === rechnungNr);
   if (!r) throw new Error(`Rechnung ${rechnungNr} nicht gefunden.`);
+  const version = o.version ?? A2063_AKTUELL;
   const mitAnteilen = !!lv.kenndaten.preisanteilmodell && childElements(lv.kenndaten.preisanteilmodell).some((c) => c.name === 'preisanteile');
   const preisEl = (p: Position) => {
     const g = p.einheitspreis ?? '0';
@@ -300,9 +439,9 @@ export function exportOnre(lv: Leistungsverzeichnis, rechnungNr: number, o: Onre
           const typ = p.typ === 'ungeteilteposition' || p.ftnr === undefined ? 'ungeteilteposition' : 'folgeposition';
           ps.push(el(typ, { ...(typ === 'folgeposition' ? { ftnr: p.ftnr ?? '' } : {}), mfv: p.mfv ?? '' }, [
             el('pos-eigenschaften', {}, compact([
-              p.stichwortKurz !== undefined ? textEl('stichwort-kurz', p.stichwortKurz) : textEl('stichwort', p.stichwort ?? ''),
+              p.stichwortKurz !== undefined ? textEl('stichwort-kurz', p.stichwortKurz.slice(0, 50) || '-') : stichwortEl(p.stichwort),
               p.stichwortKurz !== undefined ? textEl('stichwort-luecke', p.stichwortLuecke ?? '') : undefined,
-              textEl('einheit', p.einheit ?? ''),
+              textEl('einheit', einheitA2063(p.einheit) ?? 'VE'),
               preisEl(p),
               textEl('leistungsteil', p.leistungsteil ?? '1'),
             ])),
@@ -312,11 +451,11 @@ export function exportOnre(lv: Leistungsverzeichnis, rechnungNr: number, o: Onre
         if (ps.length) gts.push(el('grundtextnr', { nr: gt.nr }, ps));
       }
       if (!gts.length) continue;
-      ulgs.push(el('ulg', { nr: ulg.nr }, [el('ulg-eigenschaften', {}, [textEl('stichwort', ulg.ueberschrift ?? '')!]), el('positionen', {}, gts), summen('ulg-summe', ulgS)]));
+      ulgs.push(el('ulg', { nr: ulg.nr }, [el('ulg-eigenschaften', {}, [stichwortEl(ulg.ueberschrift)]), el('positionen', {}, gts), summen('ulg-summe', ulgS)]));
       lgS = plus(lgS, ulgS);
     }
     if (!ulgs.length) continue;
-    lgs.push(el('lg', { nr: lg.nr }, [el('lg-eigenschaften', {}, [textEl('stichwort', lg.ueberschrift ?? '')!]), el('ulg-liste', {}, ulgs), summen('lg-summe', lgS)]));
+    lgs.push(el('lg', { nr: lg.nr }, [el('lg-eigenschaften', {}, [stichwortEl(lg.ueberschrift)]), el('ulg-liste', {}, ulgs), summen('lg-summe', lgS)]));
     gesamt = plus(gesamt, lgS);
   }
 
@@ -334,62 +473,58 @@ export function exportOnre(lv: Leistungsverzeichnis, rechnungNr: number, o: Onre
   const lzStd = monatVon(r.leistungBis ?? r.datum) ?? '';
   const posInfo = new Map<string, { lg: string; ulg: string; gt: string; p: Position }>();
   for (const k of allePositionen(lv)) posInfo.set(positionsSchluessel(k.nr, k.pos.mfv), { lg: k.lg.nr, ulg: k.ulg.nr, gt: k.gt.nr, p: k.pos });
-  const ambl = blaetter.map((b) => {
-    const aw = blattAuswerten(lv, b);
-    const lz = monatVon(b.leistungBis) ?? lzStd;
-    // Aufeinanderfolgende Zeilen derselben Position bilden einen Positionsblock (Reihenfolge bleibt erhalten)
-    const gruppen: [string, AufmassblattZeile[]][] = [];
-    for (const z of b.zeilen) {
-      if (z.gestrichen) continue;
-      const letzte = gruppen[gruppen.length - 1];
-      if (letzte?.[0] === z.position) letzte[1].push(z); else gruppen.push([z.position, [z]]);
-    }
-    const ps = gruppen.flatMap(([key, zs]) => {
-      const info = posInfo.get(key);
-      if (!info) return [];
-      const ber: XmlElement[] = [];
-      let summe = 0n;
-      for (const z of zs) {
-        if (z.text) ber.push(textEl('k', z.text)!);
-        const f = mitFaktor((z.korrektur?.trim() ? z.korrektur : z.formel).trim(), z.faktor);
-        if (!f) continue;
-        const w = aw.zeilen[z.id]?.geprueft.wert ?? '0.000';
-        if (!z.hilfe) summe += toScaled(w, 3);
-        ber.push(el('a', {}, [textEl('rechenansatz', f)!, textEl('ergebnis', fromScaled(toScaled(w, 3), 3))!]));
-      }
-      return [el('p', {}, compact([
-        el('posnr', {}, compact([textEl('lg', info.lg), textEl('ulg', info.ulg), textEl('gtnr', info.gt), info.p.ftnr ? textEl('ftnr', info.p.ftnr) : undefined, info.p.mfv ? textEl('mfv', info.p.mfv) : undefined])),
-        textEl('stichwort', info.p.stichwort ?? info.p.stichwortKurz ?? ''),
-        textEl('eh', info.p.einheit ?? ''),
-        textEl('lz', lz),
-        el('akz'),
-        el('berechnung', {}, ber),
-        textEl('ergebnis', fromScaled(summe, 3)),
-      ]))];
-    });
-    return el('ambl', { nr: b.nr }, [textEl('bezeichnung', b.bezeichnung ?? '')!, ...ps]);
+  const ambl = blaetter.flatMap((b) => {
+    const ps = amblPositionen(lv, b, posInfo, monatVon(b.leistungBis) ?? lzStd, version);
+    return ps.length ? [el('ambl', { nr: amblNr(b.nr) }, [textEl('bezeichnung', (b.bezeichnung?.trim() || `Aufmaßblatt ${b.nr}`).slice(0, 60))!, ...ps])] : [];
   });
+  // Die Ausgabe 2015 kennt keine Rechnung ohne Mengenberechnung: dann ein Blatt aus den Rechnungsmengen
+  if (version === '2015' && !ambl.length) {
+    const ps: XmlElement[] = [];
+    for (const k of allePositionen(lv)) {
+      if (!abrechenbar(lv, k.pos)) continue;
+      const key = positionsSchluessel(k.nr, k.pos.mfv);
+      for (const m of mengenNachZeitraum(lv, r, key)) {
+        ps.push(el('p', {}, compact([
+          el('posnr', {}, compact([textEl('lg', k.lg.nr), textEl('ulg', k.ulg.nr), textEl('gtnr', k.gt.nr), k.pos.ftnr ? textEl('ftnr', k.pos.ftnr) : undefined, k.pos.mfv ? textEl('mfv', k.pos.mfv) : undefined])),
+          k.pos.stichwortKurz !== undefined ? textEl('stichwort-kurz', k.pos.stichwortKurz.slice(0, 50) || '-') : stichwortEl(k.pos.stichwort),
+          k.pos.stichwortKurz !== undefined ? textEl('stichwort-luecke', k.pos.stichwortLuecke ?? '') : undefined,
+          textEl('eh', einheitA2063(k.pos.einheit) ?? 'VE'),
+          textEl('lz', m.lz ?? lzStd),
+          textEl('akz', m.akz ?? ''),
+          el('berechnung', {}, [el('a', {}, [textEl('rechenansatz', m.menge.replace('.', ','))!, textEl('ergebnis', m.menge)!])]),
+          textEl('ergebnis', m.menge),
+        ])));
+      }
+    }
+    if (ps.length) ambl.push(el('ambl', { nr: `R${r.nr}` }, [textEl('bezeichnung', `Mengen der Rechnung ${r.nr}`)!, ...ps]));
+  }
 
-  const lt = lv.kopfbereiche.find((k) => k.name === 'leistungsteiltabelle')
-    ?? el('leistungsteiltabelle', {}, [el('leistungsteil', { nr: '1' }, [textEl('bezeichnung', 'Leistungsteil 1')!, ...(mitAnteilen ? [el('definition-preisanteil1', {}, [el('festpreise')]), el('definition-preisanteil2', {}, [el('festpreise')])] : [])])]);
+  const ltQuelle = lv.kopfbereiche.find((k) => k.name === 'leistungsteiltabelle');
+  const lt = ltQuelle ? leistungsteiltabelleErgaenzen(ltQuelle, mitAnteilen) : leistungsteiltabelleStandard(mitAnteilen);
   const reName = r.art === 'schluss' ? 'schlussrechnung' : 'abschlagsrechnung';
-  const reEl = el(reName, { nr: String(r.nr) }, compact([
+  // Nur Abschlags-, Teilschluss- und Regierechnungen tragen die fortlaufende Nummer als Attribut
+  const reEl = el(reName, reName === 'schlussrechnung' ? {} : { nr: String(Math.min(Math.max(r.nr, 1), 99999)) }, compact([
     textEl('rechnungsnummer', r.rechnungsNrAn ?? String(r.nr)),
     textEl('rechnungsdatum', r.datum),
     lt,
     ambl.length ? el('mengenberechnung', {}, ambl) : undefined,
     el('rechnungsbetraege', {}, [
-      el('gliederung-lg', {}, compact([textEl('preiserstellungsverfahren', lv.preiserstellungsverfahren), ...lv.leistungsbuecher, ...(lv.gliederungExtra ?? []), el('lg-liste', {}, lgs)])),
+      el('gliederung-lg', {}, compact([
+        textEl('preiserstellungsverfahren', lv.preiserstellungsverfahren || 'Preisangebotsverfahren'),
+        ...lbKopf(lv),
+        lv.gliederungExtra?.find((e) => e.name === 'svb') ?? el('svb'),
+        el('lg-liste', {}, lgs),
+      ])),
       gesamtEl,
     ]),
   ]));
   const dateiname = o.dateiname ?? `${(lv.kenndaten.lvBezeichnung ?? 'LV').replace(/[\\/:*?"<>|]/g, '_')} ${r.nr}.${r.art === 'schluss' ? 'SR' : 'TR'}.onre`;
   const root = el('onre', {}, [
     el('metadaten', {}, compact([textEl('erstelltam', formatDateTime(o.erstelltAm ?? new Date())), textEl('dateiname', dateiname), textEl('programmsystem', PROGRAMMNAME), textEl('programmversion', PROGRAMMVERSION)])),
-    writeKenndaten(lv.kenndaten, 'lvkenndaten'),
+    writeKenndaten(lv.kenndaten, 'lvkenndaten', 'abrechnung'),
     reEl,
   ]);
-  const namespace = ONLV_NAMESPACE_2015;
+  const namespace = A2063_NAMESPACE[version];
   return serializeXml(root, { prefix: '', namespace, rootDeclarations: { xmlns: namespace } });
 }
 
