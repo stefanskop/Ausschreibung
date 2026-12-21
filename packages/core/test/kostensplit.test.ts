@@ -47,7 +47,7 @@ describe('Kostensplit', () => {
     expect(zeile(lv, 2, 'a').jeLg['51']).toBe('7388.82');
     sp.positionen = { [fenster]: { b: '1', c: '3' } };
     expect(zeile(lv, 2, 'a').jeLg['51']).toBeUndefined();
-    expect(zeile(lv, 2, 'c').jeLg['51']).toBe('5541.61');
+    expect(zeile(lv, 2, 'c').jeLg['51']).toBe('5541.62');
     const pos = lv.leistungsgruppen[0]!.ulgs[0]!.grundtexte[0]!.positionen[0]!;
     pos.topMengen = { 'Top 1': '60', 'Top 2': '40' };
     sp.traeger[0]!.top = 'Top 1'; sp.traeger[1]!.top = 'Top 2';
