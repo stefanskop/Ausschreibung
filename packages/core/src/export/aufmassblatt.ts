@@ -7,7 +7,7 @@ import { allePositionen } from '../lv-ops.js';
 import type { Leistungsverzeichnis } from '../model.js';
 import { betrag, formatDecimal, fromScaled, toScaled } from '../util/decimal.js';
 import { positionsSchluessel } from '../vergabe.js';
-import {
+import { ansatzText,
   blattAuswerten, blaetterAuswaehlen, korrekturprotokoll, mengenvergleich, summenblatt, type BlattAuswahl, type Aufmassblatt,
 } from '../aufmassblatt.js';
 import { pdfAusDefinition } from './pdf.js';
@@ -99,8 +99,8 @@ export async function exportAufmassblaetterPdf(lv: Leistungsverzeichnis, auswahl
       zeilen.forEach((z, i) => {
         const e = a.zeilen[z.id]!;
         const korrigiert = !!z.korrektur?.trim();
-        const ansatz: unknown[] = [{ text: z.variable ? `${z.variable} = ${z.formel}` : z.formel, decoration: korrigiert || z.gestrichen ? 'lineThrough' : undefined }];
-        if (korrigiert) ansatz.push({ text: `\n${z.korrektur}`, color: ROT });
+        const ansatz: unknown[] = [{ text: z.variable ? `${z.variable} = ${ansatzText(z.formel, z.faktor)}` : ansatzText(z.formel, z.faktor), decoration: korrigiert || z.gestrichen ? 'lineThrough' : undefined }];
+        if (korrigiert) ansatz.push({ text: `\n${ansatzText(z.korrektur!, z.faktor)}`, color: ROT });
         const ergebnis: unknown[] = [];
         const wert = (w?: string) => (w === undefined ? 'Fehler' : z.hilfe ? `(${f3(w)})` : f3(w));
         if (korrigiert || z.gestrichen) {
@@ -215,9 +215,9 @@ export async function exportSummenblattPdf(lv: Leistungsverzeichnis, auswahl: Bl
         if (bz.position !== z.key) return;
         const e = a.zeilen[bz.id];
         const korr = !!bz.korrektur?.trim() || bz.gestrichen;
-        const ansatz = `${o.zeilennummer ? `Z ${i + 1}: ` : ''}${o.variablen && bz.variable ? `${bz.variable} = ` : ''}${bz.formel}${bz.text ? `  '${bz.text}'` : ''}`;
+        const ansatz = `${o.zeilennummer ? `Z ${i + 1}: ` : ''}${o.variablen && bz.variable ? `${bz.variable} = ` : ''}${ansatzText(bz.formel, bz.faktor)}${bz.text ? `  '${bz.text}'` : ''}`;
         body.push([
-          '', { stack: [{ text: ansatz, fontSize: 7.5, color: GRAU, decoration: korr ? 'lineThrough' : undefined }, ...(bz.korrektur?.trim() ? [{ text: `Korrektur: ${bz.korrektur}`, fontSize: 7.5, color: ROT }] : [])], margin: [8, 0, 0, 0] }, '', '',
+          '', { stack: [{ text: ansatz, fontSize: 7.5, color: GRAU, decoration: korr ? 'lineThrough' : undefined }, ...(bz.korrektur?.trim() ? [{ text: `Korrektur: ${ansatzText(bz.korrektur, bz.faktor)}`, fontSize: 7.5, color: ROT }] : [])], margin: [8, 0, 0, 0] }, '', '',
           { text: bz.hilfe ? `(${f3(e?.original.wert)})` : f3(e?.original.wert), alignment: 'right', color: GRAU, fontSize: 7.5 },
           { text: bz.hilfe ? '' : f3(e?.geprueft.wert), alignment: 'right', color: korr ? ROT : GRAU, fontSize: 7.5 },
           ...(p ? ['', ''] : []),
@@ -274,7 +274,7 @@ export async function exportSummenblattXlsx(lv: Leistungsverzeichnis, auswahl: B
     const a = blattAuswerten(lv, b);
     b.zeilen.forEach((z, i) => {
       const e = a.zeilen[z.id]!;
-      bl.addRow([b.nr, z.position, i + 1, z.text ?? '', z.variable ? `${z.variable} = ${z.formel}` : z.formel, z.korrektur ?? '', z.gestrichen ? 'ja' : '',
+      bl.addRow([b.nr, z.position, i + 1, z.text ?? '', z.variable ? `${z.variable} = ${ansatzText(z.formel, z.faktor)}` : ansatzText(z.formel, z.faktor), z.korrektur ?? '', z.gestrichen ? 'ja' : '',
         e.original.wert === undefined ? 'Fehler' : Number(e.original.wert), e.geprueft.wert === undefined ? 'Fehler' : Number(e.geprueft.wert),
         z.vermerk ?? '', b.bauteil ?? '', zeitraumText(b), STATUS[b.status]]);
     });

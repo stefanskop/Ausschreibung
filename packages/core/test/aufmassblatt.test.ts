@@ -138,6 +138,14 @@ describe('Vieleck aus Koordinaten', () => {
     expect(katalogAnsatz(f, { punkte: '0/3; 4/3; 4/0; 0/0' })).toBeTruthy();
     expect(() => katalogAnsatz(f, { punkte: '0/0; 1/1' })).toThrow();
   });
+  it('wendet den Multiplikator *= auf Ansatz und Korrektur an', () => {
+    const lv = lvMitBlaettern();
+    const b = neuesAufmassblatt(lv);
+    b.zeilen = [{ ...neueBlattZeile('011202B', '2*3'), faktor: '4' }, { ...neueBlattZeile('011202B', '1'), faktor: '2', korrektur: '5' }];
+    const erg = blattAuswerten(lv, b);
+    expect(b.zeilen.map((z) => erg.zeilen[z.id]!.original.wert)).toEqual(['24.000', '2.000']);
+    expect(erg.zeilen[b.zeilen[1]!.id]!.geprueft.wert).toBe('10.000');
+  });
 });
 
 describe('Aufmaßblatt kopieren (F4)', () => {
