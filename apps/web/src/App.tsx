@@ -76,16 +76,18 @@ export function App() {
   const [auftragZu, setAuftragZu] = useState<LvSummary | null>(null);
   useEffect(() => {
     setAuftragZu(null);
-    if (!auswahl || auswahl.art !== 'ausschreibungs-lv' || !auswahl.projektId) return;
+    if (!auswahl || auswahl.art !== 'ausschreibungs-lv') return;
     let aktiv = true;
-    api.list(undefined, auswahl.projektId).then((l) => {
-      const a = l.filter((x) => x.art === 'angebots-lv').sort((x, y) => y.geaendertAm.localeCompare(x.geaendertAm))[0];
+    api.list().then((l) => {
+      const a = l.filter((x) => x.art === 'angebots-lv' && (x.ausschreibungId === auswahl.id || (!!auswahl.projektId && x.projektId === auswahl.projektId)))
+        .sort((x, y) => Number(y.ausschreibungId === auswahl.id) - Number(x.ausschreibungId === auswahl.id) || y.geaendertAm.localeCompare(x.geaendertAm))[0];
       if (aktiv) setAuftragZu(a ?? null);
     }).catch(() => undefined);
     return () => { aktiv = false; };
   }, [auswahl?.id, auswahl?.art, auswahl?.projektId]);
   const setAuswahl = (l: LvSummary | null) => { setAuswahlState(l); if (l) localStorage.setItem('ausschreibung.auswahl', l.id); };
-  const [oeffnenDialog, setOeffnenDialog] = useState(false);
+  /** Projekt öffnen; mit Text: Eintrag der Aufgabenleiste, der nach dem Öffnen ausgeführt wird */
+  const [oeffnenDialog, setOeffnenDialog] = useState<boolean | string>(false);
   /** „Neues Projekt“ wie im Original: neues LV anlegen und gleich die Allgemeinen Projektdaten öffnen */
   const [neuDialog, setNeuDialog] = useState(false);
   const neuesProjekt = async () => setNeuDialog(true);
@@ -217,7 +219,7 @@ export function App() {
           <div className="mit-leiste">
           <Aufgabenleiste schluessel="start" gruppen={startLeiste({
             seite, auswahl, auftragZu, benutzer, anmeldungAktiv: status.anmeldungAktiv,
-            setSeite: (s) => setSeite(s as Seite), neuesProjekt: () => void neuesProjekt(), oeffnen: () => setOeffnenDialog(true),
+            setSeite: (s) => setSeite(s as Seite), neuesProjekt: () => void neuesProjekt(), oeffnen: (start?: string) => setOeffnenDialog(start ?? true),
             abmelden: status.anmeldungAktiv ? async () => { await api.abmelden(); laden(); } : undefined,
           })} />
           <div className="leiste-inhalt">
@@ -249,7 +251,7 @@ export function App() {
       )}
       {neuDialog && <NeuesProjektDialog projektId={(() => { const f = localStorage.getItem('ausschreibung.projektfilter'); return f && f !== '-' ? f : undefined; })()}
         onClose={() => setNeuDialog(false)} onAngelegt={(id) => { setNeuDialog(false); setSeite({ typ: 'lv', id, start: 'projektdaten' }); }} />}
-      {oeffnenDialog && <ProjektOeffnenDialog onClose={() => setOeffnenDialog(false)} onOeffnen={(id) => { setOeffnenDialog(false); setSeite({ typ: 'lv', id }); }} />}
+      {oeffnenDialog && <ProjektOeffnenDialog onClose={() => setOeffnenDialog(false)} onOeffnen={(id) => { const start = typeof oeffnenDialog === 'string' ? oeffnenDialog : undefined; setOeffnenDialog(false); setSeite({ typ: 'lv', id, start }); }} />}
     </BenutzerContext.Provider>
   );
 }
@@ -266,15 +268,17 @@ const FENSTER_TITEL: Record<string, string> = {
  */
 function startLeiste({ seite, auswahl, auftragZu, benutzer, anmeldungAktiv, setSeite, abmelden, neuesProjekt, oeffnen }: {
   seite: Seite; auswahl: LvSummary | null; auftragZu: LvSummary | null; benutzer: Benutzer | null; anmeldungAktiv: boolean;
-  setSeite: (s: Seite) => void; abmelden?: () => void; neuesProjekt: () => void; oeffnen: () => void;
+  setSeite: (s: Seite) => void; abmelden?: () => void; neuesProjekt: () => void; oeffnen: (start?: string) => void;
 }) {
   const darf = darfBearbeiten(benutzer);
-  const ohne = 'Zuerst in der Projektverwaltung ein Leistungsverzeichnis markieren';
+  const ohne = 'Projekt wählen und öffnen (oder vorher in der Projektverwaltung markieren)';
   const lvEin = (id: string, text: string, start: string, art?: LvSummary['art'], titel?: string): LeistenEintrag => {
     // Abrechnen bei markiertem Ausschreibungs-LV: das Auftrags-LV desselben Bauvorhabens öffnen
     const ziel = auswahl && art === 'angebots-lv' && auswahl.art !== art && auftragZu ? auftragZu : auswahl;
     // ohne Auftrags-LV: das Ausschreibungs-LV öffnet „Abrechnen“ mit Hinweis und „Auftrags-LV erstellen“
     const passt = !!ziel && (!art || ziel.art === art || (art === 'angebots-lv' && ziel.art === 'ausschreibungs-lv' && start !== 'onre'));
+    // ohne markiertes LV: Projekt wählen und den Eintrag darin ausführen
+    if (!auswahl) return { id, text, gesperrt: false, titel: ohne, onClick: () => oeffnen(start) };
     return {
       id, text, gesperrt: !passt,
       titel: !auswahl ? ohne
@@ -288,7 +292,6 @@ function startLeiste({ seite, auswahl, auftragZu, benutzer, anmeldungAktiv, setS
     };
   };
   const ein = (id: string, text: string, onClick: () => void, aktiv = false, titel?: string, gesperrt = false): LeistenEintrag => ({ id, text, onClick, aktiv, titel, gesperrt });
-  const nichtUnterstuetzt = (id: string, text: string) => ein(id, text, () => {}, false, 'Altformat ÖNORM B 2063 wird nicht unterstützt (ersetzt durch A 2063)', true);
   const start = (a: StartAktion, tab: StartTab = 'lv') => () => { setSeite({ typ: 'start', tab }); startAktion(a); };
   const istStart = seite.typ === 'start';
   return [
@@ -315,10 +318,7 @@ function startLeiste({ seite, auswahl, auftragZu, benutzer, anmeldungAktiv, setS
     { id: 'verwalten', titel: 'Verwalten', symbol: 'T', eintraege: [
       lvEin('quick-verwalten', 'Quick Info', 'quick-verwalten'),
       ein('lv', 'Projektverwaltung', () => setSeite({ typ: 'start', tab: 'lv' }), istStart && seite.tab === 'lv', 'Projekte und Leistungsverzeichnisse'),
-      ein('oeffnen', 'Projekt öffnen', oeffnen, false, 'Bestehendes Projekt auswählen und öffnen'),
-      nichtUnterstuetzt('b2063-lv', 'B2063 LV einlesen'),
-      nichtUnterstuetzt('b2063-preise', 'B2063 Preise ausgeben'),
-      nichtUnterstuetzt('b2063-dt', 'B2063 Datenträger erstellen'),
+      ein('oeffnen', 'Projekt öffnen', () => oeffnen(), false, 'Bestehendes Projekt auswählen und öffnen'),
       ein('exit', 'Programmende Exit', () => { if (abmelden) { if (confirm('Abmelden und Programm beenden?')) abmelden(); } else window.close(); }, false, abmelden ? 'Abmelden' : 'Fenster schließen'),
       ...(darf ? [
         ein('lb-einlesen', 'A2063 LB einlesen', start('einlesen', 'lb'), false, 'Standardisierte Leistungsbeschreibung (ONLB) einlesen'),

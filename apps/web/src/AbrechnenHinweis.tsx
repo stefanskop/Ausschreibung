@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { angebotssumme, formatDecimal, type Leistungsverzeichnis } from '@ausschreibung/core';
 import { api, type LvSummary } from './api';
 
@@ -23,7 +23,10 @@ export function AbrechnenHinweis({ lv, stadien, ziel, zielText, schreibrecht, sp
   const vorschlag = v?.vorschlagBieterId && mitAngebot.some((b) => b.id === v.vorschlagBieterId) ? v.vorschlagBieterId : mitAngebot[0]?.id;
   const [bieter, setBieter] = useState<string>(vorschlag ?? '');
   const [laeuft, setLaeuft] = useState(false);
-  const auftraege = stadien.filter((x) => x.art === 'angebots-lv');
+  // Auftrags-LVs dieses Ausschreibungs-LV (auch ohne Bauvorhaben) und weitere Angebots-LVs desselben Bauvorhabens
+  const [eigene, setEigene] = useState<LvSummary[]>([]);
+  useEffect(() => { api.list().then((l) => setEigene(l.filter((x) => x.art === 'angebots-lv' && x.ausschreibungId === lv.id))).catch(() => {}); }, [lv.id]);
+  const auftraege = [...eigene, ...stadien.filter((x) => x.art === 'angebots-lv' && !eigene.some((y) => y.id === x.id))];
 
   const erstellen = async () => {
     setLaeuft(true);

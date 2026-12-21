@@ -11,6 +11,7 @@ export interface LvSummary {
   geaendertVon?: string;
   version: number;
   projektId?: string;
+  ausschreibungId?: string;
 }
 export interface Projekt {
   id: string;
