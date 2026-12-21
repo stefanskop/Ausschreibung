@@ -54,6 +54,14 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 - Schnittstelle für andere Programme: API-Schlüssel, externe Projekt-IDs, Webhooks (z.B. „Auftrag erteilt“), Beschreibung unter `/api/docs`
 - Docker-Image für die Synology, siehe [docs/INTEGRATION.md](docs/INTEGRATION.md)
 
+**Vergabe, Kosten und Modell (nach dem Vorbild von iTWO und ABK)**
+
+- **Teilvergabe** je Leistungsgruppe und **Vergabeeinheiten** mit Budget, Vergabesumme und Rest je Paket
+- **Vertiefte Angebotsprüfung** mit Aufklärungsschreiben (PDF, Word) und Ergebnis im Vergabevermerk
+- **Preisspeicher mit Preisstand**: frühere Preise über einen Preisindex auf heute umrechnen und übernehmen
+- **LV aus dem BIM-Modell** über Bauelemente und **Abrechnung im 3D-Modell** ins Aufmaßblatt
+- **Kostensplit**: Rechnungen auf mehrere Kostenträger aufteilen
+
 **Phase 7 (BIM)**
 
 - **BIM-Mengenermittlung**: IFC-Modelle (IFC 2x3, IFC 4) einlesen, Bauteile nach Klasse, Geschoß, Typ, Material und Eigenschaften filtern,

@@ -23,6 +23,8 @@ export interface LvSummary {
   ausschreibungId?: string;
   /** Auftrags-LV aus einer Teilvergabe: beauftragte Leistungsgruppen */
   auftragLgs?: string[];
+  /** Auftrags-LV: beauftragter Bieter der Ausschreibung */
+  auftragBieterId?: string;
   geaendertAm: string;
   geaendertVon?: string;
   version: number;
@@ -98,6 +100,7 @@ export function summarize(s: StoredLv): LvSummary {
     externeId: s.lv.externeId,
     ausschreibungId: s.lv.ausschreibungId,
     auftragLgs: s.lv.auftragLgs,
+    auftragBieterId: s.lv.auftragBieterId,
     geaendertAm: s.geaendertAm,
     geaendertVon: s.geaendertVon,
     version: s.version,

@@ -47,7 +47,7 @@ export function Kostensplit({ lv, schreibrecht, mutate }: Props) {
             const set = (fn: (x: typeof t) => void) => aendern((x) => { const z = x.traeger.find((y) => y.id === t.id); if (z) fn(z); });
             return (
               <tr key={t.id}>
-                <td><input className="w4" disabled={!schreibrecht} aria-label="Nummer" defaultValue={t.nr} onBlur={(e) => set((x) => { x.nr = e.target.value.trim(); })} /></td>
+                <td><input className="w4 links" disabled={!schreibrecht} aria-label="Nummer" defaultValue={t.nr} onBlur={(e) => set((x) => { x.nr = e.target.value.trim(); })} /></td>
                 <td><input className="w12" disabled={!schreibrecht} aria-label={`Kostenträger ${t.nr}`} placeholder="z.B. Haus A" defaultValue={t.bezeichnung} onBlur={(e) => set((x) => { x.bezeichnung = e.target.value.trim(); })} /></td>
                 <td className="num"><input key={t.prozent} className="num w6" disabled={!schreibrecht} aria-label={`Standardanteil ${t.nr}`} defaultValue={t.prozent?.replace('.', ',') ?? ''} onBlur={(e) => set((x) => { x.prozent = prozent(e.target.value); })} /></td>
                 <td><input className="w4" disabled={!schreibrecht} aria-label={`Kostengruppe ${t.nr}`} defaultValue={t.kostengruppe ?? ''} onBlur={(e) => set((x) => { x.kostengruppe = e.target.value.trim() || undefined; })} /></td>

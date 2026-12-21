@@ -40,7 +40,7 @@ export function teilLv(lv: Leistungsverzeichnis, o: TeilLvOptionen = {}): Leistu
   c.art = o.art ?? (o.mitPreisen ? 'angebots-lv' : 'ausschreibungs-lv');
   if (!o.vollstaendig) {
     delete c.vergabe; delete c.abrechnung; delete c.kalkulation; delete c.bim; delete c.externeId; delete c.ausschreibungId;
-    delete c.auftragLgs; delete c.vergabeeinheiten; delete c.vergabeeinheit; delete c.preisspeicher; delete c.preisstand;
+    delete c.auftragLgs; delete c.auftragBieterId; delete c.vergabeeinheiten; delete c.vergabeeinheit; delete c.preisspeicher; delete c.preisstand;
     c.nachlassProzent = undefined;
     c.kenndaten.bieter = undefined;
   }

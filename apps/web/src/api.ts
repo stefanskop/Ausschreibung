@@ -14,6 +14,7 @@ export interface LvSummary {
   ausschreibungId?: string;
   /** Teilvergabe: beauftragte Leistungsgruppen */
   auftragLgs?: string[];
+  auftragBieterId?: string;
 }
 export interface Projekt {
   id: string;

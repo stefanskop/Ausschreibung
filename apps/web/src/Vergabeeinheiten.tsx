@@ -55,7 +55,7 @@ export function Vergabeeinheiten({ lv, schreibrecht, mutate, sichern, meldung, o
       <section>
         <h3>Vergabeeinheiten</h3>
         <p className="muted small">Teilen Sie das Gesamt-LV nach Leistungsgruppen auf Pakete auf. Je Paket entsteht ein eigenes Ausschreibungs-LV, in dem Sie Bieter, Angebote und Auftrag führen. Beträge netto.</p>
-        <table className="grid">
+        <div className="tabelle-breit"><table className="grid ve-tabelle">
           <thead><tr><th>Nr.</th><th>Bezeichnung</th><th>LG</th><th>KG</th><th>Vergabetermin</th><th className="num">Budget</th><th className="num">Kostenberechnung</th><th className="num">Vergabesumme</th><th className="num">Rest</th><th className="num">Abgerechnet</th><th>Stand</th><th /></tr></thead>
           <tbody>
             {zeilen.map((z) => {
@@ -84,7 +84,7 @@ export function Vergabeeinheiten({ lv, schreibrecht, mutate, sichern, meldung, o
             {!zeilen.length && <tr><td colSpan={12} className="muted">Noch keine Vergabeeinheiten angelegt.</td></tr>}
             {zeilen.length > 0 && <tr className="sum"><td colSpan={5}>Summe</td><td className="num">{formatDecimal(summe((z) => z.einheit.budget))}</td><td className="num">{formatDecimal(summe((z) => z.berechnet))}</td><td className="num">{formatDecimal(summe((z) => z.vergeben))}</td><td className="num">{formatDecimal(summe((z) => z.rest))}</td><td className="num">{formatDecimal(summe((z) => z.abgerechnet))}</td><td colSpan={2} /></tr>}
           </tbody>
-        </table>
+        </table></div>
         {aktiv && (
           <div className="ve-lgs">
             <h4>Leistungsgruppen für {aktiv.einheit.nr} {aktiv.einheit.bezeichnung}</h4>

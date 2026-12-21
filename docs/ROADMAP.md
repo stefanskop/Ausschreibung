@@ -430,3 +430,14 @@ Dokumente, Besprechungsprotokolle, Bauzeitplan und Adressen deckt das Projektman
 - Sicherheit für den Zugang über die eigene Webadresse: Sperre nach Fehlversuchen (Konto und Adresse, steigend), Ersteinrichtung und Einzelplatz nur aus dem eigenen Netz, ohne Anmeldung nur kleine Anfragen, API-Beschreibung nur angemeldet, Sicherheits-Kopfzeilen (HSTS, nosniff, no-referrer), sichere Cookies über HTTPS, Proxy-Adressen nur aus privaten Netzen; gehärtete Compose-Vorlage und Anleitung (docs/WEBADRESSE.md).
 - Start bricht nicht mehr ab, wenn in PM_ORIGIN „http://“ fehlt oder ein Eintrag unlesbar ist.
 - Rechte je Projekt: Benutzer auf freigegebene Projekte beschränken, je Projekt Lesen oder Bearbeiten (höchstens mit der eigenen Rolle); selbst angelegte Projekte werden freigegeben; Leistungsbücher bleiben sichtbar. E-Mail-Versand: Status und „Testmail an mich“ in der Benutzerverwaltung, Anleitung für die SMTP-Angaben (docs/WEBADRESSE.md).
+
+### Abgleich mit iTWO und ABK
+- ✅ **Teilvergabe**: je Leistungsgruppe ein Auftragnehmer, eigenes Auftrags-LV je Bieter, Vergleich mit der Gesamtvergabe, Abschnitt im Vergabevermerk
+- ✅ **Vertiefte Angebotsprüfung**: auffällige und wesentliche Positionen vorschlagen, Fragen an den Bieter, Aufklärungsschreiben (PDF, Word) ohne Vergleichspreise anderer Bieter, Antwort und Beurteilung je Position, Ergebnis im Vergabevermerk
+- ✅ **Preisspeicher mit Preisstand**: Preise früherer Angebote und Aufträge über einen Preisindex (Stammdaten › Preisindizes, Werte selbst eintragen) auf den Stichtag umrechnen, nach Alter, Projekt und Herkunft eingrenzen, Preise gesammelt übernehmen
+- ✅ **LV aus dem BIM-Modell**: gefilterte Bauteile einem Bauelement zuordnen; Leistungsgruppen, Positionen und Mengen entstehen in einem Schritt und lassen sich bei neuem Modellstand neu rechnen
+- ✅ **Abrechnung im 3D-Modell**: Bauteile im Modell anklicken und (auch anteilig) als Zeilen ins Aufmaßblatt übernehmen; abgerechnete Bauteile sind eingefärbt, doppelte Verrechnung wird verhindert
+- ✅ **Vergabeeinheiten**: Gesamt-LV auf Pakete aufteilen, je Paket ein Ausschreibungs-LV; Budget, Kostenberechnung, Vergabesumme, Rest und Abrechnung je Paket
+- ✅ **Kostensplit**: Rechnungen auf Kostenträger aufteilen (Standard, je Leistungsgruppe, je Position oder nach Top-Mengen), PDF je Rechnung und Excel über alle Rechnungen
+- Auftrags- und Paket-LV erhalten eine eigene Kopie der BIM-Modelle; im Auftrags-LV bleiben die beauftragten Mengen bei einem neuen Modellstand unverändert
+- Die Preisdatenbank zeigt nur mehr Preise aus Projekten, die der Benutzer sehen darf

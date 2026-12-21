@@ -256,6 +256,8 @@ export interface Leistungsverzeichnis {
   ausschreibungId?: string;
   /** Auftrags-LV aus einer Teilvergabe: beauftragte Leistungsgruppen (fehlt = gesamtes LV) */
   auftragLgs?: string[];
+  /** Auftrags-LV: Bieter der Ausschreibung, dessen Preise übernommen wurden */
+  auftragBieterId?: string;
   /** Preisstand der Einheitspreise (JJJJ-MM-TT bzw. JJJJ-MM), beim Auftrags-LV das Datum des Angebots */
   preisstand?: string;
   /** Einstellungen für die Preisvorschläge aus dem Preisspeicher */

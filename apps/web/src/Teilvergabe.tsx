@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { formatDecimal, leereVergabe, teilvergabe, type Leistungsverzeichnis } from '@ausschreibung/core';
+import { formatDecimal, leereVergabe, teilvergabe, vergebbareLgs, type Leistungsverzeichnis } from '@ausschreibung/core';
 import { api, type LvSummary } from './api';
 
 interface Props {
@@ -18,8 +18,14 @@ export function Teilvergabe({ lv, schreibrecht, mutate, sichern, meldung, onOpen
   const [busy, setBusy] = useState<string | null>(null);
   const laden = () => api.list().then((l) => setErteilt(l.filter((x) => x.art === 'angebots-lv' && x.ausschreibungId === lv.id))).catch(() => setErteilt([]));
   useEffect(() => { if (offen) void laden(); }, [lv.id, offen]);
-  const t = useMemo(() => (offen ? teilvergabe(lv) : undefined), [lv, offen]);
   const auftragFuer = (lg: string) => erteilt.find((x) => !x.auftragLgs || x.auftragLgs.includes(lg));
+  const t = useMemo(() => {
+    if (!offen) return undefined;
+    // Bereits beauftragte Leistungsgruppen zeigen den tatsächlichen Auftragnehmer
+    const beauftragt = Object.fromEntries(vergebbareLgs(lv).flatMap((lg) => { const b = auftragFuer(lg)?.auftragBieterId; return b ? [[lg, b]] : []; }));
+    return teilvergabe(lv, { ...lv.vergabe?.teilvergabe, ...beauftragt });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lv, offen, erteilt]);
 
   const setzen = (lg: string, bieterId: string) => mutate((d) => {
     d.vergabe ??= leereVergabe();

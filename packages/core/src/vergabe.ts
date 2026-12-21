@@ -634,6 +634,7 @@ export function auftragsLv(lv: Leistungsverzeichnis, bieterId?: string, o: { lgs
   delete neu.vergabeeinheit;
   delete neu.preisspeicher;
   delete neu.auftragLgs;
+  if (b) neu.auftragBieterId = b.id; else delete neu.auftragBieterId;
   const alle = vergebbareLgs(lv);
   const lgs = o.lgs ?? a?.teilangebotLgs?.filter((nr) => alle.includes(nr));
   if (lgs && a?.teilangebotLgs?.length) {

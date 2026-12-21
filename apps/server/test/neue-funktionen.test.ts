@@ -53,8 +53,8 @@ describe.each([
     await app.inject({ method: 'DELETE', url: `/api/lvs/${lv.id}/bim/${info.id}` });
     expect((await app.inject(`/api/lvs/${a.lv.id}/bim/${mid}`)).json().elemente).toHaveLength(4);
     expect((await app.inject(`/api/lvs/${a.lv.id}/bim/${mid}/netz`)).json().teile).toHaveLength(3);
-    const liste = (await app.inject('/api/lvs')).json() as { id: string; auftragLgs?: string[] }[];
-    expect(liste.find((l) => l.id === a.lv.id)?.auftragLgs).toEqual(['01']);
+    const liste = (await app.inject('/api/lvs')).json() as { id: string; auftragLgs?: string[]; auftragBieterId?: string }[];
+    expect(liste.find((l) => l.id === a.lv.id)).toMatchObject({ auftragLgs: ['01'], auftragBieterId: 'a' });
     const falsch = await post(app, `/api/lvs/${lv.id}/auftrag`, { bieterId: 'a', lgs: ['77'] });
     expect(falsch.status).toBe(400);
   });
