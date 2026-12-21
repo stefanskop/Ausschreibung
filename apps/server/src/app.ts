@@ -90,6 +90,7 @@ import { EREIGNISSE, neuerWebhook, webhookPruefen, WebhookVersand, type Ereignis
 import { apiDokumentation } from './openapi.js';
 import type { PmVerbindung } from './pm.js';
 import type { Mailer } from './mail.js';
+import { Bremse, istLokaleAdresse, VERTRAUTE_PROXYS } from './sicherheit.js';
 import { createHash } from 'node:crypto';
 import { tabelleAusXlsx } from '@ausschreibung/core/angebot-xlsx';
 import { VersionConflictError, PROJEKT_MODULE, type Bearbeiter, type StoredLv, type LvRepository, type ProjektModul, type Projekt, type ProjektRepository } from './repository.js';
@@ -181,10 +182,14 @@ function projekteMitEreignissen(inner: ProjektRepository, melden: (e: Ereignis, 
   };
 }
 
+/** Größte Anfrage ohne Anmeldung (Anmeldedaten, Passwort-Links) */
+const OHNE_ANMELDUNG_MAX_BYTES = 16 * 1024;
+
 const EINZELPLATZ: Benutzer = { id: 'lokal', email: '', name: 'Lokal', rolle: 'admin', aktiv: true, mandantId: null };
 
 export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte: projektRepo, bim, webhooks, webhookWartezeiten, einbettenErlaubt, pm, stammdaten, cookieSameSite = 'lax', benutzer: users, webDir, fibuDatei, logger = false, secureCookies = false }: AppOptions): Promise<FastifyInstance> {
-  const app = Fastify({ logger, bodyLimit: 100 * 1024 * 1024 });
+  // Hinter dem Reverse Proxy der NAS: echte Client-Adresse und HTTPS aus X-Forwarded-* (nur von privaten Adressen)
+  const app = Fastify({ logger, bodyLimit: 100 * 1024 * 1024, trustProxy: VERTRAUTE_PROXYS });
   const versand = webhooks ? new WebhookVersand(webhooks, { wartezeiten: webhookWartezeiten, log: (m) => app.log.warn(m) }) : undefined;
   app.decorate('webhookVersand', versand);
   const melden = (e: Ereignis, d: Record<string, unknown>, mandantId?: string) => versand?.ausloesen(e, d, mandantId);
@@ -199,12 +204,25 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
 
   // --- Anmeldung -----------------------------------------------------------
-  app.addHook('preHandler', async (req) => {
-    if (!users) { req.benutzer = EINZELPLATZ; return; }
+  app.addHook('onRequest', async (req, reply) => {
+    if (!users) {
+      // Einzelplatz hat keine Anmeldung: nur aus dem eigenen Netz erreichbar
+      if (!istLokaleAdresse(req.ip)) return reply.code(403).send({ fehler: 'Der Einzelplatzbetrieb ist nur im eigenen Netz erreichbar.' });
+      req.benutzer = EINZELPLATZ;
+      return;
+    }
     // Andere Programme: API-Schlüssel als „Authorization: Bearer asp_…“ oder „X-API-Key: asp_…“
     const auth = req.headers.authorization;
     const schluessel = auth?.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : (req.headers['x-api-key'] as string | undefined);
     req.benutzer = schluessel ? await users.ausSchluessel(schluessel) : await users.ausSitzung(req.cookies[SESSION_COOKIE]);
+    if (req.benutzer) return;
+    // Ohne Anmeldung nur kleine Anfragen (Anmeldung, Passwort-Links); große Uploads erst nach der Anmeldung
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      const laenge = Number(req.headers['content-length'] ?? NaN);
+      if (!(laenge <= OHNE_ANMELDUNG_MAX_BYTES)) return reply.code(413).send({ fehler: 'Bitte zuerst anmelden.' });
+    }
+    // Die API-Beschreibung nur für angemeldete Benutzer
+    if (req.url.startsWith('/api/docs') || req.url.startsWith('/api/openapi')) return reply.code(401).send({ fehler: 'Bitte anmelden.' });
   });
 
   const bearbeiter = (req: FastifyRequest): Bearbeiter | undefined =>
@@ -233,7 +251,7 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
   const systemAdmin = (req: FastifyRequest) => darf(req.benutzer, 'admin') && !mandantVon(req);
 
   const setSession = (reply: FastifyReply, token: string) =>
-    reply.setCookie(SESSION_COOKIE, token, { httpOnly: true, sameSite: cookieSameSite, path: '/', maxAge: SESSION_MAX_AGE, secure: secureCookies || cookieSameSite === 'none' });
+    reply.setCookie(SESSION_COOKIE, token, { httpOnly: true, sameSite: cookieSameSite, path: '/', maxAge: SESSION_MAX_AGE, secure: secureCookies || cookieSameSite === 'none' || reply.request.protocol === 'https' });
   const sitzungsKennung = (req: FastifyRequest) => createHash('sha256').update(req.cookies[SESSION_COOKIE] ?? '').digest('hex');
 
   app.get('/api/health', async () => ({ ok: true }));
@@ -251,9 +269,31 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
   // Einbetten der Oberfläche in andere Programme (z.B. als Reiter im Projektmanagement)
   const rahmen = [...(pm?.origins ?? []), ...(einbettenErlaubt ?? '').split(/[\s,]+/)].filter(Boolean).join(' ');
   app.addHook('onSend', async (req, reply, payload) => {
-    if (!req.url.startsWith('/api/')) reply.header('Content-Security-Policy', `frame-ancestors 'self'${rahmen ? ` ${rahmen}` : ''}`);
+    if (!req.url.startsWith('/api/')) reply.header('Content-Security-Policy', `frame-ancestors 'self'${rahmen ? ` ${rahmen}` : ''}; base-uri 'self'; object-src 'none'`);
+    // Sicherheits-Kopfzeilen: keine fremde Typ-Deutung, keine Adresse (mit Passwort-Link) an fremde Seiten, HTTPS erzwingen
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Referrer-Policy', 'no-referrer');
+    reply.header('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=()');
+    if (req.protocol === 'https') reply.header('Strict-Transport-Security', 'max-age=15552000');
+    // Daten der API nicht in Zwischenspeichern ablegen
+    if (req.url.startsWith('/api/') && !reply.hasHeader('Cache-Control')) reply.header('Cache-Control', 'no-store');
     return payload;
   });
+
+  // Anfragen über die öffentliche Adresse gelten immer als „von außen“, auch wenn der Proxy die Client-Adresse nicht weitergibt
+  const oeffentlicherHost = (() => { try { return oeffentlicheUrl ? new URL(oeffentlicheUrl).host.toLowerCase() : undefined; } catch { return undefined; } })();
+  const ausEigenemNetz = (req: FastifyRequest) =>
+    istLokaleAdresse(req.ip) && !(oeffentlicherHost && String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '').toLowerCase() === oeffentlicherHost);
+
+  // --- Schutz vor durchprobierten Passwörtern und Links -------------------
+  // 5 Fehlversuche je Adresse bzw. E-Mail in 15 Minuten → 15 Minuten Sperre, jede weitere doppelt so lang (max. 24 h)
+  const bremse = new Bremse({ max: 5, fensterMs: 15 * 60_000, sperreMs: 15 * 60_000, maxSperreMs: 24 * 3600_000 });
+  // Je Adresse höchstens 30 Fehlversuche (z. B. verschiedene E-Mail-Adressen) in einer Stunde
+  const bremseIp = new Bremse({ max: 30, fensterMs: 3600_000, sperreMs: 3600_000, maxSperreMs: 24 * 3600_000 });
+  const gebremst = (reply: FastifyReply, sek: number) =>
+    reply.code(429).header('Retry-After', String(sek)).send({ fehler: `Zu viele Versuche. Bitte in ${sek > 90 ? `${Math.ceil(sek / 60)} Minuten` : `${sek} Sekunden`} erneut versuchen.` });
+  const ipKey = (req: FastifyRequest) => `ip:${req.ip}`;
+  const mailKey = (email: unknown) => `mail:${String(email ?? '').trim().toLowerCase()}`;
 
   /** Anmeldung über das Projektmanagement: dessen Token wird dort geprüft */
   app.post<{ Body: { token?: string } }>('/api/auth/pm', async (req, reply) => {
@@ -264,8 +304,10 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
       pm.merken(sitzungsKennung(req), req.body.token);
       return EINZELPLATZ;
     }
+    const sperre = bremseIp.gesperrt(ipKey(req));
+    if (sperre) return gebremst(reply, sperre);
     const b = await pm.pruefen(req.body.token);
-    if ('fehler' in b) return reply.code(401).send({ fehler: b.fehler });
+    if ('fehler' in b) { bremseIp.fehlschlag(ipKey(req)); return reply.code(401).send({ fehler: b.fehler }); }
     const s = await users.externAnmelden(b);
     if (!s) return reply.code(403).send({ fehler: 'Ihr Konto ist in der Ausschreibung deaktiviert.' });
     setSession(reply, s.token);
@@ -368,6 +410,8 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
   app.post<{ Body: { email: string; name: string; passwort: string } }>('/api/auth/einrichten', async (req, reply) => {
     if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
     if ((await users.anzahl()) > 0) return reply.code(409).send({ fehler: 'Die Einrichtung ist bereits abgeschlossen.' });
+    // Das erste Administratorkonto nur aus dem eigenen Netz anlegen (nicht über die öffentliche Adresse)
+    if (!ausEigenemNetz(req)) return reply.code(403).send({ fehler: 'Die Ersteinrichtung ist nur im eigenen Netz möglich.' });
     try {
       await users.anlegen({ ...req.body, rolle: 'admin' });
     } catch (e) {
@@ -381,8 +425,16 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
 
   app.post<{ Body: { email: string; passwort: string } }>('/api/auth/anmelden', async (req, reply) => {
     if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
+    const sperre = Math.max(bremse.gesperrt(ipKey(req), mailKey(req.body?.email)), bremseIp.gesperrt(ipKey(req)));
+    if (sperre) return gebremst(reply, sperre);
     const s = await users.anmelden(req.body?.email, req.body?.passwort);
-    if (!s) return reply.code(401).send({ fehler: 'E-Mail oder Passwort ist falsch.' });
+    if (!s) {
+      bremse.fehlschlag(ipKey(req), mailKey(req.body?.email));
+      bremseIp.fehlschlag(ipKey(req));
+      req.log.warn(`Anmeldung fehlgeschlagen: ${String(req.body?.email ?? '').slice(0, 80)} von ${req.ip}`);
+      return reply.code(401).send({ fehler: 'E-Mail oder Passwort ist falsch.' });
+    }
+    bremse.erfolg(mailKey(req.body?.email));
     setSession(reply, s.token);
     return s.benutzer;
   });
@@ -420,9 +472,13 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
     if (!req.benutzer || req.benutzer.id === EINZELPLATZ.id) return reply.code(401).send({ fehler: 'Nicht angemeldet' });
     try {
+      const sperre = bremse.gesperrt(`ich:${req.benutzer.id}`);
+      if (sperre) return gebremst(reply, sperre);
       await users.passwortAendern(req.benutzer.id, req.body?.alt ?? '', req.body?.neu ?? '', req.cookies[SESSION_COOKIE]);
+      bremse.erfolg(`ich:${req.benutzer.id}`);
       return { ok: true };
     } catch (e) {
+      if (e instanceof EingabeFehler && /bisherige/.test(e.message)) bremse.fehlschlag(`ich:${req.benutzer.id}`);
       if (e instanceof EingabeFehler) return reply.code(400).send({ fehler: e.message });
       throw e;
     }
@@ -431,6 +487,10 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
   app.post<{ Body: { email?: string } }>('/api/auth/passwort-vergessen', async (req, reply) => {
     if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
     if (!mailer) return reply.code(501).send({ fehler: 'Der E-Mail-Versand ist nicht eingerichtet. Bitte wenden Sie sich an Ihren Administrator.' });
+    // Höchstens 5 Anforderungen je Adresse bzw. E-Mail in 15 Minuten (kein Mail-Bombing)
+    const sperre = bremse.gesperrt(`vergessen:${req.ip}`, `vergessen-${mailKey(req.body?.email)}`);
+    if (sperre) return gebremst(reply, sperre);
+    bremse.fehlschlag(`vergessen:${req.ip}`, `vergessen-${mailKey(req.body?.email)}`);
     const b = await users.perEmail(req.body?.email ?? '');
     // Immer dieselbe Antwort, damit nicht erkennbar ist, ob es die Adresse gibt
     if (b?.aktiv) await passwortMail(req, b, 'zuruecksetzen', passwortUrl(req, await users.passwortLinkAnlegen(b.id, 'zuruecksetzen')));
@@ -438,7 +498,10 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
   });
 
   app.get<{ Params: { token: string } }>('/api/auth/passwort-link/:token', async (req, reply) => {
+    const sperre = bremseIp.gesperrt(ipKey(req));
+    if (sperre) return gebremst(reply, sperre);
     const l = users && (await users.passwortLink(req.params.token));
+    if (!l) bremseIp.fehlschlag(ipKey(req));
     if (!l) return reply.code(404).send({ fehler: 'Der Link ist ungültig oder abgelaufen. Bitte fordern Sie einen neuen an.' });
     return { name: l.benutzer.name, email: l.benutzer.email, zweck: l.zweck };
   });
@@ -446,6 +509,9 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
   app.post<{ Body: { token?: string; passwort?: string } }>('/api/auth/passwort-link', async (req, reply) => {
     if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
     try {
+      const sperre = bremseIp.gesperrt(ipKey(req));
+      if (sperre) return gebremst(reply, sperre);
+      if (!(await users.passwortLink(req.body?.token ?? ''))) bremseIp.fehlschlag(ipKey(req));
       const s = await users.passwortUeberLink(req.body?.token ?? '', req.body?.passwort ?? '');
       setSession(reply, s.token);
       return s.benutzer;

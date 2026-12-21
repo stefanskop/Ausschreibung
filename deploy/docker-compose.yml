@@ -38,7 +38,6 @@ services:
       - PM_ORIGIN=http://192.168.1.10:8080
       # Aufruf über die eigene Webadresse (Reverse Proxy mit HTTPS, siehe docs/WEBADRESSE.md)
       # - OEFFENTLICHE_URL=https://firma.synology.me:8444
-      # - SECURE_COOKIES=1
       # E-Mail-Versand für Einladungen und „Passwort vergessen“ (Postfach wie im Projektmanagement)
       # - SMTP_HOST=mail.example.at
       # - SMTP_PORT=465
@@ -49,6 +48,16 @@ services:
       # - ADMIN_EMAIL=office@firma.at
       # - ADMIN_PASSWORT=HIER-STARTPASSWORT-EINTRAGEN
     mem_limit: 512m
+    # Härtung: keine zusätzlichen Rechte im Container, nur die nötigen Fähigkeiten
+    # (Dateien im Ordner „data“ schreiben). Kein Zugriff auf andere Ordner der NAS.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
 
   ausschreibung-db:
     image: postgres:16-alpine
@@ -69,3 +78,6 @@ services:
       interval: 10s
       retries: 10
     mem_limit: 192m
+    # Die Datenbank hat keinen Port nach außen; nur die Ausschreibung erreicht sie im Container-Netz
+    security_opt:
+      - no-new-privileges:true

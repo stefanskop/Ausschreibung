@@ -165,13 +165,16 @@ describe('Schnittstellen für andere Programme', async () => {
   });
 
   it('beschreibt die Schnittstelle als OpenAPI und erlaubt das Einbetten', async () => {
-    const spec = (await app.inject('/api/openapi.json')).json();
+    // Die API-Beschreibung gibt es nur nach der Anmeldung
+    expect((await app.inject('/api/openapi.json')).statusCode).toBe(401);
+    expect((await app.inject('/api/docs/')).statusCode).toBe(401);
+    const spec = (await app.inject({ url: '/api/openapi.json', headers: { cookie: admin } })).json();
     expect(spec.openapi).toMatch(/^3\./);
     expect(spec.paths['/api/lvs/import'].post.summary).toContain('einlesen');
     expect(spec.paths['/api/projekte/extern/{externeId}'].put.tags).toEqual(['Projekte']);
-    expect((await app.inject('/api/docs/')).statusCode).toBe(200);
+    expect((await app.inject({ url: '/api/docs/', headers: { cookie: admin } })).statusCode).toBe(200);
     const seite = await app.inject('/');
-    expect(seite.headers['content-security-policy']).toBe("frame-ancestors 'self' https://pm.example.org");
+    expect(seite.headers['content-security-policy']).toBe("frame-ancestors 'self' https://pm.example.org; base-uri 'self'; object-src 'none'");
   });
 
   it('nimmt mehrere Browser-Adressen des Projektmanagements an', () => {
