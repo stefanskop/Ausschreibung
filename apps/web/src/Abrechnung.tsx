@@ -163,7 +163,7 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung, ansicht: ansicht
           <nav className="tabs">
             {sortiert.map((x) => (
               <button key={x.id} className={x.id === r?.id ? 'active' : ''} onClick={() => setRechnungId(x.id)}>
-                {x.art === 'schluss' ? 'Schlussrechnung' : `${x.nr}. TR`} <span className="badge">{STATUS[x.status]}</span>
+                {x.art === 'schluss' ? 'Schlussrechnung' : `${x.nr}. ${x.rechnungsart === 'teilschluss' ? 'TSR' : x.rechnungsart === 'regie' ? 'RR' : 'TR'}`} <span className="badge">{STATUS[x.status]}</span>
               </button>
             ))}
           </nav>
@@ -184,6 +184,28 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung, ansicht: ansicht
                   {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </select>
               </label>
+              {r.art === 'teil' && (
+                <label className="inline" title="Art der Teilrechnung laut ÖNORM A 2063 (bestimmt das Element im ONRE-Datenträger)">Rechnungsart
+                  <select disabled={!schreibrecht} value={r.rechnungsart ?? 'abschlag'} onChange={(e) => rAendern((t) => {
+                    const v = e.target.value as NonNullable<Rechnung['rechnungsart']>;
+                    if (v === 'abschlag') delete t.rechnungsart; else t.rechnungsart = v;
+                    if (v !== 'teilschluss') delete t.teilschluss;
+                  })}>
+                    <option value="abschlag">Abschlagsrechnung</option>
+                    <option value="teilschluss">Teilschlussrechnung</option>
+                    <option value="regie">Regierechnung</option>
+                  </select>
+                </label>
+              )}
+              {r.art === 'teil' && r.rechnungsart === 'teilschluss' && (
+                <>
+                  <label className="inline" title="Nummer der zugehörigen Abschlagsrechnung">AR-Nr.<input className="num w4" disabled={!schreibrecht} defaultValue={r.teilschluss?.arnr ?? ''} key={`${r.id}arnr`} onBlur={(e) => rAendern((t) => { t.teilschluss = { ...t.teilschluss, arnr: Number(e.target.value) || undefined }; })} /></label>
+                  <label className="inline" title="Abgrenzung: abgerechnete Positionen von … bis">Abgrenzung Pos.<input className="mono w8" disabled={!schreibrecht} defaultValue={r.teilschluss?.vonPos ?? ''} key={`${r.id}von`} onBlur={(e) => rAendern((t) => { t.teilschluss = { ...t.teilschluss, vonPos: e.target.value.trim() || undefined }; })} /></label>
+                  <label className="inline">bis<input className="mono w8" disabled={!schreibrecht} defaultValue={r.teilschluss?.bisPos ?? ''} key={`${r.id}bis`} onBlur={(e) => rAendern((t) => { t.teilschluss = { ...t.teilschluss, bisPos: e.target.value.trim() || undefined }; })} /></label>
+                  <label className="inline" title="Abgrenzung: Leistungszeitraum von … bis">LZ<input type="month" disabled={!schreibrecht} value={r.teilschluss?.lzVon ?? ''} onChange={(e) => rAendern((t) => { t.teilschluss = { ...t.teilschluss, lzVon: e.target.value || undefined }; })} /></label>
+                  <label className="inline">bis<input type="month" disabled={!schreibrecht} value={r.teilschluss?.lzBis ?? ''} onChange={(e) => rAendern((t) => { t.teilschluss = { ...t.teilschluss, lzBis: e.target.value || undefined }; })} /></label>
+                </>
+              )}
               <label className="inline">Datum<input type="date" disabled={!schreibrecht} value={r.datum ?? ''} onChange={(e) => rAendern((t) => { t.datum = e.target.value || undefined; })} /></label>
               <label className="inline">Leistung bis<input type="date" disabled={!schreibrecht} value={r.leistungBis ?? ''} onChange={(e) => rAendern((t) => { t.leistungBis = e.target.value || undefined; })} /></label>
               <label className="inline">Rechnungs-Nr. AN<input className="w8" disabled={!schreibrecht} defaultValue={r.rechnungsNrAn ?? ''} key={`${r.id}nr`} onBlur={(e) => rAendern((t) => { t.rechnungsNrAn = e.target.value.trim() || undefined; })} /></label>

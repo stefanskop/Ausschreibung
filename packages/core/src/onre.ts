@@ -39,6 +39,8 @@ export interface OnreDatei {
   art: 'teil' | 'schluss';
   /** Name des Rechnungselements in der Datei */
   element: string;
+  /** Teilschlussrechnung: Abschlagsrechnungsnummer und Leistungszeitraum der Abgrenzung */
+  teilschluss?: Rechnung['teilschluss'];
   nr: number;
   rechnungsnummer?: string;
   datum?: string;
@@ -102,7 +104,14 @@ export function onreLesen(text: string, dateiname?: string): OnreDatei {
   if (nlP && toScaled(nlP, 3) !== 0n) lv.nachlassProzent = normalizeDecimal(nlP.replace(/^-/, '')) ?? undefined;
   const nr = Number(re.attrs.nr ?? childText(re, 'rechnungsnummer')) || 1;
   const blaetter = blaetterAusOnre(re, nr);
+  const abg = child(re, 'abgrenzung');
+  const lzAbg = abg && child(abg, 'lz');
+  const teilschluss = re.name === 'teilschlussrechnung' ? {
+    ...(childText(re, 'arnr') ? { arnr: Number(childText(re, 'arnr')) } : {}),
+    ...(lzAbg ? { lzVon: childText(lzAbg, 'von'), lzBis: childText(lzAbg, 'bis') } : {}),
+  } : undefined;
   return {
+    teilschluss,
     art: re.name === 'schlussrechnung' ? 'schluss' : 'teil', element: re.name, nr,
     rechnungsnummer: childText(re, 'rechnungsnummer'), datum: childText(re, 'rechnungsdatum')?.slice(0, 10),
     dateiname: lv.quelle?.dateiname, programmsystem: lv.quelle?.programmsystem,
@@ -245,6 +254,10 @@ export function onreUebernehmen(lv: Leistungsverzeichnis, d: OnreDatei): OnreUeb
     a.rechnungen.sort((x, y) => x.nr - y.nr);
   }
   r.art = d.art;
+  if (d.element === 'teilschlussrechnung') r.rechnungsart = 'teilschluss';
+  else if (d.element === 'regierechnung') r.rechnungsart = 'regie';
+  else delete r.rechnungsart;
+  if (d.teilschluss) r.teilschluss = d.teilschluss;
   if (r.status === 'entwurf') r.status = 'eingereicht';
   if (d.datum) r.datum = d.datum;
   if (d.rechnungsnummer) r.rechnungsNrAn = d.rechnungsnummer;
@@ -283,6 +296,12 @@ export function lvAusOnre(d: OnreDatei): { lv: Leistungsverzeichnis; uebernahme:
 
 // ---------------------------------------------------------------------------
 // Export
+
+/** ONRE-Element der Rechnung: Abschlags-, Teilschluss-, Regie- oder Schlussrechnung */
+export function rechnungsElement(r: Pick<Rechnung, 'art' | 'rechnungsart'>): 'abschlagsrechnung' | 'teilschlussrechnung' | 'regierechnung' | 'schlussrechnung' {
+  if (r.art === 'schluss') return 'schlussrechnung';
+  return r.rechnungsart === 'teilschluss' ? 'teilschlussrechnung' : r.rechnungsart === 'regie' ? 'regierechnung' : 'abschlagsrechnung';
+}
 
 export interface OnreExportOptionen {
   /** Aufmaßblätter der Rechnung mitgeben (Standard: ja) */
@@ -501,12 +520,28 @@ export function exportOnre(lv: Leistungsverzeichnis, rechnungNr: number, o: Onre
 
   const ltQuelle = lv.kopfbereiche.find((k) => k.name === 'leistungsteiltabelle');
   const lt = ltQuelle ? leistungsteiltabelleErgaenzen(ltQuelle, mitAnteilen) : leistungsteiltabelleStandard(mitAnteilen);
-  const reName = r.art === 'schluss' ? 'schlussrechnung' : 'abschlagsrechnung';
-  // Nur Abschlags-, Teilschluss- und Regierechnungen tragen die fortlaufende Nummer als Attribut
-  const reEl = el(reName, reName === 'schlussrechnung' ? {} : { nr: String(Math.min(Math.max(r.nr, 1), 99999)) }, compact([
+  const reName = rechnungsElement(r);
+  const lfdNr = (n: number) => String(Math.min(Math.max(n, 1), 99999));
+  // Teilschlussrechnung: zugehörige Abschlagsrechnung und Abgrenzung des abgerechneten Teils
+  const ts = r.teilschluss ?? {};
+  const posRef = (key?: string) => {
+    const i = key ? posInfo.get(key.replace(/\s/g, '')) : undefined;
+    return i ? compact([textEl('lg', i.lg), textEl('ulg', i.ulg), textEl('gtnr', i.gt), i.p.ftnr ? textEl('ftnr', i.p.ftnr) : undefined, i.p.mfv ? textEl('mfv', i.p.mfv) : undefined]) : undefined;
+  };
+  const von = posRef(ts.vonPos), bis = posRef(ts.bisPos ?? ts.vonPos);
+  const teilschlussEls = reName === 'teilschlussrechnung' ? [
+    textEl('arnr', lfdNr(ts.arnr ?? r.nr))!,
+    el('abgrenzung', {}, compact([
+      von && bis ? el('lvposition', {}, [el('von', {}, von), el('bis', {}, bis)]) : undefined,
+      ts.lzVon || ts.lzBis ? el('lz', {}, [textEl('von', ts.lzVon ?? ts.lzBis)!, textEl('bis', ts.lzBis ?? ts.lzVon)!]) : undefined,
+    ])),
+  ] : [];
+  // Schluss- und Einzelrechnungen tragen keine fortlaufende Nummer als Attribut
+  const reEl = el(reName, reName === 'schlussrechnung' ? {} : { nr: lfdNr(r.nr) }, compact([
     textEl('rechnungsnummer', r.rechnungsNrAn ?? String(r.nr)),
     textEl('rechnungsdatum', r.datum),
     lt,
+    ...teilschlussEls,
     ambl.length ? el('mengenberechnung', {}, ambl) : undefined,
     el('rechnungsbetraege', {}, [
       el('gliederung-lg', {}, compact([

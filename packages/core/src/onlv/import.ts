@@ -29,6 +29,10 @@ import {
 
 export class OnlvImportError extends Error {}
 
+/** Alle LV-Arten der ÖNORM A 2063 (Wurzel unter <onlv>) */
+const ONLV_ARTEN_ALLE = ['entwurfs-lv', 'kostenschaetzungs-lv', 'ausschreibungs-lv', 'angebots-lv', 'alternativangebots-lv', 'abaenderungsangebot-lv',
+  'vertrags-lv', 'abrechnungs-lv', 'zusatzangebots-lv', 'vertragsanpassungs-lv'];
+
 export function importOnlv(text: string, dateiname?: string): Leistungsverzeichnis {
   const { root, namespace, rootDeclarations } = parseXml(text);
   if (root.name !== 'onlv') {
@@ -36,8 +40,8 @@ export function importOnlv(text: string, dateiname?: string): Leistungsverzeichn
   }
 
   const meta = child(root, 'metadaten');
-  const lvEl = child(root, 'ausschreibungs-lv') ?? child(root, 'angebots-lv');
-  if (!lvEl) throw new OnlvImportError('ONLV-Datei enthält kein Ausschreibungs- oder Angebots-LV');
+  const lvEl = childElements(root).find((e) => ONLV_ARTEN_ALLE.includes(e.name));
+  if (!lvEl) throw new OnlvImportError('ONLV-Datei enthält kein Leistungsverzeichnis (Ausschreibungs-, Angebots-, Vertrags-, Abrechnungs- oder Zusatzangebots-LV)');
 
   const kopfbereiche = childElements(root).filter((e) => e !== meta && e !== lvEl);
 
@@ -56,9 +60,12 @@ export function importOnlv(text: string, dateiname?: string): Leistungsverzeichn
 
   const lv: Leistungsverzeichnis = {
     id: newId('lv'),
-    art: lvEl.name === 'angebots-lv' ? 'angebots-lv' : 'ausschreibungs-lv',
+    // Alle LV-Arten mit Bieter bzw. Auftragnehmer werden als Angebots-LV (mit Preisen) geführt
+    art: ['entwurfs-lv', 'kostenschaetzungs-lv', 'ausschreibungs-lv'].includes(lvEl.name) ? 'ausschreibungs-lv' : 'angebots-lv',
     quelle: {
       format: 'ONLV',
+      onlvArt: lvEl.name,
+      ...(Object.values(lvEl.attrs)[0] ? { onlvArtNr: Object.values(lvEl.attrs)[0] } : {}),
       dateiname: dateiname ?? (meta && childText(meta, 'dateiname')),
       namespace,
       rootDeclarations,

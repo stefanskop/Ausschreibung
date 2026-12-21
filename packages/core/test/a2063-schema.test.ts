@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  allePositionen, auftragsLv, createLv, exportOnlb, exportOnlv, exportOnpr, exportOnre, importOnlb, importOnlv, neueBlattZeile, neuesAufmassblatt, onreLesen,
+  allePositionen, auftragsLv, createLv, exportOnlb, exportOnlv, exportOnpr, exportOnre, importOnlb, importOnlv, nachtragAnlegen, neueBlattZeile, neuesAufmassblatt, onreLesen, onreUebernehmen, type OnlvArt,
   positionsSchluessel, rechnungAnlegen, type A2063Version, type Leistungsverzeichnis,
 } from '../src/index.js';
 import { readFileSync } from 'node:fs';
@@ -85,6 +85,22 @@ function auftragMitAbrechnung(): Leistungsverzeichnis {
   return lv;
 }
 
+/** Auftrag mit einem Zusatzangebot (eine Position) und Teilschluss- bzw. Regierechnung */
+function auftragMitZusatzangebot(): Leistungsverzeichnis {
+  const lv = auftragMitAbrechnung();
+  const n = nachtragAnlegen(lv, 'Mehraushub Fels');
+  n.status = 'beauftragt';
+  [...allePositionen(lv)][2]!.pos.nachtrag = n.nr;
+  return lv;
+}
+function mitRechnungsart(lv: Leistungsverzeichnis, art: 'teilschluss' | 'regie'): Leistungsverzeichnis {
+  const r = lv.abrechnung!.rechnungen.find((x) => x.nr === 1)!;
+  r.rechnungsart = art;
+  if (art === 'teilschluss') r.teilschluss = { arnr: 1, vonPos: '010101', bisPos: '020101B', lzVon: '2026-01', lzBis: '2026-03' };
+  return lv;
+}
+const LV_ARTEN: OnlvArt[] = ['vertrags-lv', 'abrechnungs-lv', 'zusatzangebots-lv', 'vertragsanpassungs-lv'];
+
 const fixture = (n: string) => readFileSync(join(__dirname, 'fixtures', n), 'utf8');
 
 describe.skipIf(!vorhanden)('ÖNORM A 2063 – Ausgaben gegen das XML-Schema', () => {
@@ -111,6 +127,23 @@ describe.skipIf(!vorhanden)('ÖNORM A 2063 – Ausgaben gegen das XML-Schema', (
       });
       it('ONRE: Abschlagsrechnung mit Aufmaßblättern', () => expect(pruefen(exportOnre(auftragMitAbrechnung(), 1, { version: v }), 'onre', v)).toEqual([]));
       it('ONRE: Schlussrechnung', () => expect(pruefen(exportOnre(auftragMitAbrechnung(), 2, { version: v }), 'onre', v)).toEqual([]));
+      for (const art of LV_ARTEN) {
+        it(`ONLV: ${art}`, () => expect(pruefen(exportOnlv(auftragMitZusatzangebot(), { version: v, lvArt: art, lvArtNr: 1 }), 'onlv', v)).toEqual([]));
+        it(`ONLV: ${art} eingelesen und wieder ausgegeben`, () => {
+          const zurueck = importOnlv(exportOnlv(auftragMitZusatzangebot(), { version: v, lvArt: art, lvArtNr: 1 }));
+          const xml = exportOnlv(zurueck, { version: v });
+          expect(xml).toContain(`<on:${art}`);
+          expect(pruefen(xml, 'onlv', v)).toEqual([]);
+          // Als Angebots-LV wieder ausgegeben: ohne die Angaben des Auftrags
+          expect(pruefen(exportOnlv(zurueck, { version: v, lvArt: 'angebots-lv' }), 'onlv', v)).toEqual([]);
+        });
+      }
+      it('ONRE: Teilschlussrechnung', () => expect(pruefen(exportOnre(mitRechnungsart(auftragMitAbrechnung(), 'teilschluss'), 1, { version: v }), 'onre', v)).toEqual([]));
+      it('ONRE: Teilschlussrechnung ohne Abgrenzungsangaben', () => {
+        const lv = auftragMitAbrechnung(); lv.abrechnung!.rechnungen.find((x) => x.nr === 1)!.rechnungsart = 'teilschluss';
+        expect(pruefen(exportOnre(lv, 1, { version: v }), 'onre', v)).toEqual([]);
+      });
+      it('ONRE: Regierechnung', () => expect(pruefen(exportOnre(mitRechnungsart(auftragMitAbrechnung(), 'regie'), 1, { version: v }), 'onre', v)).toEqual([]));
       it('ONRE: Rechnung ohne Aufmaßblätter', () => expect(pruefen(exportOnre(auftragMitAbrechnung(), 1, { version: v, mitBlaettern: false }), 'onre', v)).toEqual([]));
     });
   }
@@ -145,6 +178,35 @@ describe('ÖNORM A 2063 – Inhalte der Ausgaben', () => {
     expect(xml).toContain('<korrektur>Korrigiert</korrektur>');
     const z = onreLesen(xml).blaetter.flatMap((b) => b.zeilen);
     expect(z.find((x) => x.korrektur)?.korrektur).toBe('12,5*2,8');
+  });
+
+  it('LV-Arten: Auftragsangaben, Zusatzangebote und Status der Zusatzpositionen', () => {
+    const lv = auftragMitZusatzangebot();
+    const vertrag = exportOnlv(lv, { lvArt: 'vertrags-lv' });
+    expect(vertrag).toMatch(/<(on:)?vertrags-lv>/);
+    expect(vertrag).toMatch(/<(on:)?auftragcode>/);
+    const abr = exportOnlv(lv, { lvArt: 'abrechnungs-lv' });
+    expect(abr).toMatch(/<(on:)?zusatzangebot zusatzangebotslvnummer="1">/);
+    expect(abr).toMatch(/<(on:)?status>Genehmigt</);
+    expect(exportOnlv(lv, { lvArt: 'zusatzangebots-lv', lvArtNr: 7 })).toMatch(/<(on:)?zusatzangebots-lv zusatzangebotslvnummer="7">/);
+    // Ein eingelesenes Zusatzangebots-LV kennt seine Art und wird als Angebots-LV mit Preisen geführt
+    const za = importOnlv(exportOnlv(lv, { lvArt: 'zusatzangebots-lv', lvArtNr: 7 }));
+    expect(za.art).toBe('angebots-lv');
+    expect(za.quelle?.onlvArt).toBe('zusatzangebots-lv');
+    expect(exportOnlv(za)).toMatch(/zusatzangebotslvnummer="7"/);
+  });
+
+  it('ONRE: Teilschluss- und Regierechnung werden geschrieben und wieder eingelesen', () => {
+    const ts = exportOnre(mitRechnungsart(auftragMitAbrechnung(), 'teilschluss'), 1);
+    expect(ts).toMatch(/<(on:)?teilschlussrechnung nr="1">/);
+    expect(ts).toMatch(/<(on:)?arnr>1</);
+    const d = onreLesen(ts);
+    expect(d.element).toBe('teilschlussrechnung');
+    expect(d.teilschluss).toEqual({ arnr: 1, lzVon: '2026-01', lzBis: '2026-03' });
+    const ziel = auftragMitAbrechnung();
+    onreUebernehmen(ziel, d);
+    expect(ziel.abrechnung!.rechnungen.find((r) => r.nr === 1)!.rechnungsart).toBe('teilschluss');
+    expect(exportOnre(mitRechnungsart(auftragMitAbrechnung(), 'regie'), 1)).toMatch(/<(on:)?regierechnung nr="1">/);
   });
 
   it('Einheiten werden auf die Liste der Norm gebracht', () => {

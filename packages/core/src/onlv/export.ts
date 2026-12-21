@@ -29,6 +29,39 @@ export interface OnlvExportOptions {
   erstelltAm?: Date;
   /** Schemaversion der ÖNORM A 2063 (Standard: aktuelle Ausgabe 2021) */
   version?: A2063Version;
+  /** LV-Art des Datenträgers (Standard: aus dem LV bzw. der eingelesenen Datei) */
+  lvArt?: OnlvArt;
+  /** Nummer des Zusatzangebots- bzw. Vertragsanpassungs-LV (1–999) */
+  lvArtNr?: number;
+}
+
+/** LV-Arten, die ausgegeben werden können */
+export type OnlvArt = 'ausschreibungs-lv' | 'angebots-lv' | 'vertrags-lv' | 'abrechnungs-lv' | 'zusatzangebots-lv' | 'vertragsanpassungs-lv';
+export const ONLV_ARTEN: { art: OnlvArt; text: string }[] = [
+  { art: 'ausschreibungs-lv', text: 'Ausschreibungs LV' },
+  { art: 'angebots-lv', text: 'Angebots LV' },
+  { art: 'vertrags-lv', text: 'Vertrags LV' },
+  { art: 'abrechnungs-lv', text: 'Abrechnungs LV' },
+  { art: 'zusatzangebots-lv', text: 'Zusatzangebots LV' },
+  { art: 'vertragsanpassungs-lv', text: 'Vertragsanpassungs LV' },
+];
+export const istOnlvArt = (v: unknown): v is OnlvArt => ONLV_ARTEN.some((a) => a.art === v);
+
+/** Nummer eines Zusatzangebots laut Norm (1–999): Ziffern der Nachtragsnummer, sonst laufende Nummer */
+export function zusatzangebotNummer(lv: Leistungsverzeichnis, nachtragNr: string): number {
+  const ziffern = Number(nachtragNr.replace(/\D/g, ''));
+  const n = ziffern || (lv.abrechnung?.nachtraege.findIndex((x) => x.nr === nachtragNr) ?? -1) + 1 || 1;
+  return Math.min(Math.max(n, 1), 999);
+}
+
+const ZA_STATUS = { eingereicht: 'Beantragt', beauftragt: 'Genehmigt', abgelehnt: 'Abgelehnt' } as const;
+
+/** LV-Art des Datenträgers: Option, eingelesene Art (soweit ausgebbar) oder aus der Art des LV */
+export function onlvArtVon(lv: Leistungsverzeichnis, opts: OnlvExportOptions = {}): OnlvArt {
+  if (opts.lvArt) return opts.lvArt;
+  const q = lv.quelle?.onlvArt;
+  if (lv.art === 'angebots-lv' && istOnlvArt(q) && q !== 'ausschreibungs-lv') return q;
+  return lv.art === 'angebots-lv' ? 'angebots-lv' : 'ausschreibungs-lv';
 }
 
 export function exportOnlv(lv: Leistungsverzeichnis, opts: OnlvExportOptions = {}): string {
@@ -50,27 +83,61 @@ export function buildOnlvTree(lv: Leistungsverzeichnis, opts: OnlvExportOptions 
     textEl('programmversion', PROGRAMMVERSION),
   ]));
 
+  const art = onlvArtVon(lv, opts);
+  const mitPreis = art !== 'ausschreibungs-lv';
+  const kenndatenArt: KenndatenArt = art === 'ausschreibungs-lv' ? 'ausschreibung' : art === 'angebots-lv' ? 'angebot' : art === 'vertrags-lv' ? 'vertrag'
+    : art === 'vertragsanpassungs-lv' ? 'vertragsanpassung' : 'abrechnung';
   const kopf = lv.kopfbereiche.filter((k) => k.name !== '__lv__' && k.name !== '__lvnach__');
-  const lvExtra = lv.kopfbereiche.find((k) => k.name === '__lv__')?.children ?? [];
+  // Listen der Zusatzangebote und Vertragsanpassungen gibt es nur im Abrechnungs-LV
+  const lvExtra = (lv.kopfbereiche.find((k) => k.name === '__lv__')?.children ?? [])
+    .filter((e) => art === 'abrechnungs-lv' || typeof e === 'string' || !['zusatzangebote', 'vertragsanpassungen'].includes((e as XmlElement).name)) as XmlElement[];
   const lvNach = lv.kopfbereiche.find((k) => k.name === '__lvnach__')?.children ?? [];
+  const nachtraege = lv.abrechnung?.nachtraege ?? [];
+  const version = opts.version ?? A2063_AKTUELL;
+  // Die Ausgabe 2021 listet die Zusatzangebote im Abrechnungs-LV; 2015 kennt diese Liste nicht
+  if (version === '2021' && art === 'abrechnungs-lv' && nachtraege.length && !lvExtra.some((e) => e.name === 'zusatzangebote')) {
+    lvExtra.unshift(el('zusatzangebote', {}, nachtraege.map((n) => el('zusatzangebot', { zusatzangebotslvnummer: String(zusatzangebotNummer(lv, n.nr)) }, [
+      el('kenndaten', {}, compact([textEl('lvbezeichnung', (n.bezeichnung || `Zusatzangebot ${n.nr}`).slice(0, 60)), textEl('bearbeitungsstand', n.datum)])),
+    ]))));
+  }
+  if (version === '2015') for (let i = lvExtra.length - 1; i >= 0; i--) if (['zusatzangebote', 'vertragsanpassungen'].includes(lvExtra[i]!.name)) lvExtra.splice(i, 1);
+  // Positionen aus Zusatzangeboten tragen im Abrechnungs- und Zusatzangebots-LV ihren Status
+  // (2021: <status>, 2015: <zusatzangebotslvinfo> mit Nummer und Status)
+  const mitStatus = art === 'abrechnungs-lv' || art === 'zusatzangebots-lv' || art === 'vertragsanpassungs-lv';
+  const statusEl = version === '2021' ? 'status' : 'zusatzangebotslvinfo';
+  const fremd = new Set(mitStatus ? [version === '2021' ? 'zusatzangebotslvinfo' : 'status', ...(version === '2015' ? ['historie'] : [])] : ['status', 'zusatzangebotslvinfo', 'historie']);
+  const statusVon = (p: Position): XmlElement | undefined => {
+    const n = mitStatus && p.nachtrag ? nachtraege.find((x) => x.nr === p.nachtrag) : undefined;
+    if (!n || p.extra?.some((e) => e.name === statusEl)) return undefined;
+    return version === '2021' ? textEl('status', ZA_STATUS[n.status])
+      : el('zusatzangebotslvinfo', {}, [textEl('zusatzangebotslvnummer', String(zusatzangebotNummer(lv, n.nr)))!, textEl('status', ZA_STATUS[n.status])!]);
+  };
+  const lgs = lv.leistungsgruppen.map((lg) => ({ ...lg, ulgs: lg.ulgs.map((u) => ({ ...u, grundtexte: u.grundtexte.map((g) => ({ ...g, positionen: g.positionen.map((p) => {
+    const st = statusVon(p);
+    const extra = p.extra?.filter((e) => !fremd.has(e.name));
+    return st || extra?.length !== p.extra?.length ? { ...p, extra: [...(extra ?? []), ...(st ? [st] : [])] } : p;
+  }) })) })) }));
 
   const gliederung = el('gliederung-lg', {}, compact([
     textEl('preiserstellungsverfahren', lv.preiserstellungsverfahren || 'Preisangebotsverfahren'),
     ...lbKopf(lv),
     ...(lv.gliederungExtra ?? []),
     ...(lv.gliederungExtra?.some((e) => e.name === 'svb') ? [] : [el('svb')]),
-    el('lg-liste', {}, lv.leistungsgruppen.map((lg) => writeLg(lg, lv.art === 'angebots-lv' ? 'angebot' : 'lv'))),
+    el('lg-liste', {}, lgs.map((lg) => writeLg(lg, mitPreis ? 'angebot' : 'lv'))),
   ]));
   // Schema-Reihenfolge: svb liegt zwischen erglb und lg-liste und ist in gliederungExtra
 
-  const lvEl = el(lv.art === 'angebots-lv' ? 'angebots-lv' : 'ausschreibungs-lv', {}, [
-    writeKenndaten(lv.kenndaten, 'kenndaten', lv.art === 'angebots-lv' ? 'angebot' : 'ausschreibung'),
-    ...(lvExtra as XmlElement[]),
+  const nrQuelle = lv.quelle?.onlvArt === art ? Number(lv.quelle.onlvArtNr) || undefined : undefined;
+  const artNr = String(Math.min(Math.max(opts.lvArtNr ?? nrQuelle ?? 1, 1), 999));
+  const lvAttrs: Record<string, string> = art === 'zusatzangebots-lv' ? { zusatzangebotslvnummer: artNr } : art === 'vertragsanpassungs-lv' ? { vertragsanpassungslvnummer: artNr } : {};
+  const lvEl = el(art, lvAttrs, [
+    writeKenndaten(lv.kenndaten, 'kenndaten', kenndatenArt, nachtraege[0] ? String(zusatzangebotNummer(lv, nachtraege[0].nr)) : undefined),
+    ...lvExtra,
     gliederung,
     ...(lvNach as XmlElement[]),
   ]);
 
-  return el('onlv', {}, [metadaten, ...onlvKopf(kopf, lv, opts.version ?? A2063_AKTUELL), lvEl]);
+  return el('onlv', {}, [metadaten, ...onlvKopf(kopf, lv, version), lvEl]);
 }
 
 const heute = () => new Date().toISOString().slice(0, 10);
@@ -193,15 +260,20 @@ function ordered(
 }
 
 /** Welche Pflichtangaben der Kenndaten das Schema verlangt */
-export type KenndatenArt = 'ausschreibung' | 'angebot' | 'abrechnung';
+/** Kenndaten-Typ: abrechnung gilt für Abrechnungs- und Zusatzangebots-LV sowie für ONRE */
+export type KenndatenArt = 'ausschreibung' | 'angebot' | 'vertrag' | 'abrechnung' | 'vertragsanpassung';
 
 /** Kontakt-Platzhalter, wenn eine Pflichtangabe fehlt (wird bei der Datenträgerprüfung gemeldet) */
 export function kontaktPlatzhalter(name: string, text: string): XmlElement {
   return el(name, {}, [el('firma', {}, [textEl('name', text)!])]);
 }
 
-export function writeKenndaten(k: Kenndaten, name = 'kenndaten', art?: KenndatenArt): XmlElement {
+export function writeKenndaten(k: Kenndaten, name = 'kenndaten', art?: KenndatenArt, zusatzangebotNr?: string): XmlElement {
   const hat = (n: string) => k.extra?.some((e) => e.name === n);
+  const auftrag = art === 'vertrag' || art === 'abrechnung' || art === 'vertragsanpassung';
+  // Elemente, die es nur in bestimmten LV-Arten gibt
+  const erlaubt = (e: XmlElement) => (e.name === 'auftragcode' ? auftrag : e.name === 'bieternummer' ? art === 'angebot' || art === 'vertrag' || !art
+    : e.name === 'zusatzangebotslvnummer' ? art === 'vertragsanpassung' : e.name === 'bieter_auftragnehmer' ? art !== 'ausschreibung' : true);
   const preisbasisFehlt = art && !k.preisbasis && !hat('preisbasis') && !hat('angebotsfrist');
   return el(name, {}, ordered(
     {
@@ -215,13 +287,15 @@ export function writeKenndaten(k: Kenndaten, name = 'kenndaten', art?: Kenndaten
       preisanteilmodell: k.preisanteilmodell ?? el('preisanteilmodell', {}, [el('keinepreisanteile')]),
       wkz: textEl('wkz', k.waehrung ?? 'EUR'),
       preisbasis: textEl('preisbasis', k.preisbasis || (preisbasisFehlt ? new Date().toISOString().slice(0, 10) : undefined)),
-      bieter_auftragnehmer: k.bieter ?? (art === 'angebot' || art === 'abrechnung' ? kontaktPlatzhalter('bieter_auftragnehmer', 'Auftragnehmer') : undefined),
-      auftragcode: art === 'abrechnung' && !hat('auftragcode') ? textEl('auftragcode', k.lvCode || '1') : undefined,
+      bieter_auftragnehmer: art === 'ausschreibung' ? undefined : k.bieter ?? (art ? kontaktPlatzhalter('bieter_auftragnehmer', 'Auftragnehmer') : undefined),
+      auftragcode: auftrag && !hat('auftragcode') ? textEl('auftragcode', k.lvCode || '1') : undefined,
+      // Vertragsanpassung: Zusatzangebot, auf das sie sich bezieht (in der Ausgabe 2015 Pflicht)
+      zusatzangebotslvnummer: art === 'vertragsanpassung' && !hat('zusatzangebotslvnummer') ? textEl('zusatzangebotslvnummer', zusatzangebotNr ?? '1') : undefined,
     },
-    art === 'abrechnung' ? k.extra?.filter((e) => e.name !== 'bieternummer') : k.extra,
+    art ? k.extra?.filter(erlaubt) : k.extra,
     k.order,
     ['lvcode', 'vorhaben', 'lvbezeichnung', 'auftraggeber', 'vergebendestelle', 'lversteller',
-      'bearbeitungsstand', 'preisanteilmodell', 'wkz', 'preisbasis', 'angebotsfrist', 'bieter_auftragnehmer', 'auftragcode'],
+      'bearbeitungsstand', 'preisanteilmodell', 'wkz', 'preisbasis', 'angebotsfrist', 'bieter_auftragnehmer', 'bieternummer', 'auftragcode', 'zusatzangebotslvnummer'],
   ));
 }
 
@@ -338,7 +412,7 @@ function writePosition(p: Position, modus: Modus = 'lv', lbVersion = '1'): XmlEl
     // Leistungsbeschreibung immer in Schemareihenfolge (Quellen ohne Änderungskennzeichnung)
     lb ? undefined : p.order,
     lb ? ['stichwort', 'stichwort-kurz', 'stichwort-luecke', 'langtext', ...LB_BASIS, 'einheit']
-      : ['stichwort', 'stichwort-kurz', 'stichwort-luecke', 'langtext', 'herkunftskennzeichen', 'vorbemerkungskennzeichen',
+      : ['stichwort', 'stichwort-kurz', 'stichwort-luecke', 'langtext', 'status', 'historie', 'zusatzangebotslvinfo', 'herkunftskennzeichen', 'vorbemerkungskennzeichen',
         'einheit', 'pzzv', 'leistungsteil', 'lvmenge', 'nichtangeboten', 'preis', 'pospreis'],
   ));
   return el(typ, attrs, [eig, ...(p.extraOuter ?? [])]);

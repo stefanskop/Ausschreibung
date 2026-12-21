@@ -1,14 +1,18 @@
 import { useState } from 'react';
-import { A2063_VERSIONEN, type A2063Version, type Leistungsverzeichnis } from '@ausschreibung/core';
+import { A2063_VERSIONEN, ONLV_ARTEN, onlvArtVon, zusatzangebotNummer, type A2063Version, type Leistungsverzeichnis, type OnlvArt } from '@ausschreibung/core';
 import { api } from './api';
 import { a2063Ausgabe, a2063AusgabeSetzen } from './a2063Ausgabe';
 
 /** „ÖNORM A2063 Leistungsverzeichnis exportieren“: LV-Art des Datenträgers, Preisanteile und Umfang */
-const ARTEN = { 'ausschreibungs-lv': 'Ausschreibungs LV', 'angebots-lv': 'Angebots LV' } as const;
-type Art = keyof typeof ARTEN;
+const ARTEN = Object.fromEntries(ONLV_ARTEN.map((a) => [a.art, a.text])) as Record<OnlvArt, string>;
+type Art = OnlvArt;
+/** LV-Arten mit eigener Nummer (1–999) */
+const MIT_NUMMER: Art[] = ['zusatzangebots-lv', 'vertragsanpassungs-lv'];
 
 export function OnlvExportDialog({ lv, dirty, onClose }: { lv: Leistungsverzeichnis; dirty: boolean; onClose: () => void }) {
-  const aktuell: Art = lv.art === 'angebots-lv' ? 'angebots-lv' : 'ausschreibungs-lv';
+  const aktuell: Art = onlvArtVon(lv);
+  // Ein Ausschreibungs-LV hat noch keine Preise und keinen Auftragnehmer
+  const wahl = lv.art === 'angebots-lv' ? ONLV_ARTEN : ONLV_ARTEN.filter((a) => a.art === 'ausschreibungs-lv' || a.art === 'angebots-lv');
   const [art, setArt] = useState<Art>(aktuell);
   const [anteile, setAnteile] = useState(true);
   const [version, setVersion] = useState<A2063Version>(a2063Ausgabe);
@@ -18,6 +22,8 @@ export function OnlvExportDialog({ lv, dirty, onClose }: { lv: Leistungsverzeich
   const [markierung, setMarkierung] = useState('');
   const nachtraege = lv.abrechnung?.nachtraege ?? [];
   const [nachtrag, setNachtrag] = useState(nachtraege[0]?.nr ?? '');
+  const [nummer, setNummer] = useState('');
+  const nummerVorschlag = String(nachtrag ? zusatzangebotNummer(lv, nachtrag) : Number(lv.quelle?.onlvArtNr) || 1);
   const datei = `${(lv.kenndaten.lvCode || lv.kenndaten.lvBezeichnung || 'LV').replace(/[^\w\-äöüÄÖÜß ]+/g, '_')}.onlv`;
 
   const exportieren = () => {
@@ -25,7 +31,8 @@ export function OnlvExportDialog({ lv, dirty, onClose }: { lv: Leistungsverzeich
     q.set('version', version);
     a2063AusgabeSetzen(version);
     if (art !== aktuell) q.set('art', art);
-    if (art === 'angebots-lv' && !anteile) q.set('anteile', '0');
+    if (art !== 'ausschreibungs-lv' && !anteile) q.set('anteile', '0');
+    if (MIT_NUMMER.includes(art)) q.set('nummer', nummer.trim() || nummerVorschlag);
     if (umfang === 'bereich') { if (von.trim()) q.set('von', von.trim()); if (bis.trim()) q.set('bis', bis.trim()); }
     if (umfang === 'markiert' && markierung.trim()) q.set('markierung', markierung.trim().toUpperCase());
     if (umfang === 'nachtrag' && nachtrag) q.set('nachtrag', nachtrag);
@@ -50,11 +57,16 @@ export function OnlvExportDialog({ lv, dirty, onClose }: { lv: Leistungsverzeich
             <div className="onlv-zeile"><span>Aktuelle LV Art</span><strong>{ARTEN[aktuell]}</strong></div>
             <div className="onlv-zeile"><span>LV Art des Datenträgers</span>
               <select value={art} onChange={(e) => setArt(e.target.value as Art)} aria-label="LV Art des Datenträgers">
-                {Object.entries(ARTEN).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+                {wahl.map((a) => <option key={a.art} value={a.art}>{a.text}</option>)}
               </select>
             </div>
-            <label className="inline"><input type="checkbox" checked={art === 'angebots-lv' && anteile} disabled={art !== 'angebots-lv'} onChange={(e) => setAnteile(e.target.checked)} /> Preisanteile bei Positionen und Summen exportieren</label>
-            {art === 'ausschreibungs-lv' && aktuell === 'angebots-lv' && <p className="small muted">Ein Ausschreibungs-LV enthält keine Preise.</p>}
+            {MIT_NUMMER.includes(art) && (
+              <div className="onlv-zeile"><span>{art === 'zusatzangebots-lv' ? 'Zusatzangebots-LV Nr' : 'Vertragsanpassungs-LV Nr'}</span>
+                <input className="mono w4" inputMode="numeric" value={nummer} placeholder={nummerVorschlag} onChange={(e) => setNummer(e.target.value.replace(/\D/g, '').slice(0, 3))} aria-label="Nummer des LV" />
+              </div>
+            )}
+            <label className="inline"><input type="checkbox" checked={art !== 'ausschreibungs-lv' && anteile} disabled={art === 'ausschreibungs-lv'} onChange={(e) => setAnteile(e.target.checked)} /> Preisanteile bei Positionen und Summen exportieren</label>
+            {art === 'ausschreibungs-lv' && aktuell !== 'ausschreibungs-lv' && <p className="small muted">Ein Ausschreibungs-LV enthält keine Preise.</p>}
           </fieldset>
           <fieldset>
             <legend>Umfang</legend>

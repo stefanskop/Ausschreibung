@@ -5,7 +5,7 @@ export * from './calc.js';
 export * from './util/decimal.js';
 export * from './lv-ops.js';
 export { importOnlv, OnlvImportError } from './onlv/import.js';
-export { exportOnlv, ONLV_NAMESPACE_2015 } from './onlv/export.js';
+export { exportOnlv, istOnlvArt, ONLV_ARTEN, ONLV_NAMESPACE_2015, onlvArtVon, zusatzangebotNummer, type OnlvArt } from './onlv/export.js';
 export { importFile, detectFormat, FormatNichtUnterstuetzt, type DateiFormat } from './import.js';
 export type { XmlElement } from './xml/tree.js';
 export { importOnlb, mergeLeistungsbuecher, OnlbImportError } from './onlb/import.js';
