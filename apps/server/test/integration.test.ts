@@ -181,5 +181,7 @@ describe('Schnittstellen für andere Programme', async () => {
     const v = new PmVerbindung('http://protokollwesen:8080', 'http://192.168.1.10:8080, https://pm.firma.at/');
     expect(v.origins).toEqual(['http://192.168.1.10:8080', 'https://pm.firma.at']);
     expect(new PmVerbindung('http://protokollwesen:8080/', '').origins).toEqual(['http://protokollwesen:8080']);
+    // Adresse ohne „http://“ und unlesbare Einträge brechen den Start nicht ab
+    expect(new PmVerbindung('http://protokollwesen:8080', '192.168.178.102:8080, https://pm.firma.at:8443, http://[').origins).toEqual(['http://192.168.178.102:8080', 'https://pm.firma.at:8443']);
   });
 });

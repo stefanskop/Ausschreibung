@@ -31,7 +31,10 @@ export class PmVerbindung {
   /** Adressen, unter denen das Projektmanagement im Browser läuft (für Einbetten und Nachrichten) */
   readonly origins: string[];
   constructor(readonly url: string, origin: string | string[], private abruf: typeof fetch = fetch) {
-    this.origins = (Array.isArray(origin) ? origin : origin.split(/[\s,]+/)).filter(Boolean).map((o) => new URL(o).origin);
+    // Adressen ohne „http://“ ergänzen; unlesbare Einträge überspringen statt den Start abzubrechen
+    this.origins = (Array.isArray(origin) ? origin : origin.split(/[\s,]+/)).filter(Boolean).flatMap((o) => {
+      try { return [new URL(/^https?:\/\//i.test(o) ? o : `http://${o}`).origin]; } catch { return []; }
+    });
     if (!this.origins.length) this.origins = [new URL(url).origin];
   }
   get origin(): string { return this.origins[0]!; }
