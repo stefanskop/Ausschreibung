@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, type Benutzer, type Mandant, type PasswortEinladung, type Rolle } from './api';
+import { api, type Benutzer, type Mandant, type PasswortEinladung, type Projekt, type ProjektRolle, type Rolle } from './api';
 import { ROLLEN_TEXT, useBenutzer } from './App';
 
 export function Benutzerverwaltung() {
@@ -8,6 +8,11 @@ export function Benutzerverwaltung() {
   const [fehler, setFehler] = useState<string | null>(null);
   const [neu, setNeu] = useState({ email: '', name: '', rolle: 'bearbeiter' as Rolle, passwort: '', mandantId: '' });
   const [mandanten, setMandanten] = useState<Mandant[]>([]);
+  const [projekte, setProjekte] = useState<Projekt[]>([]);
+  // Benutzer, dessen Projektrechte gerade bearbeitet werden
+  const [rechteVon, setRechteVon] = useState<string | null>(null);
+  const [mailAktiv, setMailAktiv] = useState<boolean | undefined>(undefined);
+  const [mailMeldung, setMailMeldung] = useState<string | null>(null);
   const [neuerMandant, setNeuerMandant] = useState('');
   // Zuletzt erzeugter Link zum Festlegen des Passworts (zum Weitergeben, falls keine Mail ging)
   const [einladung, setEinladung] = useState<(PasswortEinladung & { name: string }) | null>(null);
@@ -18,6 +23,8 @@ export function Benutzerverwaltung() {
   const reload = () => Promise.all([
     api.benutzer().then(setListe),
     api.mandanten().then(setMandanten),
+    api.projekte().then(setProjekte),
+    api.status().then((st) => setMailAktiv(!!st.mailAktiv)),
   ]).catch((e) => setFehler(e.message));
   useEffect(() => { reload(); }, []);
 
@@ -39,7 +46,7 @@ export function Benutzerverwaltung() {
     <main className="start-main">
       {fehler && <div className="error">{fehler}</div>}
       <table className="grid">
-        <thead><tr><th>Name</th><th>E-Mail</th><th>Rolle</th>{(system && mandanten.length > 0) && <th>Mandant</th>}<th>Status</th><th /></tr></thead>
+        <thead><tr><th>Name</th><th>E-Mail</th><th>Rolle</th>{(system && mandanten.length > 0) && <th>Mandant</th>}<th>Projekte</th><th>Status</th><th /></tr></thead>
         <tbody>
           {liste.map((b) => (
             <tr key={b.id}>
@@ -58,6 +65,13 @@ export function Benutzerverwaltung() {
                   </select>
                 </td>
               )}
+              <td>
+                {b.rolle === 'admin' ? <span className="muted">alle</span> : (
+                  <button className="btn small link" title="Festlegen, welche Projekte der Benutzer sieht und bearbeiten darf" onClick={() => setRechteVon(rechteVon === b.id ? null : b.id)}>
+                    {b.projekteBeschraenkt ? `${Object.keys(b.projektRechte ?? {}).length} freigegeben` : 'alle'}
+                  </button>
+                )}
+              </td>
               <td>{b.aktiv ? 'aktiv' : <span className="muted">gesperrt</span>}</td>
               <td>
                 {b.id !== ich?.id && (
@@ -72,6 +86,15 @@ export function Benutzerverwaltung() {
           ))}
         </tbody>
       </table>
+      {rechteVon && liste.find((b) => b.id === rechteVon) && (
+        <ProjektRechte
+          key={rechteVon}
+          benutzer={liste.find((b) => b.id === rechteVon)!}
+          projekte={projekte.filter((p) => { const b = liste.find((x) => x.id === rechteVon)!; return !b.mandantId || p.mandantId === b.mandantId; })}
+          speichern={(beschraenkt, rechte) => run(async () => { await api.benutzerProjekte(rechteVon, beschraenkt, rechte); setRechteVon(null); })}
+          schliessen={() => setRechteVon(null)}
+        />
+      )}
       {einladung && (
         <div className="hinweis-box">
           <p>{einladung.gesendet ? `Der Link zum Festlegen des Passworts wurde an ${einladung.name} gesendet.` : `Bitte geben Sie ${einladung.name} diesen Link weiter (7 Tage gültig, E-Mail-Versand ist nicht eingerichtet):`}</p>
@@ -98,7 +121,17 @@ export function Benutzerverwaltung() {
         <input placeholder="Startpasswort (leer = legt der Benutzer selbst fest)" title="Leer lassen: der Benutzer erhält einen Link und legt sein Passwort selbst fest" type="password" autoComplete="new-password" minLength={8} value={neu.passwort} onChange={(e) => setNeu({ ...neu, passwort: e.target.value })} />
         <button className="btn primary" type="submit">Anlegen</button>
       </form>
-      <p className="muted small">Leser: ansehen und exportieren · Bearbeiter: LVs anlegen, importieren und ändern · Administrator: zusätzlich Benutzerverwaltung</p>
+      <p className="muted small">Leser: ansehen und exportieren · Bearbeiter: LVs anlegen, importieren und ändern · Administrator: zusätzlich Benutzerverwaltung.
+        Unter „Projekte“ lässt sich ein Benutzer auf einzelne Projekte beschränken, je Projekt nur lesend oder bearbeitend (höchstens mit seiner Rolle).</p>
+      <h3>E-Mail-Versand</h3>
+      {mailAktiv === false && <p className="muted small">Nicht eingerichtet. Einladungs- und Passwort-Links müssen Sie selbst weitergeben. Eingerichtet wird der Versand mit den SMTP-Angaben in der Compose-Datei (siehe docs/WEBADRESSE.md).</p>}
+      {mailAktiv && (
+        <div className="row">
+          <span className="small">Eingerichtet. Einladungen und „Passwort vergessen“ gehen per E-Mail hinaus.</span>
+          <button className="btn small" onClick={() => { setMailMeldung(null); setFehler(null); api.mailTest().then((r) => setMailMeldung(`Testmail an ${r.an} gesendet.`), (e) => setFehler((e as Error).message)); }}>Testmail an mich</button>
+          {mailMeldung && <span className="small">{mailMeldung}</span>}
+        </div>
+      )}
       {!system && ich?.mandantId && <p className="muted small">Mandant: {mandantName(ich.mandantId)}. Sie sehen nur Benutzer, Projekte und LVs dieses Mandanten.</p>}
 
       {system && (
@@ -132,5 +165,72 @@ export function Benutzerverwaltung() {
         </>
       )}
     </main>
+  );
+}
+
+const PROJEKT_ROLLE_TEXT: Record<ProjektRolle | '', string> = { '': 'kein Zugriff', leser: 'Lesen', bearbeiter: 'Bearbeiten' };
+
+/** Rechte je Projekt eines Benutzers: alle Projekte oder nur freigegebene, je Projekt Lesen oder Bearbeiten */
+function ProjektRechte({ benutzer, projekte, speichern, schliessen }: {
+  benutzer: Benutzer;
+  projekte: Projekt[];
+  speichern: (beschraenkt: boolean, rechte: Record<string, ProjektRolle>) => void;
+  schliessen: () => void;
+}) {
+  const [beschraenkt, setBeschraenkt] = useState(!!benutzer.projekteBeschraenkt);
+  const [rechte, setRechte] = useState<Record<string, ProjektRolle>>(benutzer.projektRechte ?? {});
+  const [filter, setFilter] = useState('');
+  const setzen = (id: string, r: ProjektRolle | '') => setRechte((alt) => {
+    const neu = { ...alt };
+    if (r) neu[id] = r; else delete neu[id];
+    return neu;
+  });
+  const alle = (r: ProjektRolle | '') => setRechte(r ? Object.fromEntries(projekte.map((p) => [p.id, r])) : {});
+  const sichtbar = projekte
+    .filter((p) => !filter || `${p.nummer ?? ''} ${p.name}`.toLowerCase().includes(filter.toLowerCase()))
+    .sort((a, b) => (a.nummer ?? '').localeCompare(b.nummer ?? '', 'de', { numeric: true }) || a.name.localeCompare(b.name, 'de'));
+  const hoechste: ProjektRolle[] = benutzer.rolle === 'leser' ? ['leser'] : ['leser', 'bearbeiter'];
+  return (
+    <div className="hinweis-box projekt-rechte">
+      <h3>Projekte für {benutzer.name}</h3>
+      <label className="row">
+        <input type="radio" checked={!beschraenkt} onChange={() => setBeschraenkt(false)} /> Alle Projekte (mit der Rolle {ROLLEN_TEXT[benutzer.rolle]})
+      </label>
+      <label className="row">
+        <input type="radio" checked={beschraenkt} onChange={() => setBeschraenkt(true)} /> Nur freigegebene Projekte
+      </label>
+      {beschraenkt && (
+        <>
+          <div className="row">
+            <input placeholder="Projekte filtern" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Projekte filtern" />
+            <span className="muted small">Für alle:</span>
+            {(['', ...hoechste] as (ProjektRolle | '')[]).map((r) => <button key={r} className="btn small" onClick={() => alle(r)}>{PROJEKT_ROLLE_TEXT[r]}</button>)}
+          </div>
+          {projekte.length === 0 ? <p className="muted">Noch keine Projekte vorhanden.</p> : (
+            <table className="grid">
+              <thead><tr><th>Nr.</th><th>Projekt</th><th>Zugriff</th></tr></thead>
+              <tbody>
+                {sichtbar.map((p) => (
+                  <tr key={p.id}>
+                    <td>{p.nummer}</td>
+                    <td>{p.name}</td>
+                    <td>
+                      <select value={rechte[p.id] ?? ''} onChange={(e) => setzen(p.id, e.target.value as ProjektRolle | '')} aria-label={`Zugriff auf ${p.name}`}>
+                        {(['', ...hoechste] as (ProjektRolle | '')[]).map((r) => <option key={r} value={r}>{PROJEKT_ROLLE_TEXT[r]}</option>)}
+                      </select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <p className="muted small">Leistungsbücher bleiben sichtbar. Projekte, die der Benutzer selbst anlegt, werden ihm automatisch zum Bearbeiten freigegeben.</p>
+        </>
+      )}
+      <div className="row">
+        <button className="btn primary" onClick={() => speichern(beschraenkt, beschraenkt ? rechte : {})}>Speichern</button>
+        <button className="btn" onClick={schliessen}>Abbrechen</button>
+      </div>
+    </div>
   );
 }

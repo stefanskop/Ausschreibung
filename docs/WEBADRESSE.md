@@ -47,7 +47,7 @@ Portweiterleitung **8444 → NAS:8444** anlegen. Sonst keine Ports weiterleiten
   (z. B. 10 Versuche in 5 Minuten, Ablauf nach 30 Tagen) und **DoS-Schutz** einschalten.
 - Systemsteuerung → **Externer Zugriff → QuickConnect** ausschalten, falls nicht benötigt.
 - Systemsteuerung → **Sicherheit → Firewall** aktivieren: erlauben aus dem eigenen Netz
-  (z. B. 192.168.1.0/24) alles, aus dem Internet nur 8443 und 8444, sonst verweigern.
+  (z. B. 192.168.178.0/24 bei einer FRITZ!Box) alles, aus dem Internet nur 8443 und 8444, sonst verweigern.
 - DSM-Konten mit Zwei-Faktor-Anmeldung, Standardkonto `admin` deaktiviert, DSM und
   Container Manager aktuell halten.
 
@@ -60,9 +60,32 @@ In der Compose-Datei ergänzen und das Projekt neu erstellen:
       - PM_ORIGIN=http://192.168.1.10:8080,https://firma.synology.me:8443
 ```
 
-Für „Passwort vergessen“ und Einladungen per E-Mail zusätzlich das Postfach eintragen
-(`SMTP_HOST`, `SMTP_PORT`, `SMTP_BENUTZER`, `SMTP_PASSWORT`, `SMTP_ABSENDER`). Ohne Postfach
-zeigt die Benutzerverwaltung den Einladungslink zum Weitergeben an.
+## 6. E-Mail-Versand (Einladungen, „Passwort vergessen“)
+Das Programm verschickt E-Mails über ein bestehendes Postfach, am besten ein eigenes wie
+`ausschreibung@firma.at` oder das Büropostfach. Die Angaben sind dieselben wie im Mailprogramm
+(Postausgangsserver). In der Compose-Datei unter `environment:` des Dienstes `ausschreibung` ergänzen:
+
+```yaml
+      - SMTP_HOST=smtp.example.at
+      - SMTP_PORT=465
+      - SMTP_BENUTZER=office@firma.at
+      - SMTP_PASSWORT=HIER-MAILPASSWORT
+      - SMTP_ABSENDER=Firma GmbH <office@firma.at>
+```
+
+- `SMTP_PORT`: 465 = SSL/TLS, 587 = STARTTLS. Wie im Mailprogramm unter „Postausgang“.
+- `SMTP_ABSENDER` muss zum Postfach passen, sonst lehnen viele Anbieter ab.
+- Microsoft 365: `smtp.office365.com`, Port 587; „Authentifiziertes SMTP“ muss für das Postfach erlaubt sein.
+- Gmail: `smtp.gmail.com`, Port 465, als Passwort ein App-Passwort (nicht das Kontopasswort).
+- Das Passwort steht im Klartext in der Compose-Datei: ein eigenes Postfach nur für das Programm ist sicherer.
+- Sonderzeichen im Passwort: den ganzen Eintrag in einfache Anführungszeichen setzen,
+  z. B. `- 'SMTP_PASSWORT=ab$cd#12'`; ein `$` doppelt schreiben (`$$`).
+
+Danach im Container Manager das Projekt **Stoppen** → **Erstellen**. Prüfen: als Administrator
+**Verwalten → Benutzer** öffnen, unter „E-Mail-Versand“ steht „Eingerichtet“; **Testmail an mich**
+schickt eine Probe an die eigene Adresse. Bei einem Fehler zeigt das Programm die Meldung des Mailservers.
+
+Ohne Postfach zeigt die Benutzerverwaltung den Einladungslink zum Weitergeben an.
 
 `SECURE_COOKIES=1` ist nicht nötig: Über HTTPS setzt das Programm sichere Cookies selbst,
 im Büro funktioniert der Aufruf über `http://<NAS>:8090` weiterhin.

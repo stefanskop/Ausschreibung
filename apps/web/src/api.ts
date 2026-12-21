@@ -47,7 +47,12 @@ export interface Benutzer {
   aktiv: boolean;
   /** null = Systembenutzer (alle Mandanten) */
   mandantId: string | null;
+  /** Nur freigegebene Projekte sichtbar */
+  projekteBeschraenkt?: boolean;
+  /** Freigegebene Projekte mit Rolle je Projekt */
+  projektRechte?: Record<string, ProjektRolle>;
 }
+export type ProjektRolle = 'leser' | 'bearbeiter';
 export interface Mandant {
   id: string;
   name: string;
@@ -190,6 +195,9 @@ export const api = {
   benutzerAnlegen: (d: { email: string; name: string; rolle: Rolle; passwort?: string; mandantId?: string | null }) => post('/api/benutzer', d).then(json<Benutzer & { einladung?: PasswortEinladung }>),
   benutzerAendern: (id: string, d: Partial<{ name: string; rolle: Rolle; aktiv: boolean; passwort: string; mandantId: string | null }>) =>
     post(`/api/benutzer/${id}`, d, 'PATCH').then(json<Benutzer>),
+  mailTest: () => post('/api/mail/test', {}).then(json<{ gesendet: boolean; an: string }>),
+  benutzerProjekte: (id: string, beschraenkt: boolean, rechte: Record<string, ProjektRolle>) =>
+    post(`/api/benutzer/${id}/projekte`, { beschraenkt, rechte }, 'PUT').then(json<Benutzer>),
 
   /** Belegte Grundtext- und Positionsnummern der Standard-Leistungsbücher (für Z-Positionen gesperrt) */
   lbNummern: () => fetch('/api/leistungsbuecher/nummern').then(json<{ lbs: { id: string; lvCode?: string; vorhaben?: string }[]; nummern: string[] }>),

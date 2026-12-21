@@ -94,7 +94,7 @@ import { Bremse, istLokaleAdresse, VERTRAUTE_PROXYS } from './sicherheit.js';
 import { createHash } from 'node:crypto';
 import { tabelleAusXlsx } from '@ausschreibung/core/angebot-xlsx';
 import { VersionConflictError, PROJEKT_MODULE, type Bearbeiter, type StoredLv, type LvRepository, type ProjektModul, type Projekt, type ProjektRepository } from './repository.js';
-import { BenutzerService, darf, EingabeFehler, SESSION_COOKIE, SESSION_MAX_AGE, type Benutzer, type PasswortZweck, type Rolle } from './auth.js';
+import { BenutzerService, darf, EingabeFehler, PROJEKT_ROLLEN, ROLLEN, rolleImProjekt, type ProjektRolle, SESSION_COOKIE, SESSION_MAX_AGE, type Benutzer, type PasswortZweck, type Rolle } from './auth.js';
 import { EventHub } from './events.js';
 
 export interface AppOptions {
@@ -249,6 +249,24 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     return !m || d.mandantId === m;
   };
   const systemAdmin = (req: FastifyRequest) => darf(req.benutzer, 'admin') && !mandantVon(req);
+
+  // --- Rechte je Projekt ----------------------------------------------------
+  // Beschränkte Benutzer sehen nur freigegebene Projekte und deren LVs, mit der
+  // Rolle je Projekt (höchstens der eigenen). Leistungsbücher bleiben sichtbar;
+  // LVs ohne Projekt sehen sie nicht.
+  const mindestens = (r: Rolle | undefined, min: Rolle) => !!r && ROLLEN.indexOf(r) >= ROLLEN.indexOf(min);
+  const beschraenkt = (req: FastifyRequest) => !!req.benutzer?.projekteBeschraenkt && req.benutzer.rolle !== 'admin';
+  const siehtProjekt = (req: FastifyRequest, p: { id: string; mandantId?: string }) => sieht(req, p) && !!rolleImProjekt(req.benutzer, p.id);
+  const aendertProjekt = (req: FastifyRequest, p: { id: string; mandantId?: string }) => darfAendern(req, p) && mindestens(rolleImProjekt(req.benutzer, p.id), 'bearbeiter');
+  const siehtLv = (req: FastifyRequest, l: { art?: string; projektId?: string; mandantId?: string }) =>
+    sieht(req, l) && (l.art === 'leistungsbuch' || !!rolleImProjekt(req.benutzer, l.projektId));
+  const aendertLv = (req: FastifyRequest, l: { art?: string; projektId?: string; mandantId?: string }) =>
+    darfAendern(req, l) && (l.art === 'leistungsbuch' || mindestens(rolleImProjekt(req.benutzer, l.projektId), 'bearbeiter'));
+  /** Projekt-Leser: Daten ansehen und ausgeben, aber nichts anlegen oder ändern */
+  const nurLesend = (req: FastifyRequest, l: { art?: string; projektId?: string }) =>
+    l.art !== 'leistungsbuch' && !mindestens(rolleImProjekt(req.benutzer, l.projektId), 'bearbeiter');
+  const ohneLvRecht = (l: { art?: string }) =>
+    l.art === 'leistungsbuch' ? 'Dieses Leistungsbuch wird gemeinsam genutzt und kann nur gelesen werden.' : 'In diesem Projekt dürfen Sie nur lesen.';
 
   const setSession = (reply: FastifyReply, token: string) =>
     reply.setCookie(SESSION_COOKIE, token, { httpOnly: true, sameSite: cookieSameSite, path: '/', maxAge: SESSION_MAX_AGE, secure: secureCookies || cookieSameSite === 'none' || reply.request.protocol === 'https' });
@@ -468,6 +486,20 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     }
   };
 
+  /** Testmail an die eigene Adresse, um die SMTP-Einstellungen zu prüfen */
+  app.post('/api/mail/test', async (req, reply) => {
+    if (!erlaubt(req, reply, 'admin')) return;
+    if (!mailer) return reply.code(501).send({ fehler: 'Der E-Mail-Versand ist nicht eingerichtet (SMTP_HOST fehlt in der Compose-Datei).' });
+    if (!req.benutzer?.email) return reply.code(400).send({ fehler: 'Ihr Konto hat keine E-Mail-Adresse.' });
+    try {
+      await mailer.senden(req.benutzer.email, 'Testmail aus dem Ausschreibungsprogramm',
+        `Guten Tag ${req.benutzer.name},\n\nder E-Mail-Versand des Ausschreibungsprogramms funktioniert.\nEinladungen und „Passwort vergessen“ werden ab jetzt per E-Mail verschickt.\n`);
+      return { gesendet: true, an: req.benutzer.email };
+    } catch (e) {
+      return reply.code(502).send({ fehler: `Die E-Mail konnte nicht gesendet werden: ${(e as Error).message}` });
+    }
+  });
+
   app.post<{ Body: { alt?: string; neu?: string } }>('/api/ich/passwort', async (req, reply) => {
     if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
     if (!req.benutzer || req.benutzer.id === EINZELPLATZ.id) return reply.code(401).send({ fehler: 'Nicht angemeldet' });
@@ -631,13 +663,41 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     },
   );
 
+  /** Rechte je Projekt: Beschränkung ein/aus und freigegebene Projekte mit Rolle */
+  app.put<{ Params: { id: string }; Body: { beschraenkt?: boolean; rechte?: Record<string, ProjektRolle> } }>('/api/benutzer/:id/projekte', async (req, reply) => {
+    if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
+    if (!erlaubt(req, reply, 'admin')) return;
+    const ziel = await users.get(req.params.id);
+    if (!ziel || (mandantVon(req) && ziel.mandantId !== mandantVon(req))) return reply.code(404).send({ fehler: 'Benutzer nicht gefunden' });
+    const rechte = req.body?.rechte ?? {};
+    if (typeof rechte !== 'object' || Array.isArray(rechte)) return reply.code(400).send({ fehler: 'Ungültige Projektfreigaben' });
+    for (const [projektId, rolle] of Object.entries(rechte)) {
+      if (!PROJEKT_ROLLEN.includes(rolle)) return reply.code(400).send({ fehler: 'Unbekannte Rolle im Projekt' });
+      const p = projekte ? await projekte.get(projektId).catch(() => undefined) : undefined;
+      if (!p || !sieht(req, p) || (ziel.mandantId && p.mandantId !== ziel.mandantId)) return reply.code(400).send({ fehler: 'Unbekanntes Projekt in den Freigaben' });
+    }
+    try {
+      return await users.projektRechteSetzen(ziel.id, !!req.body?.beschraenkt, rechte);
+    } catch (e) {
+      if (e instanceof EingabeFehler) return reply.code(400).send({ fehler: e.message });
+      throw e;
+    }
+  });
+
+  /** Wer ein Projekt anlegt, darf es auch bearbeiten, auch wenn er auf freigegebene Projekte beschränkt ist */
+  const eigenesProjektFreigeben = async (req: FastifyRequest, projektId: string) => {
+    if (!users || !req.benutzer || !beschraenkt(req)) return;
+    await users.projektRechtGeben(req.benutzer.id, projektId, 'bearbeiter');
+    req.benutzer.projektRechte = { ...req.benutzer.projektRechte, [projektId]: 'bearbeiter' };
+  };
+
   // --- Leistungsverzeichnisse ---------------------------------------------
   app.get<{ Querystring: { art?: string; projekt?: string; externeId?: string } }>('/api/lvs', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
     const liste = req.query.art === 'leistungsbuch'
       ? await repo.list({ art: 'leistungsbuch', externeId: req.query.externeId })
       : await repo.list({ ohneLeistungsbuecher: true, projektId: req.query.projekt, externeId: req.query.externeId });
-    return liste.filter((l) => sieht(req, l));
+    return liste.filter((l) => siehtLv(req, l));
   });
 
   /**
@@ -667,7 +727,7 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
   /** Angebotsbuch: alle sichtbaren LVs mit Angebotsdaten (Unternehmerseite) */
   const angebotsbuch = async (req: FastifyRequest): Promise<AngebotsbuchEintrag[]> => {
     const out: AngebotsbuchEintrag[] = [];
-    for (const l of (await repo.list({ ohneLeistungsbuecher: true })).filter((x) => sieht(req, x))) {
+    for (const l of (await repo.list({ ohneLeistungsbuecher: true })).filter((x) => siehtLv(req, x))) {
       const s = await repo.get(l.id).catch(() => undefined);
       const e = s?.lv.angebot ? angebotsbuchEintrag(s.lv, zusammenstellung(s.lv).gesamtpreisNetto) : undefined;
       if (e) out.push(e);
@@ -695,7 +755,7 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
   /** Haftbriefverwaltung: Haftbriefe aller sichtbaren LVs */
   const haftbriefe = async (req: FastifyRequest): Promise<HaftbriefEintrag[]> => {
     const lvs = [];
-    for (const l of (await repo.list({ ohneLeistungsbuecher: true })).filter((x) => sieht(req, x))) {
+    for (const l of (await repo.list({ ohneLeistungsbuecher: true })).filter((x) => siehtLv(req, x))) {
       const s = await repo.get(l.id).catch(() => undefined);
       const h = s?.lv.abrechnung?.haftbriefe ?? [];
       if (h.length) lvs.push({ id: s!.lv.id, lvCode: s!.lv.kenndaten.lvCode, bezeichnung: s!.lv.kenndaten.lvBezeichnung, vorhaben: s!.lv.kenndaten.vorhaben, projektId: s!.lv.projektId, haftbriefe: h });
@@ -717,8 +777,8 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
   /** Projekt laden und Sichtbarkeit prüfen (sonst 404) */
   const projektLaden = async (req: FastifyRequest, reply: FastifyReply, id: string, schreiben = false) => {
     const p = await projekte!.get(id);
-    if (!p || !sieht(req, p)) { reply.code(404).send({ fehler: 'Projekt nicht gefunden' }); return undefined; }
-    if (schreiben && !darfAendern(req, p)) { reply.code(403).send({ fehler: 'Dafür fehlt Ihnen die Berechtigung.' }); return undefined; }
+    if (!p || !siehtProjekt(req, p)) { reply.code(404).send({ fehler: 'Projekt nicht gefunden' }); return undefined; }
+    if (schreiben && !aendertProjekt(req, p)) { reply.code(403).send({ fehler: 'In diesem Projekt dürfen Sie nur lesen.' }); return undefined; }
     return p;
   };
   /** Mandant für neue Daten: Systemadministratoren dürfen ihn wählen, sonst der eigene */
@@ -742,7 +802,7 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     if (!erlaubt(req, reply, 'leser')) return;
     // Projektmodule (Bautagebuch, Partner, Konto) nicht in der Liste mitschicken
     const ext = req.query.externeId;
-    return projekte ? (await projekte.list()).filter((p) => sieht(req, p) && (ext === undefined || p.externeId === ext)).map((p) => {
+    return projekte ? (await projekte.list()).filter((p) => siehtProjekt(req, p) && (ext === undefined || p.externeId === ext)).map((p) => {
       const kurz: Record<string, unknown> = { ...p };
       for (const m of PROJEKT_MODULE) delete kurz[m];
       return kurz;
@@ -755,7 +815,9 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     const f = projektPruefen(req.body);
     if (f) return reply.code(400).send({ fehler: f });
     const mandantId = await mandantFuerNeu(req, req.body?.mandantId);
-    return reply.code(201).send(await projekte.save({ id: newId('p'), erstelltAm: new Date().toISOString(), ...sauber(req.body), ...(mandantId ? { mandantId } : {}) }));
+    const neu = await projekte.save({ id: newId('p'), erstelltAm: new Date().toISOString(), ...sauber(req.body), ...(mandantId ? { mandantId } : {}) });
+    await eigenesProjektFreigeben(req, neu.id);
+    return reply.code(201).send(neu);
   });
 
   /** Projekt zu einer externen Kennung anlegen oder aktualisieren (für verbundene Programme, idempotent) */
@@ -763,9 +825,9 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
     if (!erlaubt(req, reply, 'bearbeiter')) return;
     const ext = req.params.externeId.trim();
-    const vorhanden = (await projekte.list()).find((p) => p.externeId === ext && sieht(req, p));
+    const vorhanden = (await projekte.list()).find((p) => p.externeId === ext && siehtProjekt(req, p));
     if (vorhanden) {
-      if (!darfAendern(req, vorhanden)) return reply.code(403).send({ fehler: 'Dafür fehlt Ihnen die Berechtigung.' });
+      if (!aendertProjekt(req, vorhanden)) return reply.code(403).send({ fehler: 'Dafür fehlt Ihnen die Berechtigung.' });
       const merged = { ...vorhanden, ...Object.fromEntries(Object.entries(req.body ?? {}).filter(([, v]) => v !== undefined && v !== '')) };
       const s = sauber({ ...merged, externeId: ext });
       const geaendert = (['nummer', 'name', 'bauherr', 'ort', 'beschreibung'] as const).some((k) => s[k] !== vorhanden[k]);
@@ -774,7 +836,9 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     const f = projektPruefen(req.body);
     if (f) return reply.code(400).send({ fehler: f });
     const mandantId = await mandantFuerNeu(req, req.body?.mandantId);
-    return reply.code(201).send(await projekte.save({ id: newId('p'), erstelltAm: new Date().toISOString(), ...sauber({ ...req.body, externeId: ext }), ...(mandantId ? { mandantId } : {}) }));
+    const neu = await projekte.save({ id: newId('p'), erstelltAm: new Date().toISOString(), ...sauber({ ...req.body, externeId: ext }), ...(mandantId ? { mandantId } : {}) });
+    await eigenesProjektFreigeben(req, neu.id);
+    return reply.code(201).send(neu);
   });
 
   app.patch<{ Params: { id: string }; Body: ProjektDaten }>('/api/projekte/:id', async (req, reply) => {
@@ -848,7 +912,7 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     if (!erlaubt(req, reply, 'leser')) return;
     if (!projekte) return [];
     const gesehen = new Map<string, Partner & { projekt: string }>();
-    for (const kurz of (await projekte.list()).filter((x) => sieht(req, x))) {
+    for (const kurz of (await projekte.list()).filter((x) => siehtProjekt(req, x))) {
       const p = await projekte.get(kurz.id);
       for (const pa of p?.partner?.partner ?? []) {
         const key = `${(pa.firma ?? '').trim().toLowerCase()}|${(pa.ansprechpartner ?? '').trim().toLowerCase()}|${(pa.email ?? '').trim().toLowerCase()}`;
@@ -876,7 +940,9 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     if (!projekte) return reply.code(501).send({ fehler: 'Projekte sind nicht verfügbar.' });
     if (!erlaubt(req, reply, 'bearbeiter')) return;
     if (!(await projektLaden(req, reply, req.params.id, true))) return;
-    return reply.code((await projekte.remove(req.params.id)) ? 204 : 404).send();
+    const ok = await projekte.remove(req.params.id);
+    if (ok) await users?.projektEntfernt(req.params.id);
+    return reply.code(ok ? 204 : 404).send();
   });
 
   /** Alle LVs (ohne Leistungsbücher) vollständig laden, optional eines Projekts */
@@ -937,7 +1003,7 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
   app.get('/api/kosten/vorlagen', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
     if (!projekte) return [];
-    return (await projekte.list()).filter((p) => sieht(req, p) && p.kostenplan?.eintraege.length).map((p) => {
+    return (await projekte.list()).filter((p) => siehtProjekt(req, p) && p.kostenplan?.eintraege.length).map((p) => {
       const summen = kostenplanSummen(p.kostenplan!);
       return { projektId: p.id, name: [p.nummer, p.name].filter(Boolean).join(' '), stufe: p.kostenplan!.stufe, bgf: p.kostenplan!.bgf, summen, anteile: kostenAnteile(summen) };
     });
@@ -991,7 +1057,7 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
   const projektAusAnfrage = async (req: FastifyRequest, id: string | undefined): Promise<Projekt | undefined> => {
     if (!id || !projekte) return undefined;
     const p = await projekte.get(id);
-    return p && darfAendern(req, p) ? p : undefined;
+    return p && aendertProjekt(req, p) ? p : undefined;
   };
   /** Ordnet ein neues LV dem Projekt und Mandanten zu */
   const zuordnen = async (req: FastifyRequest, lv: Leistungsverzeichnis, projektId: string | undefined) => {
@@ -1007,11 +1073,12 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     if (stammId) {
       // Neues Projekt mit den Grundeinstellungen eines Stammprojekts
       const stamm = await repo.get(stammId).catch(() => undefined);
-      if (!stamm || !sieht(req, stamm.lv)) return reply.code(404).send({ fehler: 'Stammprojekt nicht gefunden' });
+      if (!stamm || !siehtLv(req, stamm.lv)) return reply.code(404).send({ fehler: 'Stammprojekt nicht gefunden' });
       lv = lvAusStamm(stamm.lv, { ...init, art });
     } else if (art === 'angebots-lv') lv.art = art;
     if (externeId?.trim()) lv.externeId = externeId.trim();
     await zuordnen(req, lv, projektId);
+    if (!aendertLv(req, lv)) return reply.code(400).send({ fehler: 'Bitte das LV einem Ihrer Projekte zuordnen.' });
     return reply.code(201).send(await repo.save(lv, undefined, bearbeiter(req)));
   });
 
@@ -1024,6 +1091,7 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
       if (hinweise.length) reply.header('X-Hinweise', encodeURIComponent(hinweise.join(' | ')));
       if (req.query.externeId?.trim()) lv.externeId = req.query.externeId.trim();
       await zuordnen(req, lv, req.query.projekt);
+      if (!aendertLv(req, lv)) return reply.code(400).send({ fehler: 'Bitte das LV einem Ihrer Projekte zuordnen.' });
       const stored = await repo.save(lv, undefined, bearbeiter(req));
       // „antwort=kurz“: nur Kopfdaten zurück – große Leistungsbücher (10 MB+) nicht noch einmal als JSON übertragen
       if (req.query.antwort === 'kurz') return reply.code(201).send({ ...stored, lv: { id: lv.id, art: lv.art, kenndaten: lv.kenndaten }, statistik: statistik(lv) });
@@ -1037,8 +1105,8 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
   /** LV laden und Sichtbarkeit prüfen; `schreiben` verlangt zusätzlich Schreibrecht im Mandanten */
   const laden = async (id: string, reply: FastifyReply, req?: FastifyRequest, schreiben = false) => {
     const s = await repo.get(id).catch(() => undefined);
-    if (!s || (req && !sieht(req, s.lv))) { reply.code(404).send({ fehler: 'LV nicht gefunden' }); return undefined; }
-    if (schreiben && req && !darfAendern(req, s.lv)) { reply.code(403).send({ fehler: 'Dieses Leistungsbuch wird gemeinsam genutzt und kann nur gelesen werden.' }); return undefined; }
+    if (!s || (req && !siehtLv(req, s.lv))) { reply.code(404).send({ fehler: 'LV nicht gefunden' }); return undefined; }
+    if (schreiben && req && !aendertLv(req, s.lv)) { reply.code(403).send({ fehler: ohneLvRecht(s.lv) }); return undefined; }
     return s;
   };
 
@@ -1055,12 +1123,18 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
       if (!lv || lv.id !== req.params.id) return reply.code(400).send({ fehler: 'LV-ID passt nicht' });
       const alt = await repo.get(lv.id).catch(() => undefined);
       if (alt) {
-        if (!sieht(req, alt.lv)) return reply.code(404).send({ fehler: 'LV nicht gefunden' });
-        if (!darfAendern(req, alt.lv)) return reply.code(403).send({ fehler: 'Dieses Leistungsbuch wird gemeinsam genutzt und kann nur gelesen werden.' });
+        if (!siehtLv(req, alt.lv)) return reply.code(404).send({ fehler: 'LV nicht gefunden' });
+        if (!aendertLv(req, alt.lv)) return reply.code(403).send({ fehler: ohneLvRecht(alt.lv) });
         // Mandant und Projekt-Mandant ändert nur der Server
         lv.mandantId = alt.lv.mandantId;
       } else {
         lv.mandantId = mandantVon(req);
+      }
+      // In ein anderes Projekt nur verschieben, wenn man dort bearbeiten darf
+      if ((lv.projektId ?? undefined) !== (alt?.lv.projektId ?? undefined) || !alt) {
+        const ziel = lv.projektId && projekte ? await projekte.get(lv.projektId).catch(() => undefined) : undefined;
+        if (lv.projektId && (ziel ? !aendertProjekt(req, ziel) : beschraenkt(req))) return reply.code(403).send({ fehler: 'In diesem Projekt dürfen Sie nicht bearbeiten.' });
+        if (!aendertLv(req, lv)) return reply.code(403).send({ fehler: 'Bitte das LV einem Ihrer Projekte zuordnen.' });
       }
       try {
         const s = await repo.save(lv, version, bearbeiter(req));
@@ -1270,6 +1344,7 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     if (!fibuDatei) return reply.code(404).send({ fehler: 'Keine FIBU-Sammeldatei eingerichtet.' });
     const s = await laden(req.params.id, reply, req);
     if (!s) return;
+    if (nurLesend(req, s.lv)) return reply.code(403).send({ fehler: 'In diesem Projekt dürfen Sie nur lesen.' });
     const b = req.body ?? {};
     const rnr = typeof b.rechnungsnummer === 'string' ? b.rechnungsnummer.trim().slice(0, 20) : '';
     if (!rnr) return reply.code(400).send({ fehler: 'Für den FIBU-Export ist eine Rechnungsnummer nötig.' });
@@ -1339,6 +1414,7 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     if (!erlaubt(req, reply, 'bearbeiter')) return;
     const s = await laden(req.params.id, reply, req);
     if (!s) return;
+    if (nurLesend(req, s.lv)) return reply.code(403).send({ fehler: 'In diesem Projekt dürfen Sie nur lesen.' });
     const bez = req.body?.bezeichnung?.trim().slice(0, 80);
     if (!bez) return reply.code(400).send({ fehler: 'Bitte eine Bezeichnung für die Version eingeben.' });
     if ((await versionenVon(s.lv.id)).some((v) => v.bezeichnung.toLowerCase() === bez.toLowerCase())) return reply.code(409).send({ fehler: `Die Bezeichnung „${bez}“ ist für dieses Projekt bereits vergeben.` });
@@ -1364,6 +1440,7 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     if (!erlaubt(req, reply, 'bearbeiter')) return;
     const s = await laden(req.params.id, reply, req);
     if (!s) return;
+    if (nurLesend(req, s.lv)) return reply.code(403).send({ fehler: 'In diesem Projekt dürfen Sie nur lesen.' });
     const v = (await stamm.get('lvversion', req.params.vid)) as LvVersion | undefined;
     if (!v || v.lvId !== s.lv.id) return reply.code(404).send({ fehler: 'Version nicht gefunden' });
     const lv = structuredClone(v.lv);
@@ -1575,7 +1652,7 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
       const ziel = await laden(req.params.id, reply, req, true);
       if (!ziel) return;
       const lb = await repo.get(req.body?.lbId).catch(() => undefined);
-      if (!lb || !sieht(req, lb.lv) || lb.lv.id === ziel.lv.id) return reply.code(404).send({ fehler: 'Vorlage nicht gefunden' });
+      if (!lb || !siehtLv(req, lb.lv) || lb.lv.id === ziel.lv.id) return reply.code(404).send({ fehler: 'Vorlage nicht gefunden' });
       const ergebnis = uebernehmeAusLeistungsbuch(ziel.lv, lb.lv, req.body.auswahl ?? [], req.body.optionen ?? {});
       try {
         const s = await repo.save(ziel.lv, req.body.version ?? ziel.version, bearbeiter(req));
