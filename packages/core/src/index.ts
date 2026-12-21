@@ -24,6 +24,8 @@ export * from './mengenermittlung.js';
 export * from './ausmass-lv.js';
 export * from './bim/ifc.js';
 export * from './bim/zuordnung.js';
+export * from './bim/elementzuordnung.js';
+export * from './bim/modellabrechnung.js';
 export * from './abrechnung.js';
 export * from './kostensplit.js';
 export * from './kalkulation.js';

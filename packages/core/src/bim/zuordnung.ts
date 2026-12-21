@@ -36,6 +36,14 @@ export interface BimRegel {
   gruppierung: BimGruppierung;
   /** Ziel: Ausmaß dieser Rechnung statt Mengenermittlung des LV */
   rechnungId?: string;
+  /** Regel aus einer Bauelementzuordnung (alle Regeln mit derselben zuordnungId gehören zusammen) */
+  element?: {
+    zuordnungId: string; bauelementId: string; name: string; einheit: string;
+    /** Faktor der Zuordnung (ohne den Mengenfaktor der Position) */
+    faktor?: string;
+    /** Die Position wurde von dieser Zuordnung angelegt */
+    angelegt?: boolean;
+  };
 }
 
 /** Im LV gespeicherte BIM-Daten (die Bauteile liegen getrennt am Server) */
@@ -84,12 +92,19 @@ export function bimMengeVorschlag(arten: MengenInfo[], einheit: string | undefin
   return arten.find((a) => a.art === art)?.name;
 }
 
+/** Faktor für die Verwendung in einem Produkt: zusammengesetzte Ansätze in Klammern */
+export function faktorAnsatz(faktor?: string): string | undefined {
+  const f = faktor?.trim();
+  return f && /[+\-−/]/.test(f) ? `(${f})` : f || undefined;
+}
+
 const zahlText = (x: number) => (Math.round(x * 1000) / 1000).toFixed(3).replace('.', ',');
 
 /** Ausmaßzeilen einer Regel */
 export function bimRegelZeilen(modell: BimModell, r: BimRegel): AusmassZeile[] {
   const els = bimFiltern(modell.elemente, r.filter).filter((e) => e.mengen[r.menge]);
-  const f = r.faktor?.trim() ? `*${r.faktor.trim()}` : '';
+  const fa = faktorAnsatz(r.faktor);
+  const f = fa ? `*${fa}` : '';
   const zeile = (text: string, wert: number): AusmassZeile => ({ id: newId('am'), text, formel: `${zahlText(wert)}${f}`, bim: r.id });
   const wert = (e: BimElement) => e.mengen[r.menge]!.wert;
   if (r.gruppierung === 'element') {

@@ -39,6 +39,10 @@ export interface AufmassblattZeile extends AusmassZeile {
   lz?: string;
   /** ÖNORM A 2063:2021 – Abrechnungs-ID (UUID) der Zeile, bleibt über alle Phasen gleich */
   abrechnungsId?: string;
+  /** Aus dem 3D-Modell übernommen: GlobalId des Bauteils */
+  bimBauteil?: string;
+  /** Aus dem 3D-Modell übernommen: abgerechneter Anteil des Bauteils in Prozent (ohne Angabe 100) */
+  bimAnteil?: string;
   /** Vom Prüfer ergänzte Zeile (A 2063: Korrekturart „Ergänzt“) */
   ergaenzt?: boolean;
 }

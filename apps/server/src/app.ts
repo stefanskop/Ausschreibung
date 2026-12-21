@@ -1202,6 +1202,25 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     return bimModellInfo(m);
   });
 
+  /** Kopiert die BIM-Modelle eines LV in ein daraus erstelltes LV (eigene IDs, damit jedes LV seine Modelle behält) */
+  const bimMitnehmen = async (vonLvId: string, lv: Leistungsverzeichnis): Promise<() => Promise<void>> => {
+    if (!lv.bim?.modelle.length) return async () => undefined;
+    const kopien: { m: BimModell; netz?: BimNetz }[] = [];
+    const neueId = new Map<string, string>();
+    for (const info of lv.bim.modelle) {
+      const m = await bim?.laden(vonLvId, info.id).catch(() => undefined);
+      if (!m) continue;
+      const netz = await bim!.netz(vonLvId, info.id).catch(() => undefined);
+      neueId.set(info.id, newId('bim'));
+      kopien.push({ m: { ...m, id: neueId.get(info.id)! }, netz: netz ? (JSON.parse(netz) as BimNetz) : undefined });
+    }
+    lv.bim = {
+      modelle: lv.bim.modelle.filter((i) => neueId.has(i.id)).map((i) => ({ ...i, id: neueId.get(i.id)! })),
+      regeln: lv.bim.regeln.filter((r) => neueId.has(r.modellId)).map((r) => ({ ...r, modellId: neueId.get(r.modellId)! })),
+    };
+    return async () => { for (const k of kopien) await bim!.speichern(lv.id, k.m, k.netz); };
+  };
+
   const bimLaden = async (req: FastifyRequest<{ Params: { id: string; mid: string } }>, reply: FastifyReply) => {
     if (!bim) { reply.code(501).send({ fehler: 'BIM ist nicht verfügbar.' }); return undefined; }
     if (!erlaubt(req, reply, 'leser')) return undefined;
@@ -1642,7 +1661,9 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     try {
       if (s.lv.art !== 'ausschreibungs-lv') return reply.code(400).send({ fehler: 'Ein Auftrags-LV kann nur aus einem Ausschreibungs-LV erstellt werden.' });
       const lv = auftragsLv(s.lv, req.body?.bieterId || undefined, { lgs: req.body?.lgs });
+      const modelleAblegen = await bimMitnehmen(s.lv.id, lv);
       const gespeichert = await repo.save(lv, undefined, bearbeiter(req));
+      await modelleAblegen();
       const bieter = s.lv.vergabe?.bieter.find((b) => b.id === req.body?.bieterId);
       const projekt = lv.projektId && projekte ? await projekte.get(lv.projektId).catch(() => undefined) : undefined;
       melden('auftrag.erteilt', {
@@ -1676,7 +1697,11 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
       return reply.code(409).send({ fehler: 'Für diese Vergabeeinheit gibt es bereits ein Ausschreibungs-LV.' });
     }
     try {
-      return reply.code(201).send(await repo.save(vergabeeinheitLv(s.lv, req.params.eid), undefined, bearbeiter(req)));
+      const lv = vergabeeinheitLv(s.lv, req.params.eid);
+      const modelleAblegen = await bimMitnehmen(s.lv.id, lv);
+      const gespeichert = await repo.save(lv, undefined, bearbeiter(req));
+      await modelleAblegen();
+      return reply.code(201).send(gespeichert);
     } catch (e) {
       return reply.code(400).send({ fehler: (e as Error).message });
     }

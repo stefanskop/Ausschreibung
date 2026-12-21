@@ -1082,3 +1082,8 @@ body.spalte-ziehen, body.spalte-ziehen * { cursor: col-resize !important; user-s
 .projektwahl { position: relative; }
 .projektwahl summary { cursor: pointer; }
 .projektwahl[open] > div { padding: 2px 0; }
+
+/* Bauelemente und Abrechnung im 3D-Modell */
+.bim-bereiche { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.bim-teile { margin: 0 0 10px; padding-left: 18px; columns: 2; }
+.bim-offen { margin: 14px 0 0; }

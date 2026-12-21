@@ -165,6 +165,12 @@ export interface BauelementTeil {
   faktor: string;
   /** Optional: Kalkulation der Position */
   kalkulation?: PositionsKalkulation;
+  /** Gliederung der Position im Quell-LV, damit sie im neuen LV wieder in ihrer Leistungsgruppe steht */
+  herkunft?: {
+    lg: string; lgUeberschrift?: string;
+    ulg: string; ulgUeberschrift?: string;
+    gt: string; grundtext?: Grundtextnummer['grundtext'];
+  };
 }
 
 export interface Bauelement {
@@ -381,7 +387,11 @@ export function bauelementAusLv(lv: Leistungsverzeichnis, positionIds: string[],
     const p = structuredClone(k.pos);
     delete p.mengenermittlung; delete p.topMengen; delete p.nachtrag; prognosenLoeschen(p);
     const kalk = lv.kalkulation?.positionen[k.pos.id];
-    teile.push({ position: { ...p, menge: undefined }, faktor: fromScaled(divRound(toScaled(k.pos.menge ?? '1', 4) * 10000n, menge), 4), ...(kalk ? { kalkulation: structuredClone(kalk) } : {}) });
+    const herkunft: BauelementTeil['herkunft'] = {
+      lg: k.lg.nr, lgUeberschrift: k.lg.ueberschrift, ulg: k.ulg.nr, ulgUeberschrift: k.ulg.ueberschrift,
+      gt: k.gt.nr, grundtext: structuredClone(k.gt.grundtext),
+    };
+    teile.push({ herkunft, position: { ...p, menge: undefined }, faktor: fromScaled(divRound(toScaled(k.pos.menge ?? '1', 4) * 10000n, menge), 4), ...(kalk ? { kalkulation: structuredClone(kalk) } : {}) });
   }
   if (!teile.length) throw new Error('Bitte Positionen mit Einheit auswählen.');
   return { id: newId('be'), name: d.name, einheit: d.einheit, teile };

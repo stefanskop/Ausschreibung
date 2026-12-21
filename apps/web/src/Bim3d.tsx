@@ -9,10 +9,14 @@ interface Props {
   filterAktiv: boolean;
   /** Bauteile mit Zuordnung zu einer Position */
   zugeordnet: Set<string>;
-  ausgewaehlt?: string;
-  onWahl: (gid: string | undefined) => void;
+  ausgewaehlt: ReadonlySet<string>;
+  /** Klick auf ein Bauteil; mehrfach = mit Strg, Umschalt oder Befehlstaste */
+  onWahl: (gid: string | undefined, mehrfach: boolean) => void;
+  /** Abgerechneter Anteil je Bauteil in Prozent (nur im Auftrags-LV) */
+  abgerechnet?: ReadonlyMap<string, number>;
 }
 
+type Farbmodus = 'filter' | 'zuordnung' | 'abrechnung';
 type Three = typeof import('three');
 interface Szene {
   three: Three;
@@ -36,15 +40,17 @@ const KLASSEN_FARBE: Record<string, [number, number, number]> = {
 const GRUND: [number, number, number] = [0.8, 0.8, 0.8];
 const FILTER: [number, number, number] = [0.96, 0.55, 0.15];
 const ZUGEORDNET: [number, number, number] = [0.35, 0.7, 0.45];
+const ABGERECHNET: [number, number, number] = [0.2, 0.55, 0.85];
+const TEILWEISE: [number, number, number] = [0.98, 0.8, 0.25];
 const WAHL: [number, number, number] = [0.85, 0.12, 0.12];
 const BLASS: [number, number, number] = [0.93, 0.93, 0.94];
 
 /** 3D-Ansicht des IFC-Modells (Dreiecksnetz vom Server); Klick wählt ein Bauteil */
-export function Bim3d({ lvId, modellId, hervorgehoben, filterAktiv, zugeordnet, ausgewaehlt, onWahl }: Props) {
+export function Bim3d({ lvId, modellId, hervorgehoben, filterAktiv, zugeordnet, ausgewaehlt, onWahl, abgerechnet }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const szeneRef = useRef<Szene | null>(null);
   const [status, setStatus] = useState<string | null>('Lade 3D-Modell …');
-  const [farbmodus, setFarbmodus] = useState<'filter' | 'zuordnung'>('filter');
+  const [farbmodus, setFarbmodus] = useState<Farbmodus>(abgerechnet ? 'abrechnung' : 'filter');
   const wahlRef = useRef(onWahl);
   wahlRef.current = onWahl;
 
@@ -117,7 +123,7 @@ export function Bim3d({ lvId, modellId, hervorgehoben, filterAktiv, zugeordnet, 
         ray.setFromCamera(new three.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1), kamera);
         const treffer = ray.intersectObject(mesh)[0];
         const ti = treffer?.face ? punktTeil[treffer.face.a] : -1;
-        wahlRef.current(ti !== undefined && ti >= 0 ? netz.teile[ti]!.gid : undefined);
+        wahlRef.current(ti !== undefined && ti >= 0 ? netz.teile[ti]!.gid : undefined, e.ctrlKey || e.shiftKey || e.metaKey);
       };
       renderer.domElement.addEventListener('pointerdown', unten);
       renderer.domElement.addEventListener('pointerup', oben);
@@ -150,25 +156,27 @@ export function Bim3d({ lvId, modellId, hervorgehoben, filterAktiv, zugeordnet, 
     netz.teile.forEach((t) => {
       let f = KLASSEN_FARBE[t.klasse.replace(/(StandardCase|ElementedCase)$/, '')] ?? GRUND;
       if (farbmodus === 'zuordnung') f = zugeordnet.has(t.gid) ? ZUGEORDNET : BLASS;
+      else if (farbmodus === 'abrechnung') { const a = abgerechnet?.get(t.gid) ?? 0; f = a >= 100 ? ABGERECHNET : a > 0 ? TEILWEISE : BLASS; }
       else if (filterAktiv) f = hervorgehoben.has(t.gid) ? FILTER : BLASS;
-      if (t.gid === ausgewaehlt) f = WAHL;
+      if (ausgewaehlt.has(t.gid)) f = WAHL;
       for (let i = t.von; i < t.von + t.anzahl; i++) { const p = netz.dreiecke[i]! * 3; farben[p] = f[0]; farben[p + 1] = f[1]; farben[p + 2] = f[2]; }
     });
     (s.mesh.geometry.getAttribute('color') as import('three').BufferAttribute).needsUpdate = true;
     s.zeichnen();
-  }, [status, hervorgehoben, filterAktiv, zugeordnet, ausgewaehlt, farbmodus]);
+  }, [status, hervorgehoben, filterAktiv, zugeordnet, ausgewaehlt, farbmodus, abgerechnet]);
 
   return (
     <div className="bim3d">
       <div className="bim3d-leiste">
         <label className="inline small">Färben nach
-          <select value={farbmodus} onChange={(e) => setFarbmodus(e.target.value as 'filter' | 'zuordnung')}>
+          <select value={farbmodus} onChange={(e) => setFarbmodus(e.target.value as Farbmodus)}>
             <option value="filter">Filter (orange)</option>
             <option value="zuordnung">Zuordnung zu Positionen (grün)</option>
+            {abgerechnet && <option value="abrechnung">Abrechnung (blau fertig, gelb teilweise)</option>}
           </select>
         </label>
         <span className="spacer" />
-        <span className="muted small">Ziehen: drehen · rechte Maustaste: verschieben · Rad: zoomen · Klick: Bauteil wählen</span>
+        <span className="muted small">Ziehen: drehen · rechte Maustaste: verschieben · Rad: zoomen · Klick: Bauteil wählen · Strg+Klick: mehrere</span>
         <button className="btn small" onClick={() => szeneRef.current?.zuruecksetzen()}>Gesamtansicht</button>
       </div>
       <div ref={ref} className="bim3d-flaeche">{status && <p className="muted bim3d-status">{status}</p>}</div>
