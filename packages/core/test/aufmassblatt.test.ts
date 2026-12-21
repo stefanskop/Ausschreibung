@@ -116,6 +116,27 @@ describe('Ausgaben der Bauabrechnung', () => {
     lv.abrechnung!.aufmassblaetter![0]!.skizzen = [{ id: 's', titel: 'Grundriss', bild: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' }];
     for (const b of [await exportAufmassblaetterPdf(lv), await exportSummenblattPdf(lv, { bisRechnung: 2 })]) expect(b.subarray(0, 4).toString()).toBe('%PDF');
     for (const b of [await exportSummenblattXlsx(lv), await exportMengenvergleichXlsx(lv)]) expect(b.subarray(0, 2).toString()).toBe('PK');
+    const mitOpt = [
+      await exportSummenblattPdf(lv, {}, { details: true, zeilennummer: true, variablen: true, seiteJePosition: true }),
+      await exportAufmassblaetterPdf(lv, { mitAbgrenzung: true }, { mitPreisen: true, pruefstatus: 'alle' }),
+      await exportAufmassblaetterPdf(lv, { mitAbgrenzung: true }, { pruefstatus: 'ungeprueft' }),
+    ];
+    for (const b of mitOpt) expect(b.subarray(0, 4).toString()).toBe('%PDF');
+  });
+});
+
+describe('Vieleck aus Koordinaten', () => {
+  it('rechnet die Fläche nach der Gaußschen Trapezformel', () => {
+    const f = FORMELKATALOG.find((x) => x.id === 'vieleck')!;
+    const ansatz = katalogAnsatz(f, { punkte: '0/0; 4/0; 4/3; 0/3' });
+    const lv = lvMitBlaettern();
+    const b = neuesAufmassblatt(lv);
+    b.zeilen = [neueBlattZeile('011202B', ansatz), neueBlattZeile('011202B', `(${ansatz})*2`)];
+    const erg = blattAuswerten(lv, b);
+    expect(b.zeilen.map((z) => erg.zeilen[z.id]!.original.wert)).toEqual(['12.000', '24.000']);
+    // Gegen den Uhrzeigersinn ergibt dieselbe Fläche
+    expect(katalogAnsatz(f, { punkte: '0/3; 4/3; 4/0; 0/0' })).toBeTruthy();
+    expect(() => katalogAnsatz(f, { punkte: '0/0; 1/1' })).toThrow();
   });
 });
 

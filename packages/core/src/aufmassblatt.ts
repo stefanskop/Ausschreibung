@@ -432,10 +432,31 @@ export const FORMELKATALOG: KatalogFormel[] = [
   { id: 'kuenette', name: 'Künette mit Böschung', gruppe: 'Erdbau', parameter: [{ name: 'b', text: 'Sohlbreite' }, { name: 't', text: 'Tiefe' }, { name: 'n', text: 'Böschungsneigung 1:n' }, { name: 'l', text: 'Länge' }], ansatz: '({b}+{n}*{t})*{t}*{l}' },
   { id: 'baugrube', name: 'Baugrube mit Böschung (allseitig)', gruppe: 'Erdbau', parameter: [{ name: 'l', text: 'Sohllänge' }, { name: 'b', text: 'Sohlbreite' }, { name: 't', text: 'Tiefe' }, { name: 'n', text: 'Böschungsneigung 1:n' }], ansatz: '{t}/6*({l}*{b}+({l}+2*{n}*{t})*({b}+2*{n}*{t})+4*({l}+{n}*{t})*({b}+{n}*{t}))' },
   { id: 'mittelflaechen', name: 'Mittel aus zwei Querprofilen', gruppe: 'Erdbau', parameter: [{ name: 'A1', text: 'Querprofil 1' }, { name: 'A2', text: 'Querprofil 2' }, { name: 'l', text: 'Abstand' }], ansatz: '({A1}+{A2})/2*{l}' },
+  { id: 'vieleck', name: 'Vieleck aus Koordinaten (@120)', gruppe: 'Fläche', parameter: [{ name: 'punkte', text: 'Eckpunkte x/y; x/y; …' }], ansatz: '{punkte}' },
 ];
+
+/**
+ * Fläche eines Vielecks aus Eckpunkten („0/0; 4/0; 4/3; 0/3“) als nachvollziehbarer Ansatz nach der Gaußschen
+ * Trapezformel, z.B. „(0*0-4*0+4*3-4*0+4*3-0*3+0*0-0*3)/2“; die Umlaufrichtung wird so gewählt, dass die Fläche positiv ist.
+ */
+export function vieleckAnsatz(punkte: string): string {
+  const p = punkte.split(/[;\n]+/).map((t) => t.trim()).filter(Boolean).map((t) => {
+    const [x, y] = t.split(/\s*[/|]\s*|\s+/).map((v) => v.trim().replace(',', '.'));
+    if (x === undefined || y === undefined || !/^-?\d+(\.\d+)?$/.test(x) || !/^-?\d+(\.\d+)?$/.test(y)) throw new Error(`Eckpunkt „${t}“ ist ungültig (Format x/y)`);
+    return [x, y] as [string, string];
+  });
+  if (p.length < 3) throw new Error('Mindestens drei Eckpunkte angeben');
+  if (p.length > 99) throw new Error('Höchstens 99 Eckpunkte');
+  const flaeche2 = p.reduce((s, [x, y], i) => { const [x2, y2] = p[(i + 1) % p.length]!; return s + Number(x) * Number(y2) - Number(x2) * Number(y); }, 0);
+  if (flaeche2 < 0) p.reverse();
+  const k = (v: string) => (v.startsWith('-') ? `(${v.replace('.', ',')})` : v.replace('.', ','));
+  const glieder = p.map(([x, y], i) => { const [x2, y2] = p[(i + 1) % p.length]!; return `${k(x)}*${k(y2)}-${k(x2)}*${k(y)}`; });
+  return `(${glieder.join('+')})/2`;
+}
 
 /** Setzt Maße in eine Katalogformel ein, z.B. Rechteck l=4,5 b=3 → „4,5*3“ */
 export function katalogAnsatz(f: KatalogFormel, werte: Record<string, string>): string {
+  if (f.id === 'vieleck') { if (!werte.punkte?.trim()) throw new Error('Eckpunkte fehlen'); return vieleckAnsatz(werte.punkte); }
   return f.ansatz.replace(/\{(\w+)\}/g, (_, n: string) => {
     const w = (werte[n] ?? '').trim();
     if (!w) throw new Error(`${f.parameter.find((p) => p.name === n)?.text ?? n} fehlt`);

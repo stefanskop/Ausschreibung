@@ -162,6 +162,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   const [onlvExport, setOnlvExport] = useState(false);
   const [projektdatenOffen, setProjektdatenOffen] = useState<false | true | 'allgemein' | 'kenndaten'>(false);
   const [sbDruck, setSbDruck] = useState(false);
+  const [amblDruck, setAmblDruck] = useState(false);
   const [massenRechnen, setMassenRechnen] = useState(false);
   const [umrechnen, setUmrechnen] = useState<null | 'prozent' | 'waehrung'>(null);
   const [umProtokoll, setUmProtokoll] = useState(false);
@@ -584,7 +585,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       ein('verzeichnis', 'Aufmaßblattverzeichnis', zeige('abrechnung', 'verzeichnis'), ansicht === 'abrechnung' && abrAnsicht === 'verzeichnis'),
       ein('blaetter', 'AMBL bearbeiten', zeige('abrechnung', 'blaetter'), ansicht === 'abrechnung' && abrAnsicht === 'blaetter'),
       ein('korrigieren', 'AMBL korrigieren', zeige('abrechnung', 'verzeichnis'), false, 'Im Aufmaßblattverzeichnis das Blatt wählen und mit F3 zur Korrektur öffnen'),
-      ein('ambl-druck', 'AMBL drucken', drucken('aufmassblaetter-pdf')),
+      ein('ambl-druck', 'AMBL drucken', () => setAmblDruck(true), false, 'Blätter eingrenzen, Prüfstatus und Preise wählen'),
       ein('summenblatt', 'Summenblatt drucken', () => setSbDruck(true)),
       ein('rechnung-druck', 'Rechnung drucken', () => setRechnungDruck(true), false, 'Rechnung mit Druckoptionen, als E-Rechnung oder ÖNORM-Datenträger'),
       ein('rechnungen', 'Rechnungen, Regie, Nachträge', zeige('abrechnung', 'rechnungen'), ansicht === 'abrechnung' && (abrAnsicht ?? 'rechnungen') === 'rechnungen'),
@@ -938,6 +939,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       {projektdatenOffen && <Projektdaten start={projektdatenOffen === true ? undefined : projektdatenOffen} lv={lv} schreibrecht={schreibrecht} projekte={projekte} mutate={mutate} onClose={() => setProjektdatenOffen(false)} />}
       {massenRechnen && <MassenRechnenDialog lv={lv} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onClose={() => setMassenRechnen(false)} />}
       {sbDruck && <SummenblattDruckDialog lv={lv} dirty={dirty} onClose={() => setSbDruck(false)} />}
+      {amblDruck && <SummenblattDruckDialog art="ambl" lv={lv} dirty={dirty} onClose={() => setAmblDruck(false)} />}
       {onlvExport && <OnlvExportDialog lv={lv} dirty={dirty} onClose={() => setOnlvExport(false)} />}
       {gruppierungOffen && <GruppierungDialog lv={lv} schreibrecht={schreibrecht} mutate={mutate} onClose={() => setGruppierungOffen(false)} />}
       {psDruck && <PreisspiegelDruckDialog lv={lv} dirty={dirty} onClose={() => setPsDruck(false)} />}
