@@ -12,6 +12,7 @@ import { allePositionen } from './lv-ops.js';
 import { newId, prognoseVon, type Leistungsverzeichnis, type Position, type PrognoseNr } from './model.js';
 import { betrag, divRound, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
 import { beteiligterSchreiben } from './beteiligte.js';
+import type { VertieftePruefung } from './vertiefte-pruefung.js';
 import type { ZuschlagNachlass } from './rechnungswesen.js';
 import { child, childElements, childText, type XmlElement } from './xml/tree.js';
 
@@ -135,6 +136,8 @@ export interface Vergabe {
   vermerk?: Vergabevermerk;
   /** Teilvergabe: Leistungsgruppe → gewählter Bieter ('' = nicht vergeben) */
   teilvergabe?: Record<string, string>;
+  /** Vertiefte Angebotsprüfung je Bieter: Aufklärung, Antworten, Beurteilung */
+  vertiefte?: Record<string, VertieftePruefung>;
   /** Erforderliche Eingaben beim Erfassen der Bieterpreise */
   eingaben?: ErforderlicheEingaben;
 }

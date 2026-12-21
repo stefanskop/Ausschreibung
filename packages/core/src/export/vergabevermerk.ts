@@ -25,6 +25,7 @@ import { beteiligterKurz, beteiligterLesen } from '../beteiligte.js';
 import type { Leistungsverzeichnis } from '../model.js';
 import { formatDecimal } from '../util/decimal.js';
 import { leereVergabe, MENGENBASEN, preisspiegel } from '../vergabe.js';
+import { BEURTEILUNGEN, GESAMTPREIS, vertieftePruefungStand } from '../vertiefte-pruefung.js';
 import { teilvergabe } from '../teilvergabe.js';
 import { bestbieter } from '../wertung.js';
 import { pdfAusDefinition } from './pdf.js';
@@ -147,6 +148,31 @@ export function vergabevermerkInhalt(lv: Leistungsverzeichnis): VermerkInhalt {
     tabelle: { kopf: ['Bieter', 'Ergebnis der Prüfung'], zeilen: pruefung, rechts: [], breiten: [2, 5] },
     text: `Auffällig sind Einheitspreise, die mehr als ${formatDecimal(ps.grenzeProzent, 0)} % vom Median aller Angebote abweichen oder 0 sind; sie wurden auf Plausibilität geprüft.`,
   });
+
+  for (const b of ps.bieter) {
+    const p = v.vertiefte?.[b.bieterId];
+    const st = vertieftePruefungStand(lv, b.bieterId);
+    if (!p || !st?.punkte.length) continue;
+    abschnitte.push({
+      titel: `Vertiefte Angebotsprüfung ${b.name}`,
+      felder: [
+        ['Aufklärung verlangt am', [datum(p.aufklaerungAm), p.antwortBis && `Frist bis ${datum(p.antwortBis)}`].filter(Boolean).join(', ')],
+        ['Antwort eingelangt am', datum(p.antwortAm)],
+        ['Ergebnis', p.ergebnis === 'in-ordnung' ? 'Preise nachvollziehbar, Angebot bleibt in der Wertung' : p.ergebnis === 'ausscheiden' ? 'Preise nicht nachvollziehbar, Angebot auszuscheiden' : 'offen'],
+        ['Begründung', p.begruendung ?? ''],
+        ...(p.geprueftVon ? [['Geprüft von', p.geprueftVon] as [string, string]] : []),
+      ],
+      tabelle: {
+        kopf: ['Position', 'Preis', 'Grund der Prüfung', 'Antwort des Bieters', 'Beurteilung'],
+        zeilen: st.punkte.map((x) => [
+          x.schluessel === GESAMTPREIS ? 'Gesamtpreis' : `${x.schluessel} ${x.stichwort}`.trim(), eur(x.ep), x.grund, x.antwort ?? '',
+          [x.beurteilung ? BEURTEILUNGEN[x.beurteilung] : 'offen', x.anmerkung].filter(Boolean).join(': '),
+        ]),
+        rechts: [1],
+        breiten: [2, 1.2, 1.8, 2.6, 2],
+      },
+    });
+  }
 
   const reihung = [...ps.bieter].sort((a, b) => (a.rang ?? 999) - (b.rang ?? 999));
   abschnitte.push({

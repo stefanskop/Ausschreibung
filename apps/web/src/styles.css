@@ -1073,3 +1073,12 @@ body.spalte-ziehen, body.spalte-ziehen * { cursor: col-resize !important; user-s
 .projekt-rechte h3 { margin: 0 0 6px; }
 .projekt-rechte .row { gap: 6px; align-items: center; margin: 4px 0; }
 .projekt-rechte table { display: block; max-height: 320px; overflow: auto; margin: 6px 0; }
+
+/* Vertiefte Angebotsprüfung, Vergabeeinheiten, Preisspeicher */
+.aufklaerung td { vertical-align: top; }
+.aufklaerung textarea { width: 100%; min-width: 180px; }
+.vergabeeinheiten .ve-lgs { margin: 10px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; columns: 2; }
+.vergabeeinheiten .ve-lgs h4 { column-span: all; margin: 0 0 6px; }
+.projektwahl { position: relative; }
+.projektwahl summary { cursor: pointer; }
+.projektwahl[open] > div { padding: 2px 0; }

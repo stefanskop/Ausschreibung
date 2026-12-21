@@ -79,6 +79,7 @@ import { csvZeilen, lvAusCsv, lvAusXlsx, zeilenAusXlsx } from '@ausschreibung/co
 import { datanormLesen, datanormText, preislisteAusZeilen, type K3Satz, type Preisliste, type StammdatenArt } from '@ausschreibung/core';
 import type { Preisindex, PreisspeicherEinstellung } from '@ausschreibung/core';
 import { STAMMDATEN_ARTEN, type StammdatenDokument, type StammdatenRepository } from './stammdaten-repository.js';
+import { exportAufklaerungDocx, exportAufklaerungPdf } from '@ausschreibung/core/export/aufklaerung';
 import { exportOeffnungsprotokollDocx, exportOeffnungsprotokollPdf, exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibung/core/export/vergabevermerk';
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
 import { exportTarifrechnungPdf, exportTarifStatistikXlsx } from '@ausschreibung/core/export/kontrahenten';
@@ -1701,7 +1702,7 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     },
   );
 
-  app.get<{ Params: { id: string; format: string }; Querystring: { preise?: string; kurz?: string; nr?: string; stichtag?: string } }>(
+  app.get<{ Params: { id: string; format: string }; Querystring: { preise?: string; kurz?: string; nr?: string; stichtag?: string; bieter?: string } }>(
     '/api/lvs/:id/export/:format',
     async (req, reply) => {
       if (!erlaubt(req, reply, 'leser')) return;
@@ -1860,6 +1861,18 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
           }
         case 'leistungsmeldung-xlsx':
           return send(await exportLeistungsmeldungXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Leistungsmeldung');
+        case 'aufklaerung-pdf':
+        case 'aufklaerung-docx': {
+          const bieterId = req.query.bieter ?? '';
+          const name = `Aufklärung ${lv.vergabe?.bieter.find((b) => b.id === bieterId)?.name ?? ''}`.trim();
+          try {
+            return req.params.format.toLowerCase() === 'aufklaerung-pdf'
+              ? send(await exportAufklaerungPdf(lv, bieterId), 'application/pdf', 'pdf', name)
+              : send(await exportAufklaerungDocx(lv, bieterId), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx', name);
+          } catch (e) {
+            return reply.code(400).send({ fehler: (e as Error).message });
+          }
+        }
         case 'vergabevermerk-pdf':
           return send(await exportVergabevermerkPdf(lv), 'application/pdf', 'pdf', 'Vergabevermerk');
         case 'oeffnungsprotokoll-pdf':

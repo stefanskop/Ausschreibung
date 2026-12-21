@@ -24,7 +24,7 @@ export function lvAusStamm(stamm: Leistungsverzeichnis, init: { lvCode?: string;
   lv.kopfbereiche = s.kopfbereiche;
   for (const k of ['schutz', 'zweitsprache', 'stoffgruppen', 'gruppierung'] as const) if (s[k] !== undefined) (lv as unknown as Record<string, unknown>)[k] = s[k];
   if (s.vergabe) {
-    const { bieter: _bi, angebote: _a, vorschlagBieterId: _vb, bewertungen: _bw, vermerk, ...rest } = s.vergabe;
+    const { bieter: _bi, angebote: _a, vorschlagBieterId: _vb, bewertungen: _bw, teilvergabe: _tv, vertiefte: _vt, vermerk, ...rest } = s.vergabe;
     lv.vergabe = { ...rest, bieter: [], angebote: [], ...(vermerk?.verfahren ? { vermerk: { verfahren: vermerk.verfahren } } : {}) };
   }
   if (s.abrechnung) {

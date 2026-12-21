@@ -18,6 +18,7 @@ export * from './positionsarten.js';
 export * from './zusammenfuehren.js';
 export * from './vergabe.js';
 export * from './teilvergabe.js';
+export * from './vertiefte-pruefung.js';
 export * from './vergabeeinheiten.js';
 export * from './mengenermittlung.js';
 export * from './ausmass-lv.js';
