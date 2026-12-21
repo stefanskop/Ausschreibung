@@ -52,9 +52,14 @@ export interface Mandant {
   id: string;
   name: string;
 }
+/** Link zum Festlegen des Passworts; gesendet = per E-Mail verschickt */
+export interface PasswortEinladung { link: string; gesendet: boolean }
+
 export interface AuthStatus {
   anmeldungAktiv: boolean;
   einrichtungNoetig: boolean;
+  /** E-Mail-Versand eingerichtet („Passwort vergessen“) */
+  mailAktiv?: boolean;
   benutzer: Benutzer | null;
   /** Verbundenes Projektmanagement (für die Anmeldung im eingebetteten Betrieb) */
   pm?: { origin: string; origins?: string[] } | null;
@@ -158,6 +163,11 @@ export const api = {
   einrichten: (d: { email: string; name: string; passwort: string }) => post('/api/auth/einrichten', d).then(json<Benutzer>),
   anmelden: (email: string, passwort: string) => post('/api/auth/anmelden', { email, passwort }).then(json<Benutzer>),
   abmelden: () => post('/api/auth/abmelden').then(json),
+  passwortAendern: (alt: string, neu: string) => post('/api/ich/passwort', { alt, neu }).then(json),
+  passwortVergessen: (email: string) => post('/api/auth/passwort-vergessen', { email }).then(json),
+  passwortLink: (token: string) => fetch(`/api/auth/passwort-link/${encodeURIComponent(token)}`).then(json<{ name: string; email: string; zweck: 'einladung' | 'zuruecksetzen' }>),
+  passwortUeberLink: (token: string, passwort: string) => post('/api/auth/passwort-link', { token, passwort }).then(json<Benutzer>),
+  benutzerPasswortLink: (id: string) => post(`/api/benutzer/${id}/passwort-link`).then(json<PasswortEinladung>),
   pmAnmelden: (token: string) => post('/api/auth/pm', { token }).then(json<Benutzer>),
   pmFirmen: () => fetch('/api/pm/firmen').then(json<PmFirma[]>),
   projektExtern: (externeId: string, d: ProjektDaten) => post(`/api/projekte/extern/${encodeURIComponent(externeId)}`, d, 'PUT').then(json<Projekt>),
@@ -177,7 +187,7 @@ export const api = {
   mandantAnlegen: (name: string) => post('/api/mandanten', { name }).then(json<Mandant>),
   mandantAendern: (id: string, name: string) => post(`/api/mandanten/${id}`, { name }, 'PATCH').then(json<Mandant>),
   mandantEntfernen: (id: string) => fetch(`/api/mandanten/${id}`, { method: 'DELETE' }).then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).fehler ?? `Fehler ${r.status}`); }),
-  benutzerAnlegen: (d: { email: string; name: string; rolle: Rolle; passwort: string; mandantId?: string | null }) => post('/api/benutzer', d).then(json<Benutzer>),
+  benutzerAnlegen: (d: { email: string; name: string; rolle: Rolle; passwort?: string; mandantId?: string | null }) => post('/api/benutzer', d).then(json<Benutzer & { einladung?: PasswortEinladung }>),
   benutzerAendern: (id: string, d: Partial<{ name: string; rolle: Rolle; aktiv: boolean; passwort: string; mandantId: string | null }>) =>
     post(`/api/benutzer/${id}`, d, 'PATCH').then(json<Benutzer>),
 

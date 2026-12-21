@@ -7,6 +7,7 @@ import { FileBimRepository, PgBimRepository, type BimRepository } from './bim-re
 import { FileStammdatenRepository, PgStammdatenRepository, type StammdatenRepository } from './stammdaten-repository.js';
 import { FileWebhookRepository, PgWebhookRepository, type WebhookRepository } from './webhooks.js';
 import { PmVerbindung } from './pm.js';
+import { mailerAusUmgebung } from './mail.js';
 import { FileLvRepository, FileProjektRepository, type LvRepository, type ProjektRepository } from './repository.js';
 
 const port = Number(process.env.PORT ?? 3000);
@@ -59,7 +60,7 @@ if (process.env.EINZELPLATZ === '1') {
 const pm = process.env.PM_URL ? new PmVerbindung(process.env.PM_URL, process.env.PM_ORIGIN ?? process.env.PM_URL) : undefined;
 const sameSite = (['strict', 'lax', 'none'] as const).find((s) => s === process.env.COOKIE_SAMESITE);
 
-const app = await buildApp({ repo, projekte, bim, webhooks, stammdaten, pm, cookieSameSite: sameSite, einbettenErlaubt: process.env.EINBETTEN_ERLAUBT, benutzer, webDir, fibuDatei: resolve(process.env.FIBU_DATEI ?? join(dataDir, 'fibu', 'Rechnungen.xml')), logger: true, secureCookies: process.env.SECURE_COOKIES === '1' });
+const app = await buildApp({ mailer: mailerAusUmgebung(), oeffentlicheUrl: process.env.OEFFENTLICHE_URL, repo, projekte, bim, webhooks, stammdaten, pm, cookieSameSite: sameSite, einbettenErlaubt: process.env.EINBETTEN_ERLAUBT, benutzer, webDir, fibuDatei: resolve(process.env.FIBU_DATEI ?? join(dataDir, 'fibu', 'Rechnungen.xml')), logger: true, secureCookies: process.env.SECURE_COOKIES === '1' });
 await app.listen({ port, host });
 
 /**

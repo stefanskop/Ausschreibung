@@ -30,6 +30,12 @@ export interface Mandant {
   name: string;
 }
 
+export type PasswortZweck = 'einladung' | 'zuruecksetzen';
+
+export function pruefeNeuesPasswort(pw: unknown): void {
+  if (typeof pw !== 'string' || pw.length < 8) throw new EingabeFehler('Das Passwort muss mindestens 8 Zeichen haben.');
+}
+
 export function darf(b: Benutzer | undefined, mindestens: Rolle): boolean {
   return !!b && b.aktiv && ROLLEN.indexOf(b.rolle) >= ROLLEN.indexOf(mindestens);
 }
@@ -154,6 +160,57 @@ export class BenutzerService {
     ]);
     const { passwort_hash: _, ...benutzer } = row;
     return { token, benutzer };
+  }
+
+  // --- Passwort selbst festlegen, ändern und zurücksetzen ------------------
+
+  /** Eigenes Passwort ändern: das bisherige muss stimmen; andere Sitzungen werden beendet */
+  async passwortAendern(id: string, alt: string, neu: string, behalteToken?: string): Promise<void> {
+    const [row] = await this.db.query<{ passwort_hash: string }>(`SELECT passwort_hash FROM benutzer WHERE id = $1`, [id]);
+    if (!row || !(await pruefePasswort(String(alt ?? ''), row.passwort_hash))) throw new EingabeFehler('Das bisherige Passwort ist falsch.');
+    pruefeNeuesPasswort(neu);
+    await this.db.query(`UPDATE benutzer SET passwort_hash = $1 WHERE id = $2`, [await hashPasswort(neu), id]);
+    await this.db.query(`DELETE FROM sitzungen WHERE benutzer_id = $1 AND token_hash <> $2`, [id, behalteToken ? sha256(behalteToken) : '']);
+    await this.db.query(`DELETE FROM passwort_links WHERE benutzer_id = $1`, [id]);
+  }
+
+  /** Einmal-Link anlegen (Einladung: 7 Tage, Zurücksetzen: 2 Stunden); ältere Links des Benutzers verfallen */
+  async passwortLinkAnlegen(benutzerId: string, zweck: PasswortZweck): Promise<string> {
+    const token = randomBytes(32).toString('base64url');
+    const stunden = zweck === 'einladung' ? 7 * 24 : 2;
+    await this.db.query(`DELETE FROM passwort_links WHERE benutzer_id = $1 OR ablauf < now()`, [benutzerId]);
+    await this.db.query(`INSERT INTO passwort_links (token_hash, benutzer_id, zweck, ablauf) VALUES ($1, $2, $3, now() + interval '${stunden} hours')`, [sha256(token), benutzerId, zweck]);
+    return token;
+  }
+
+  /** Zum Link gehörender, aktiver Benutzer (oder undefined, wenn ungültig oder abgelaufen) */
+  async passwortLink(token: string): Promise<{ benutzer: Benutzer; zweck: PasswortZweck } | undefined> {
+    if (!token) return undefined;
+    const [r] = await this.db.query<Benutzer & { zweck: PasswortZweck }>(
+      `SELECT b.id, b.email, b.name, b.rolle, b.aktiv, b.mandant_id AS "mandantId", l.zweck FROM passwort_links l JOIN benutzer b ON b.id = l.benutzer_id
+        WHERE l.token_hash = $1 AND l.ablauf > now() AND b.aktiv`,
+      [sha256(String(token))],
+    );
+    if (!r) return undefined;
+    const { zweck, ...benutzer } = r;
+    return { benutzer, zweck };
+  }
+
+  /** Passwort über den Link setzen, alle Sitzungen beenden und neu anmelden */
+  async passwortUeberLink(token: string, neu: string): Promise<{ token: string; benutzer: Benutzer }> {
+    const l = await this.passwortLink(token);
+    if (!l) throw new EingabeFehler('Der Link ist ungültig oder abgelaufen. Bitte fordern Sie einen neuen an.');
+    pruefeNeuesPasswort(neu);
+    await this.db.query(`UPDATE benutzer SET passwort_hash = $1 WHERE id = $2`, [await hashPasswort(neu), l.benutzer.id]);
+    await this.db.query(`DELETE FROM passwort_links WHERE benutzer_id = $1`, [l.benutzer.id]);
+    await this.db.query(`DELETE FROM sitzungen WHERE benutzer_id = $1`, [l.benutzer.id]);
+    const s = await this.anmelden(l.benutzer.email, neu);
+    return s!;
+  }
+
+  async perEmail(email: string): Promise<Benutzer | undefined> {
+    const [b] = await this.db.query<Benutzer>(`SELECT id, email, name, rolle, aktiv, mandant_id AS "mandantId" FROM benutzer WHERE email = $1`, [String(email ?? '').trim().toLowerCase()]);
+    return b;
   }
 
   async ausSitzung(token: string | undefined): Promise<Benutzer | undefined> {

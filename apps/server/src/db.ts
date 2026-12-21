@@ -175,6 +175,13 @@ const MIGRATIONS: string[] = [
      PRIMARY KEY (art, id)
    );`,
   `ALTER TABLE bim_modelle ADD COLUMN netz TEXT;`,
+  // Einmal-Links zum Festlegen bzw. Zurücksetzen des Passworts (nur als Hash gespeichert)
+  `CREATE TABLE passwort_links (
+     token_hash TEXT PRIMARY KEY,
+     benutzer_id TEXT NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
+     zweck TEXT NOT NULL,
+     ablauf TIMESTAMPTZ NOT NULL
+   );`,
 ];
 
 async function migrate(db: Db): Promise<void> {

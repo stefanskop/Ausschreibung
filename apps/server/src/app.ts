@@ -89,14 +89,19 @@ import type { BimRepository } from './bim-repository.js';
 import { EREIGNISSE, neuerWebhook, webhookPruefen, WebhookVersand, type Ereignis, type WebhookRepository } from './webhooks.js';
 import { apiDokumentation } from './openapi.js';
 import type { PmVerbindung } from './pm.js';
+import type { Mailer } from './mail.js';
 import { createHash } from 'node:crypto';
 import { tabelleAusXlsx } from '@ausschreibung/core/angebot-xlsx';
 import { VersionConflictError, PROJEKT_MODULE, type Bearbeiter, type StoredLv, type LvRepository, type ProjektModul, type Projekt, type ProjektRepository } from './repository.js';
-import { BenutzerService, darf, EingabeFehler, SESSION_COOKIE, SESSION_MAX_AGE, type Benutzer, type Rolle } from './auth.js';
+import { BenutzerService, darf, EingabeFehler, SESSION_COOKIE, SESSION_MAX_AGE, type Benutzer, type PasswortZweck, type Rolle } from './auth.js';
 import { EventHub } from './events.js';
 
 export interface AppOptions {
   repo: LvRepository;
+  /** E-Mail-Versand für Einladungen und „Passwort vergessen“ */
+  mailer?: Mailer;
+  /** Öffentliche Adresse des Programms für Links in E-Mails, z. B. https://firma.synology.me:8444 */
+  oeffentlicheUrl?: string;
   projekte?: ProjektRepository;
   /** Ablage der BIM-Modelle */
   bim?: BimRepository;
@@ -178,7 +183,7 @@ function projekteMitEreignissen(inner: ProjektRepository, melden: (e: Ereignis, 
 
 const EINZELPLATZ: Benutzer = { id: 'lokal', email: '', name: 'Lokal', rolle: 'admin', aktiv: true, mandantId: null };
 
-export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webhooks, webhookWartezeiten, einbettenErlaubt, pm, stammdaten, cookieSameSite = 'lax', benutzer: users, webDir, fibuDatei, logger = false, secureCookies = false }: AppOptions): Promise<FastifyInstance> {
+export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte: projektRepo, bim, webhooks, webhookWartezeiten, einbettenErlaubt, pm, stammdaten, cookieSameSite = 'lax', benutzer: users, webDir, fibuDatei, logger = false, secureCookies = false }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger, bodyLimit: 100 * 1024 * 1024 });
   const versand = webhooks ? new WebhookVersand(webhooks, { wartezeiten: webhookWartezeiten, log: (m) => app.log.warn(m) }) : undefined;
   app.decorate('webhookVersand', versand);
@@ -236,6 +241,8 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
   app.get('/api/auth/status', async (req) => ({
     anmeldungAktiv: !!users,
     einrichtungNoetig: users ? (await users.anzahl()) === 0 : false,
+    /** „Passwort vergessen“ ist nur mit eingerichtetem E-Mail-Versand möglich */
+    mailAktiv: !!users && !!mailer,
     benutzer: req.benutzer ?? null,
     /** Herkunft des Projektmanagements für die Anmeldung in der eingebetteten Oberfläche */
     pm: pm ? { origin: pm.origin, origins: pm.origins } : null,
@@ -387,6 +394,78 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     return { ok: true };
   });
 
+  // --- Passwort selbst festlegen, ändern und zurücksetzen ------------------
+  /** Link zum Festlegen des Passworts: öffentliche Adresse oder die Adresse dieser Anfrage */
+  const passwortUrl = (req: FastifyRequest, token: string) => {
+    // Hinter einem Reverse Proxy kennt der Browser die richtige Adresse (Origin), der Server oft nicht
+    const origin = typeof req.headers.origin === 'string' && /^https?:\/\/[^/]+$/.test(req.headers.origin) ? req.headers.origin : undefined;
+    const basis = (oeffentlicheUrl || origin || `${req.protocol}://${req.headers.host ?? 'localhost'}`).replace(/\/+$/, '');
+    return `${basis}/?passwort=${encodeURIComponent(token)}`;
+  };
+  const passwortMail = async (req: FastifyRequest, b: Benutzer, zweck: PasswortZweck, link: string) => {
+    if (!mailer) return false;
+    const text = zweck === 'einladung'
+      ? `Guten Tag ${b.name},\n\nfür Sie wurde ein Zugang zum Ausschreibungsprogramm angelegt (Anmeldung mit ${b.email}).\nBitte legen Sie über diesen Link Ihr Passwort fest (gültig 7 Tage):\n\n${link}\n`
+      : `Guten Tag ${b.name},\n\nüber diesen Link können Sie ein neues Passwort für das Ausschreibungsprogramm festlegen (gültig 2 Stunden):\n\n${link}\n\nFalls Sie das nicht angefordert haben, können Sie diese E-Mail ignorieren.\n`;
+    try {
+      await mailer.senden(b.email, zweck === 'einladung' ? 'Ihr Zugang zum Ausschreibungsprogramm' : 'Passwort zurücksetzen', text);
+      return true;
+    } catch (e) {
+      req.log.warn(`E-Mail an ${b.email} nicht gesendet: ${(e as Error).message}`);
+      return false;
+    }
+  };
+
+  app.post<{ Body: { alt?: string; neu?: string } }>('/api/ich/passwort', async (req, reply) => {
+    if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
+    if (!req.benutzer || req.benutzer.id === EINZELPLATZ.id) return reply.code(401).send({ fehler: 'Nicht angemeldet' });
+    try {
+      await users.passwortAendern(req.benutzer.id, req.body?.alt ?? '', req.body?.neu ?? '', req.cookies[SESSION_COOKIE]);
+      return { ok: true };
+    } catch (e) {
+      if (e instanceof EingabeFehler) return reply.code(400).send({ fehler: e.message });
+      throw e;
+    }
+  });
+
+  app.post<{ Body: { email?: string } }>('/api/auth/passwort-vergessen', async (req, reply) => {
+    if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
+    if (!mailer) return reply.code(501).send({ fehler: 'Der E-Mail-Versand ist nicht eingerichtet. Bitte wenden Sie sich an Ihren Administrator.' });
+    const b = await users.perEmail(req.body?.email ?? '');
+    // Immer dieselbe Antwort, damit nicht erkennbar ist, ob es die Adresse gibt
+    if (b?.aktiv) await passwortMail(req, b, 'zuruecksetzen', passwortUrl(req, await users.passwortLinkAnlegen(b.id, 'zuruecksetzen')));
+    return { ok: true };
+  });
+
+  app.get<{ Params: { token: string } }>('/api/auth/passwort-link/:token', async (req, reply) => {
+    const l = users && (await users.passwortLink(req.params.token));
+    if (!l) return reply.code(404).send({ fehler: 'Der Link ist ungültig oder abgelaufen. Bitte fordern Sie einen neuen an.' });
+    return { name: l.benutzer.name, email: l.benutzer.email, zweck: l.zweck };
+  });
+
+  app.post<{ Body: { token?: string; passwort?: string } }>('/api/auth/passwort-link', async (req, reply) => {
+    if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
+    try {
+      const s = await users.passwortUeberLink(req.body?.token ?? '', req.body?.passwort ?? '');
+      setSession(reply, s.token);
+      return s.benutzer;
+    } catch (e) {
+      if (e instanceof EingabeFehler) return reply.code(400).send({ fehler: e.message });
+      throw e;
+    }
+  });
+
+  /** Admin: Link zum Festlegen des Passworts erzeugen und – wenn möglich – per E-Mail senden */
+  app.post<{ Params: { id: string } }>('/api/benutzer/:id/passwort-link', async (req, reply) => {
+    if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
+    if (!erlaubt(req, reply, 'admin')) return;
+    const b = await users.get(req.params.id);
+    if (!b || (mandantVon(req) && b.mandantId !== mandantVon(req))) return reply.code(404).send({ fehler: 'Benutzer nicht gefunden' });
+    if (!b.aktiv) return reply.code(400).send({ fehler: 'Der Benutzer ist deaktiviert.' });
+    const link = passwortUrl(req, await users.passwortLinkAnlegen(b.id, 'einladung'));
+    return { link, gesendet: await passwortMail(req, b, 'einladung', link) };
+  });
+
   // --- Benutzerverwaltung (Admin) -----------------------------------------
   app.get('/api/benutzer', async (req, reply) => {
     if (!users) return [];
@@ -441,13 +520,18 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     }
   });
 
-  app.post<{ Body: { email: string; name: string; rolle: Rolle; passwort: string; mandantId?: string | null } }>('/api/benutzer', async (req, reply) => {
+  app.post<{ Body: { email: string; name: string; rolle: Rolle; passwort?: string; mandantId?: string | null } }>('/api/benutzer', async (req, reply) => {
     if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
     if (!erlaubt(req, reply, 'admin')) return;
     // Mandanten-Administratoren legen Benutzer nur im eigenen Mandanten an
     const mandantId = systemAdmin(req) ? req.body?.mandantId ?? null : mandantVon(req)!;
     try {
-      return reply.code(201).send(await users.anlegen({ ...req.body, mandantId }));
+      // Ohne Passwort: der Benutzer legt es selbst über einen Einladungslink fest
+      const ohnePasswort = !req.body?.passwort;
+      const b = await users.anlegen({ ...req.body, passwort: ohnePasswort ? randomUUID() + randomUUID() : req.body.passwort!, mandantId });
+      if (!ohnePasswort) return reply.code(201).send(b);
+      const link = passwortUrl(req, await users.passwortLinkAnlegen(b.id, 'einladung'));
+      return reply.code(201).send({ ...b, einladung: { link, gesendet: await passwortMail(req, b, 'einladung', link) } });
     } catch (e) {
       if (e instanceof EingabeFehler) return reply.code(400).send({ fehler: e.message });
       throw e;
@@ -459,9 +543,9 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
     async (req, reply) => {
       if (!users) return reply.code(400).send({ fehler: 'Benutzerverwaltung ist nicht aktiv.' });
       const selbst = req.benutzer?.id === req.params.id;
-      // Eigenes Passwort darf jeder ändern, alles andere nur Admins
       const nurPasswort = Object.keys(req.body ?? {}).every((k) => k === 'passwort');
-      if (!(selbst && nurPasswort) && !erlaubt(req, reply, 'admin')) return;
+      // Das eigene Passwort ändern Benutzer über /api/ich/passwort (mit dem bisherigen Passwort)
+      if (!erlaubt(req, reply, 'admin')) return;
       if (selbst && (req.body.rolle && req.body.rolle !== 'admin' || req.body.aktiv === false) && req.benutzer?.rolle === 'admin') {
         return reply.code(400).send({ fehler: 'Sie können sich nicht selbst die Administratorrechte entziehen.' });
       }

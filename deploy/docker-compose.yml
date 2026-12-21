@@ -36,6 +36,15 @@ services:
       # Adresse(n), unter der Sie das Projektmanagement im Browser öffnen (für das Einbetten als Reiter),
       # mehrere durch Komma getrennt, z.B. im Büro und über die eigene Domain
       - PM_ORIGIN=http://192.168.1.10:8080
+      # Aufruf über die eigene Webadresse (Reverse Proxy mit HTTPS, siehe docs/WEBADRESSE.md)
+      # - OEFFENTLICHE_URL=https://firma.synology.me:8444
+      # - SECURE_COOKIES=1
+      # E-Mail-Versand für Einladungen und „Passwort vergessen“ (Postfach wie im Projektmanagement)
+      # - SMTP_HOST=mail.example.at
+      # - SMTP_PORT=465
+      # - SMTP_BENUTZER=office@firma.at
+      # - SMTP_PASSWORT=HIER-MAILPASSWORT
+      # - SMTP_ABSENDER=Firma GmbH <office@firma.at>
       # Optional: eigener Administrator ohne Projektmanagement (nur beim ersten Start)
       # - ADMIN_EMAIL=office@firma.at
       # - ADMIN_PASSWORT=HIER-STARTPASSWORT-EINTRAGEN

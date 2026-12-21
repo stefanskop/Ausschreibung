@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, type Benutzer, type Mandant, type Rolle } from './api';
+import { api, type Benutzer, type Mandant, type PasswortEinladung, type Rolle } from './api';
 import { ROLLEN_TEXT, useBenutzer } from './App';
 
 export function Benutzerverwaltung() {
@@ -9,6 +9,8 @@ export function Benutzerverwaltung() {
   const [neu, setNeu] = useState({ email: '', name: '', rolle: 'bearbeiter' as Rolle, passwort: '', mandantId: '' });
   const [mandanten, setMandanten] = useState<Mandant[]>([]);
   const [neuerMandant, setNeuerMandant] = useState('');
+  // Zuletzt erzeugter Link zum Festlegen des Passworts (zum Weitergeben, falls keine Mail ging)
+  const [einladung, setEinladung] = useState<(PasswortEinladung & { name: string }) | null>(null);
   // Systemadministratoren (ohne Mandant) verwalten Mandanten und ordnen Benutzer zu
   const system = ich?.mandantId === null;
   const mandantName = (id: string | null) => (id ? mandanten.find((m) => m.id === id)?.name ?? '?' : 'alle (System)');
@@ -26,7 +28,11 @@ export function Benutzerverwaltung() {
 
   const anlegen = (e: FormEvent) => {
     e.preventDefault();
-    run(async () => { await api.benutzerAnlegen({ ...neu, mandantId: neu.mandantId || null }); setNeu({ email: '', name: '', rolle: 'bearbeiter', passwort: '', mandantId: neu.mandantId }); });
+    run(async () => {
+      const b = await api.benutzerAnlegen({ ...neu, passwort: neu.passwort || undefined, mandantId: neu.mandantId || null });
+      setEinladung(b.einladung ? { ...b.einladung, name: b.name } : null);
+      setNeu({ email: '', name: '', rolle: 'bearbeiter', passwort: '', mandantId: neu.mandantId });
+    });
   };
 
   return (
@@ -57,15 +63,25 @@ export function Benutzerverwaltung() {
                 {b.id !== ich?.id && (
                   <button className="btn small" onClick={() => run(() => api.benutzerAendern(b.id, { aktiv: !b.aktiv }))}>{b.aktiv ? 'Sperren' : 'Entsperren'}</button>
                 )}{' '}
-                <button className="btn small" onClick={() => {
-                  const pw = prompt(`Neues Passwort für ${b.name} (mind. 8 Zeichen)`);
-                  if (pw) run(() => api.benutzerAendern(b.id, { passwort: pw }));
-                }}>Passwort setzen</button>
+                {b.aktiv && b.id !== ich?.id && (
+                  <button className="btn small" title="Link, über den der Benutzer sein Passwort selbst festlegt (7 Tage gültig); wird per E-Mail gesendet, wenn der Versand eingerichtet ist"
+                    onClick={() => run(async () => setEinladung({ ...(await api.benutzerPasswortLink(b.id)), name: b.name }))}>Passwort-Link</button>
+                )}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
+      {einladung && (
+        <div className="hinweis-box">
+          <p>{einladung.gesendet ? `Der Link zum Festlegen des Passworts wurde an ${einladung.name} gesendet.` : `Bitte geben Sie ${einladung.name} diesen Link weiter (7 Tage gültig, E-Mail-Versand ist nicht eingerichtet):`}</p>
+          <div className="row">
+            <input className="mono" readOnly value={einladung.link} onFocus={(e) => e.target.select()} aria-label="Link zum Festlegen des Passworts" style={{ flex: 1 }} />
+            <button className="btn small" onClick={() => void navigator.clipboard?.writeText(einladung.link)}>Kopieren</button>
+            <button className="btn small" onClick={() => setEinladung(null)}>Schließen</button>
+          </div>
+        </div>
+      )}
       <h3>Neuer Benutzer</h3>
       <form className="inline-form" onSubmit={anlegen}>
         <input placeholder="Name" value={neu.name} onChange={(e) => setNeu({ ...neu, name: e.target.value })} required />
@@ -79,7 +95,7 @@ export function Benutzerverwaltung() {
             {mandanten.map((m) => <option key={m.id} value={m.id}>Mandant: {m.name}</option>)}
           </select>
         )}
-        <input placeholder="Startpasswort (mind. 8 Zeichen)" type="password" autoComplete="new-password" minLength={8} value={neu.passwort} onChange={(e) => setNeu({ ...neu, passwort: e.target.value })} required />
+        <input placeholder="Startpasswort (leer = legt der Benutzer selbst fest)" title="Leer lassen: der Benutzer erhält einen Link und legt sein Passwort selbst fest" type="password" autoComplete="new-password" minLength={8} value={neu.passwort} onChange={(e) => setNeu({ ...neu, passwort: e.target.value })} />
         <button className="btn primary" type="submit">Anlegen</button>
       </form>
       <p className="muted small">Leser: ansehen und exportieren · Bearbeiter: LVs anlegen, importieren und ändern · Administrator: zusätzlich Benutzerverwaltung</p>
