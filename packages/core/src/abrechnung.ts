@@ -40,6 +40,10 @@ export interface Rechnung {
   /** Laufende Nummer (1, 2, …) */
   nr: number;
   art: 'teil' | 'schluss';
+  /** Art der Teilrechnung laut ÖNORM A 2063 (Standard: Abschlagsrechnung) */
+  rechnungsart?: 'abschlag' | 'teilschluss' | 'regie';
+  /** Teilschlussrechnung: Nummer der zugehörigen Abschlagsrechnung und abgerechneter Bereich */
+  teilschluss?: { arnr?: number; vonPos?: string; bisPos?: string; lzVon?: string; lzBis?: string };
   datum?: string;
   /** Leistungsstichtag */
   leistungBis?: string;

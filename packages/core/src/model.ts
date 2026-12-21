@@ -207,6 +207,9 @@ export interface Leistungsverzeichnis {
   quelle?: {
     format: 'ONLV' | 'ONLB' | 'GAEB' | 'GAEB90' | 'XLSX' | 'NEU';
     dateiname?: string;
+    /** ONLV: LV-Art des Datenträgers (z. B. vertrags-lv) und deren Nummer (Zusatzangebot, Alternativangebot …) */
+    onlvArt?: string;
+    onlvArtNr?: string;
     namespace?: string;
     rootDeclarations?: Record<string, string>;
     programmsystem?: string;

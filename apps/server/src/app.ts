@@ -72,7 +72,7 @@ import { exportEbInterface, type EbPartei, type EbUeberschreibungen } from '@aus
 import { exportAngebotsbuchXlsx, exportControllingXlsx, exportNuPreisspiegelXlsx, exportStundenvorgabeXlsx, exportVorgabeLvPdf, exportVorgabescheinePdf, exportDeckungsbeitragXlsx } from '@ausschreibung/core/export/unternehmer';
 import { angebotsbuchEintrag, angebotsbuchTermine, haftbriefEintraege, haftbriefTermine, kalenderIcs, type AngebotsbuchEintrag, type HaftbriefEintrag } from '@ausschreibung/core';
 import { exportLvVergleichPdf, exportLvVergleichXlsx, exportNachtragshistoriePdf, exportTopsXlsx, exportUebersetzungXlsx, uebersetzungAusXlsx } from '@ausschreibung/core/export/werkzeuge';
-import { A2063_AKTUELL, istA2063Version, lbNummernVon, lvAusStamm, mengenbasisAus, datentraegerPruefen, exportOnre, lvAusOnre, lvInZweitsprache, onreLesen, teilLv } from '@ausschreibung/core';
+import { A2063_AKTUELL, istA2063Version, istOnlvArt, onlvArtVon, zusatzangebotNummer, lbNummernVon, lvAusStamm, mengenbasisAus, datentraegerPruefen, exportOnre, lvAusOnre, lvInZweitsprache, onreLesen, teilLv } from '@ausschreibung/core';
 import { csvZeilen, lvAusCsv, lvAusXlsx, zeilenAusXlsx } from '@ausschreibung/core/tabelle-import';
 import { datanormLesen, datanormText, preislisteAusZeilen, type K3Satz, type Preisliste, type StammdatenArt } from '@ausschreibung/core';
 import { STAMMDATEN_ARTEN, type StammdatenDokument, type StammdatenRepository } from './stammdaten-repository.js';
@@ -1460,9 +1460,12 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
           const q = req.query as Record<string, string | undefined>;
           if (!q.art && !q.von && !q.bis && !q.markierung && !q.nachtrag && q.anteile !== '0') return send(exportOnlv(lv, { version, dateiname: `${base}.onlv` }), 'application/xml; charset=utf-8', 'onlv');
           try {
-            const art = q.art === 'angebots-lv' || q.art === 'ausschreibungs-lv' ? q.art : lv.art === 'angebots-lv' ? 'angebots-lv' : 'ausschreibungs-lv';
+            // LV-Art des Datenträgers: Ausschreibungs-, Angebots-, Vertrags-, Abrechnungs-, Zusatzangebots- oder Vertragsanpassungs-LV
+            const lvArt = istOnlvArt(q.art) ? q.art : onlvArtVon(lv);
+            const art = lvArt === 'ausschreibungs-lv' ? 'ausschreibungs-lv' : 'angebots-lv';
             const t = teilLv(lv, { vollstaendig: true, art, mitPreisen: art === 'angebots-lv', ohnePreisanteile: q.anteile === '0', von: q.von, bis: q.bis, markierung: q.markierung, nachtrag: q.nachtrag });
-            return send(exportOnlv(t, { version, dateiname: `${base}.onlv` }), 'application/xml; charset=utf-8', 'onlv');
+            const lvArtNr = q.nummer ? Number(q.nummer) || undefined : q.nachtrag ? zusatzangebotNummer(lv, q.nachtrag) : undefined;
+            return send(exportOnlv(t, { version, lvArt, lvArtNr, dateiname: `${base}.onlv` }), 'application/xml; charset=utf-8', 'onlv');
           } catch (e) {
             return reply.code(400).send({ fehler: (e as Error).message });
           }
