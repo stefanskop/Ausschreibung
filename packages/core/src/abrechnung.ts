@@ -18,6 +18,7 @@ import { newId, type Leistungsverzeichnis, type Position } from './model.js';
 import { betrag, divRound, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
 import { ausmassAuswerten, FormelFehler, type AusmassZeile, type RechenUmgebung } from './mengenermittlung.js';
 import { positionsSchluessel } from './vergabe.js';
+import type { Kostensplit } from './kostensplit.js';
 import type { Aufmassblatt } from './aufmassblatt.js';
 import type { Rechnungsverwaltung } from './rechnungsverwaltung.js';
 import { indexAenderung, indexFuerLg, monatVon, type Haftbrief, type Preisgleitung, type Rechnungsangaben, type ZuschlagNachlass } from './rechnungswesen.js';
@@ -106,6 +107,8 @@ export interface Abrechnung {
   rechnungsangaben?: Rechnungsangaben;
   /** Rechnungsverwaltung: Zusatzzeilen, Skonto, gestellte Rechnungen, erhaltene Zahlungen */
   rechnungsverwaltung?: Rechnungsverwaltung;
+  /** Aufteilung der Rechnungen auf Kostenträger */
+  kostensplit?: Kostensplit;
 }
 
 export const leereAbrechnung = (): Abrechnung => ({ rechnungen: [], regie: [], nachtraege: [] });

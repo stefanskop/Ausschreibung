@@ -79,6 +79,7 @@ import { csvZeilen, lvAusCsv, lvAusXlsx, zeilenAusXlsx } from '@ausschreibung/co
 import { datanormLesen, datanormText, preislisteAusZeilen, type K3Satz, type Preisliste, type StammdatenArt } from '@ausschreibung/core';
 import type { Preisindex, PreisspeicherEinstellung } from '@ausschreibung/core';
 import { STAMMDATEN_ARTEN, type StammdatenDokument, type StammdatenRepository } from './stammdaten-repository.js';
+import { exportKostensplitPdf, exportKostensplitXlsx } from '@ausschreibung/core/export/kostensplit';
 import { exportAufklaerungDocx, exportAufklaerungPdf } from '@ausschreibung/core/export/aufklaerung';
 import { exportOeffnungsprotokollDocx, exportOeffnungsprotokollPdf, exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibung/core/export/vergabevermerk';
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
@@ -1830,6 +1831,15 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
           if (!(art in LISTEN_TITEL)) return reply.code(400).send({ fehler: 'Unbekannte Liste' });
           return send(await exportAusschreibungslistePdf(lv, art), 'application/pdf', 'pdf', LISTEN_TITEL[art]);
         }
+        case 'kostensplit-pdf':
+        case 'kostensplit-xlsx':
+          try {
+            return req.params.format.toLowerCase() === 'kostensplit-pdf'
+              ? send(await exportKostensplitPdf(lv, Number(req.query.nr)), 'application/pdf', 'pdf', `Kostensplit ${Number(req.query.nr)}`)
+              : send(await exportKostensplitXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Kostensplit');
+          } catch (e) {
+            return reply.code(400).send({ fehler: (e as Error).message });
+          }
         case 'tarifrechnung-pdf':
           try {
             return send(await exportTarifrechnungPdf(lv, String((req.query as Record<string, string>).r ?? '')), 'application/pdf', 'pdf', 'Tarifrechnung');

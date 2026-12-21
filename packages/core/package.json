@@ -16,6 +16,7 @@
     "./export/docx": "./src/export/docx.ts",
     "./export/vergabevermerk": "./src/export/vergabevermerk.ts",
     "./export/aufklaerung": "./src/export/aufklaerung.ts",
+    "./export/kostensplit": "./src/export/kostensplit.ts",
     "./export/ausmass": "./src/export/ausmass.ts",
     "./export/kalkulation": "./src/export/kalkulation.ts",
     "./export/bautagebuch": "./src/export/bautagebuch.ts",

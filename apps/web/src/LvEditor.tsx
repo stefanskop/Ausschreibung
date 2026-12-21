@@ -598,6 +598,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       ein('rechnungen', 'Rechnungen, Regie, Nachträge', zeige('abrechnung', 'rechnungen'), ansicht === 'abrechnung' && (abrAnsicht ?? 'rechnungen') === 'rechnungen'),
       ein('vergleich', 'Mengenvergleich', zeige('abrechnung', 'vergleich'), ansicht === 'abrechnung' && abrAnsicht === 'vergleich'),
       ein('tarif', 'Tarifrechnungen', zeige('abrechnung', 'tarif'), ansicht === 'abrechnung' && abrAnsicht === 'tarif'),
+      ein('kostensplit', 'Kostensplit', zeige('abrechnung', 'kostensplit'), ansicht === 'abrechnung' && abrAnsicht === 'kostensplit', 'Rechnungen auf Kostenträger oder Bauteile aufteilen'),
       ein('einstellungen', 'Rechnungsangaben, Haftbriefe', zeige('abrechnung', 'einstellungen'), ansicht === 'abrechnung' && abrAnsicht === 'einstellungen'),
       ein('mobil', 'Aufmaß mobil erfassen', () => window.open(`?mobil=${lv.id}`, '_blank'), false, 'Erfassung am Handy auf der Baustelle; funktioniert auch ohne Netz'),
     ] }] : istAusschreibung ? [{ id: 'abrechnen', titel: 'Abrechnen', symbol: '▮', eintraege: ([
@@ -708,7 +709,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
         { text: 'Löschen', kurz: 'Entf', gesperrt: !lvAktion || !schreibrecht || !anzahlMarkiert, onClick: aktionLoeschen },
       ] },
       istAusschreibung && { text: 'Preisvergleich', unter: [punkt('preisvergleich'), punkt('ps-grund'), punkt('vergabeeinheiten')] },
-      istAngebot && { text: 'Abrechnung', trenner: true, unter: [punkt('verzeichnis'), punkt('blaetter'), punkt('rechnungen'), { text: 'Rechnungsverwaltung', onClick: () => setRechnungsverwaltung(true) }, { text: 'Direktfaktura', onClick: () => setDirektfaktura(true) }, { text: 'Preisperioden bestimmen', onClick: () => setPreisperioden('perioden') }, { text: 'Indexgruppen festlegen', onClick: () => setPreisperioden('gruppen') }, punkt('vergleich'), punkt('tarif'), punkt('einstellungen'), punkt('mobil')] },
+      istAngebot && { text: 'Abrechnung', trenner: true, unter: [punkt('verzeichnis'), punkt('blaetter'), punkt('rechnungen'), punkt('kostensplit'), { text: 'Rechnungsverwaltung', onClick: () => setRechnungsverwaltung(true) }, { text: 'Direktfaktura', onClick: () => setDirektfaktura(true) }, { text: 'Preisperioden bestimmen', onClick: () => setPreisperioden('perioden') }, { text: 'Indexgruppen festlegen', onClick: () => setPreisperioden('gruppen') }, punkt('vergleich'), punkt('tarif'), punkt('einstellungen'), punkt('mobil')] },
       !istLb && { text: 'Kalkulation und Controlling', trenner: !istAngebot, unter: [punkt('kalkulation'), punkt('unternehmer'), punkt('stundenvorgabe'), punkt('planung'), punkt('bim'), punkt('sollist'), punkt('bas')] },
     ] },
     { titel: 'Anzeigen', punkte: [
