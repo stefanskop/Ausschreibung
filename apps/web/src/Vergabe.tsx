@@ -17,6 +17,7 @@ import { versionsParameter } from './a2063Ausgabe';
 import { api } from './api';
 import { AbcAnalyse, Bestbieter, Preispruefung, Preisuebernahme } from './VergabeWertung';
 import { Bieterstamm } from './Bieterstamm';
+import { Teilvergabe } from './Teilvergabe';
 
 const PZ: Record<string, string> = { eventualposition: 'E', wahlposition: 'W' };
 
@@ -314,6 +315,8 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
           <p className="muted small">Das Auftrags-LV ist eine Kopie dieses LV mit den Einheitspreisen und dem Nachlass des gewählten Bieters (Angebots-LV, als ONLV exportierbar).</p>
         </section>
       )}
+
+      {v.angebote.length > 0 && lv.leistungsgruppen.length > 1 && <Teilvergabe lv={lv} schreibrecht={schreibrecht} mutate={mutate} sichern={sichern} meldung={meldung} onOpen={onOpen} />}
 
       {v.angebote.length > 0 && <Preisuebernahme lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} />}
       <Preispruefung lv={lv} />

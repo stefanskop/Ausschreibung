@@ -78,6 +78,8 @@ import { Ausschreibung, VorlageGenerierenDialog } from './Ausschreibung';
 import { LvUmrechnenDialog, UmrechnungsprotokollDialog, PruefsummenDialog } from './LvUmrechnenDialog';
 import { Planung } from './Planung';
 import { Vergabe } from './Vergabe';
+import { Vergabeeinheiten } from './Vergabeeinheiten';
+import { Preisspeicher } from './Preisspeicher';
 import { Abrechnung, type AbrechnungAnsicht } from './Abrechnung';
 import { Werkzeuge } from './Werkzeuge';
 import { Unternehmer, type UnternehmerTeil } from './Unternehmer';
@@ -144,7 +146,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   const [pruefung, setPruefung] = useState<DatentraegerBericht | null>(null);
   const [markiert, setMarkiert] = useState<Set<string>>(new Set());
   const anker = useRef<string | null>(null);
-  const [ansicht, setAnsicht] = useState<'quickinfo' | 'tabelle' | 'lv' | 'ausschreibung' | 'prognose' | 'bieterpreise' | 'zusammenstellung' | 'vergabe' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer' | 'planung' | 'abrechnen-hinweis'>('tabelle');
+  const [ansicht, setAnsicht] = useState<'quickinfo' | 'tabelle' | 'lv' | 'ausschreibung' | 'prognose' | 'bieterpreise' | 'zusammenstellung' | 'vergabe' | 'vergabeeinheiten' | 'preisspeicher' | 'kalkulation' | 'abrechnung' | 'bim' | 'werkzeuge' | 'unternehmer' | 'planung' | 'abrechnen-hinweis'>('tabelle');
   /** Ausschreibungs-LV: gewählter Abrechnen-Eintrag, der im Auftrags-LV ausgeführt wird */
   const [abrZiel, setAbrZiel] = useState<{ id: string; text: string }>({ id: 'quick-abrechnen', text: 'Quick Info' });
   const [qiBereich, setQiBereich] = useState<QuickInfoBereich>('ausschreiben');
@@ -575,10 +577,12 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       ein('lv', 'LV-Explorer', zeige('lv'), ansicht === 'lv', 'Gliederungsbaum, Positionsliste und Detail nebeneinander'),
       ...(!istLb ? [ein('prognose', 'Prognosemenge erfassen', () => { setAnsicht('prognose'); setPrognoseModus(false); }, ansicht === 'prognose', 'Erwartete Mengen für Preisspiegel und Kostenprognose')] : []),
       ...(!istLb ? [ein('zusammenstellung', 'Zusammenstellung', zeige('zusammenstellung'), ansicht === 'zusammenstellung')] : []),
+      ...(!istLb ? [ein('preisspeicher', 'Preise aus Preisspeicher', zeige('preisspeicher'), ansicht === 'preisspeicher', 'Preise aus früheren Angeboten und Aufträgen, auf den heutigen Preisstand umgerechnet')] : []),
       ein('drucken', istLb ? 'Leistungsbuch drucken' : 'LV drucken', () => setDruckDialog({})),
       ...(istAusschreibung ? [
         ein('preisvergleich', 'Preisvergleich bearbeiten', zeige('bieterpreise'), ansicht === 'bieterpreise', 'Bieterpreise je Bieter erfassen'),
         ein('preisspiegel', 'Preisvergleich drucken', () => setPsDruck(true)),
+        ein('vergabeeinheiten', 'Vergabeeinheiten', zeige('vergabeeinheiten'), ansicht === 'vergabeeinheiten', 'Gesamt-LV auf Pakete aufteilen; Budget, Vergabesumme und Rest je Paket'),
         ein('ps-grund', 'Grundeinstellungen Preisvergleich', () => { zeige('vergabe')(); setStammAuf((n) => n + 1); }, ansicht === 'vergabe', 'Bieter, Angebote einlesen, Preisspiegel, Wertung, Vergabevermerk'),
       ] : []),
       ein('pruefen', 'Datenträger prüfen', () => setPruefung(datentraegerPruefen(lv)), false, 'Prüfprotokoll nach ÖNORM A 2063'),
@@ -692,6 +696,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
         { text: 'HG/OG Nummern ändern …', onClick: () => setGruppierungOffen(true) },
         { text: 'Langtexte generieren', trenner: true, gesperrt: !schreibrecht, onClick: () => setGenerieren('langtexte') },
         { text: 'Stoffgruppen generieren', gesperrt: !schreibrecht, onClick: () => setGenerieren('stoffgruppen') },
+        punkt('preisspeicher'),
         { text: 'Einheitspreise generieren', gesperrt: !schreibrecht, onClick: () => setGenerieren('einheitspreise') },
       ] },
       { text: istLb ? 'Leistungsbuch' : 'Leistungsverzeichnis', trenner: istLb, unter: [
@@ -702,7 +707,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
         { text: 'Einfügen', kurz: 'Strg+V', gesperrt: !lvAktion || !schreibrecht || !ablageVorhanden, onClick: aktionEinfuegen },
         { text: 'Löschen', kurz: 'Entf', gesperrt: !lvAktion || !schreibrecht || !anzahlMarkiert, onClick: aktionLoeschen },
       ] },
-      istAusschreibung && { text: 'Preisvergleich', unter: [punkt('preisvergleich'), punkt('ps-grund')] },
+      istAusschreibung && { text: 'Preisvergleich', unter: [punkt('preisvergleich'), punkt('ps-grund'), punkt('vergabeeinheiten')] },
       istAngebot && { text: 'Abrechnung', trenner: true, unter: [punkt('verzeichnis'), punkt('blaetter'), punkt('rechnungen'), { text: 'Rechnungsverwaltung', onClick: () => setRechnungsverwaltung(true) }, { text: 'Direktfaktura', onClick: () => setDirektfaktura(true) }, { text: 'Preisperioden bestimmen', onClick: () => setPreisperioden('perioden') }, { text: 'Indexgruppen festlegen', onClick: () => setPreisperioden('gruppen') }, punkt('vergleich'), punkt('tarif'), punkt('einstellungen'), punkt('mobil')] },
       !istLb && { text: 'Kalkulation und Controlling', trenner: !istAngebot, unter: [punkt('kalkulation'), punkt('unternehmer'), punkt('stundenvorgabe'), punkt('planung'), punkt('bim'), punkt('sollist'), punkt('bas')] },
     ] },
@@ -1017,6 +1022,11 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
           onOpen={onOpen}
           stammAuf={stammAuf}
         />
+      )}
+      {ansicht === 'preisspeicher' && <Preisspeicher lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onPreise={setPreise} />}
+      {ansicht === 'vergabeeinheiten' && (
+        <Vergabeeinheiten lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} onOpen={onOpen}
+          sichern={async () => (!dirty || (await speichern()) ? versionRef.current : null)} />
       )}
       {ansicht === 'kalkulation' && (
         <Kalkulation lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={(text, fehler) => setMeldung({ text, fehler })} />
@@ -1363,7 +1373,7 @@ function PositionDetail({
         </div>
       )}
       {istMenge && !leistungsbuch && preis && (
-        <div className="preishinweis" title={preis.werte.map((w) => `${formatDecimal(w.ep)} € – ${w.quelle}`).join('\n')}>
+        <div className="preishinweis" title={preis.werte.map((w) => `${formatDecimal(w.ep)} € – ${w.quelle}${w.datum ? `, ${w.datum.slice(0, 7)}` : ''}${w.epOriginal ? ` (damals ${formatDecimal(w.epOriginal)} €)` : ''}`).join('\n')}>
           <span>Preisdatenbank ({preis.anzahl} Preis{preis.anzahl === 1 ? '' : 'e'}): min {formatDecimal(preis.min)} · <strong>Median {formatDecimal(preis.median)}</strong> · max {formatDecimal(preis.max)} €</span>
           {!readOnly && <button type="button" className="btn tiny" onClick={() => update({ einheitspreis: preis.median })}>Median als EP übernehmen</button>}
         </div>

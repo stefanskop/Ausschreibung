@@ -10,7 +10,18 @@ import { allePositionen } from './lv-ops.js';
 import { newId, prognosenLoeschen, type Grundtextnummer, type Leistungsverzeichnis, type Position, type Unterleistungsgruppe } from './model.js';
 import { divRound, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
 
-export type StammdatenArt = 'preisliste' | 'betriebsmittel' | 'lieferant' | 'bauelement' | 'lohntafel' | 'k3satz' | 'lvversion';
+export type StammdatenArt = 'preisliste' | 'betriebsmittel' | 'lieferant' | 'bauelement' | 'lohntafel' | 'k3satz' | 'preisindex' | 'lvversion';
+
+/** Baupreis- oder Baukostenindex zum Umrechnen alter Preise auf den heutigen Preisstand */
+export interface Preisindex {
+  id: string;
+  /** z.B. „Baupreisindex Wohnhaus- und Siedlungsbau (2020 = 100)“ */
+  name: string;
+  /** Monat (JJJJ-MM) → Indexwert; bei Quartalswerten der erste Monat des Quartals */
+  werte: Record<string, string>;
+  anmerkung?: string;
+  mandantId?: string;
+}
 
 export interface Artikel {
   nr: string;

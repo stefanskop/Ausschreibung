@@ -23,6 +23,8 @@ export interface ZuschlagNachlass {
   grenzeMehrProzent?: string;
   /** Mindergrenze: unterschreitet die Schlussrechnung die Auftragssumme um mehr als x %, entfällt er */
   grenzeMinderProzent?: string;
+  /** Bestandteil des Angebots (z.B. Nachlass je LG): zählt schon zur Auftragssumme */
+  imAuftrag?: boolean;
 }
 
 export interface Indexreihe {

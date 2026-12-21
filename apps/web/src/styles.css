@@ -171,7 +171,7 @@ a.btn { text-decoration: none; color: inherit; }
 .ausmass { margin: 8px 0; }
 .preishinweis { background: #f4f8ec; border: 1px solid #d7e5c2; border-radius: 2px; padding: 6px 10px; font-size: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .kosten section { margin-bottom: 22px; }
-.kosten .ueberschritten { color: var(--danger); font-weight: 600; }
+.kosten .ueberschritten, .vergabeeinheiten .ueberschritten { color: var(--danger); font-weight: 600; }
 .balken { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; min-width: 80px; }
 .balken > span { display: block; height: 100%; background: var(--accent); }
 .balken > span.ueber { background: var(--danger); }

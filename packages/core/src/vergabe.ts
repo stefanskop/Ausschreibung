@@ -12,6 +12,7 @@ import { allePositionen } from './lv-ops.js';
 import { newId, prognoseVon, type Leistungsverzeichnis, type Position, type PrognoseNr } from './model.js';
 import { betrag, divRound, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
 import { beteiligterSchreiben } from './beteiligte.js';
+import type { ZuschlagNachlass } from './rechnungswesen.js';
 import { child, childElements, childText, type XmlElement } from './xml/tree.js';
 
 export interface Bieter {
@@ -132,6 +133,8 @@ export interface Vergabe {
   /** Mengenbasis für Preisspiegel und Wertung */
   mengenbasis?: Mengenbasis;
   vermerk?: Vergabevermerk;
+  /** Teilvergabe: Leistungsgruppe → gewählter Bieter ('' = nicht vergeben) */
+  teilvergabe?: Record<string, string>;
   /** Erforderliche Eingaben beim Erfassen der Bieterpreise */
   eingaben?: ErforderlicheEingaben;
 }
@@ -569,15 +572,51 @@ export function preisspiegel(lv: Leistungsverzeichnis, optionen: { mengenbasis?:
 // ---------------------------------------------------------------------------
 // Auftrags-LV
 
+/** Leistungsgruppen mit bepreisbaren Positionen (reine Text-LGs, z.B. „00 Allgemeine Bestimmungen“, zählen nicht) */
+export const vergebbareLgs = (lv: Leistungsverzeichnis): string[] => [...new Set(bepreisbar(lv).map((k) => k.lg.nr))];
+
 /**
- * Erstellt aus dem Ausschreibungs-LV und dem Angebot eines Bieters ein
- * bepreistes LV (Angebots-LV des Auftragnehmers) als Grundlage für Auftrag und Abrechnung.
+ * Beschränkt ein LV auf Leistungsgruppen: Gliederung, Obergruppen und BIM-Regeln. Leistungsgruppen ohne
+ * bepreisbare Positionen (Vorbemerkungen, Allgemeine Bestimmungen) bleiben für alle Teile erhalten.
  */
+export function aufLgsBeschraenken(lv: Leistungsverzeichnis, lgs: string[]): void {
+  const bepreist = new Set(vergebbareLgs(lv));
+  const unbekannt = lgs.filter((nr) => !bepreist.has(nr));
+  if (!lgs.length) throw new Error('Bitte mindestens eine Leistungsgruppe wählen.');
+  if (unbekannt.length) throw new Error(`Leistungsgruppe ${unbekannt.join(', ')} gibt es in diesem LV nicht.`);
+  lv.leistungsgruppen = lv.leistungsgruppen.filter((l) => !bepreist.has(l.nr) || lgs.includes(l.nr));
+  if (lv.gruppierung) {
+    const og = lv.gruppierung.obergruppen.map((o) => ({ ...o, lgs: o.lgs.filter((nr) => lgs.includes(nr)) })).filter((o) => o.lgs.length);
+    lv.gruppierung = { obergruppen: og, hauptgruppen: lv.gruppierung.hauptgruppen.filter((h) => og.some((o) => o.hg === h.nr)) };
+  }
+  if (lv.bim) {
+    const keys = new Set([...allePositionen(lv)].map((k) => positionsSchluessel(k.nr, k.pos.mfv)));
+    lv.bim.regeln = lv.bim.regeln.filter((r) => keys.has(r.position));
+  }
+}
+
+/** Nachlass bzw. Aufschlag des Angebots als Prozentsatz für die Abrechnung (6 Nachkommastellen) */
+function alsZuschlag(bezeichnung: string, summe: string, nachlass: bigint, n: NachlassAngabe, lgs?: string[]): ZuschlagNachlass | undefined {
+  const s = toScaled(summe, 2);
+  if (nachlass === 0n || s === 0n) return undefined;
+  const b = nachlass < 0n ? -nachlass : nachlass;
+  const direkt = n.prozent?.replace(/^-/, '');
+  const prozent = direkt ?? fromScaled(divRound(b * 100_000_000n, s), 6).replace(/\.?0+$/, '');
+  return {
+    id: newId('zn'), bezeichnung: direkt ? bezeichnung : `${bezeichnung} (${nachlassText(n)})`,
+    art: nachlass < 0n ? 'nachlass' : 'aufschlag', prozent, ...(lgs ? { lgs } : {}), imAuftrag: true,
+  };
+}
+
 /**
- * Auftrags-LV aus dem Ausschreibungs-LV: Kopie mit den Preisen und dem Nachlass des gewählten Bieters.
+ * Auftrags-LV aus dem Ausschreibungs-LV: Kopie mit den Preisen und Nachlässen des gewählten Bieters
+ * (Angebots-LV des Auftragnehmers) als Grundlage für Auftrag und Abrechnung.
  * Ohne Bieter (z.B. Direktvergabe) bleiben die Einheitspreise des Ausschreibungs-LV erhalten.
+ *
+ * Mit `lgs` umfasst der Auftrag nur diese Leistungsgruppen (Teilvergabe). Nachlässe je Leistungsgruppe und
+ * nach Preisanteilen werden als Nachlass in die Abrechnung übernommen und zählen zur Auftragssumme.
  */
-export function auftragsLv(lv: Leistungsverzeichnis, bieterId?: string): Leistungsverzeichnis {
+export function auftragsLv(lv: Leistungsverzeichnis, bieterId?: string, o: { lgs?: string[] } = {}): Leistungsverzeichnis {
   const v = lv.vergabe;
   const b = bieterId ? v?.bieter.find((x) => x.id === bieterId) : undefined;
   const a = bieterId ? v?.angebote.find((x) => x.bieterId === bieterId) : undefined;
@@ -588,8 +627,24 @@ export function auftragsLv(lv: Leistungsverzeichnis, bieterId?: string): Leistun
   neu.ausschreibungId = lv.id;
   delete neu.vergabe;
   neu.quelle = { ...(neu.quelle ?? { format: 'NEU' }), dateiname: undefined };
-  neu.kenndaten.lvBezeichnung = `${lv.kenndaten.lvBezeichnung ?? ''} – Auftrag${b ? ` ${b.name}` : ''}`.trim().slice(0, 60);
+  delete neu.vergabeeinheiten;
+  delete neu.vergabeeinheit;
+  delete neu.preisspeicher;
+  delete neu.auftragLgs;
+  const alle = vergebbareLgs(lv);
+  const lgs = o.lgs ?? a?.teilangebotLgs?.filter((nr) => alle.includes(nr));
+  if (lgs && a?.teilangebotLgs?.length) {
+    const fehlt = lgs.filter((nr) => !a.teilangebotLgs!.includes(nr));
+    if (fehlt.length) throw new Error(`${b!.name} hat Leistungsgruppe ${fehlt.join(', ')} nicht angeboten.`);
+  }
+  if (lgs && (lgs.length === 0 || alle.some((nr) => !lgs.includes(nr)))) {
+    aufLgsBeschraenken(neu, lgs);
+    neu.auftragLgs = alle.filter((nr) => lgs.includes(nr));
+  }
+  const zusatz = ` – Auftrag${b ? ` ${b.name}` : ''}${neu.auftragLgs ? ` LG ${neu.auftragLgs.join(', ')}` : ''}`;
+  neu.kenndaten.lvBezeichnung = `${(lv.kenndaten.lvBezeichnung ?? '').slice(0, Math.max(0, 60 - zusatz.length))}${zusatz}`.trim().slice(0, 60);
   if (!b || !a) return neu;
+  neu.preisstand = b.angebotsdatum ?? a.eingelangtAm;
   neu.kenndaten.bieter = beteiligterSchreiben(undefined, 'bieter_auftragnehmer', {
     art: 'firma', name: b.name, strasse: b.strasse, plz: b.plz, ort: b.ort, land: b.ort ? 'AUT' : undefined,
     telefon: b.telefon, email: b.email, nachname: b.kontaktperson,
@@ -604,6 +659,22 @@ export function auftragsLv(lv: Leistungsverzeichnis, bieterId?: string): Leistun
     k.pos.pospreis = undefined;
   }
   if (a.nachlassProzent && a.nachlassProzent !== '0') neu.nachlassProzent = a.nachlassProzent;
+  // Nachlässe je LG und nach Preisanteilen: als Prozentsätze in die Abrechnung
+  const w = angebotsWertung({ ...neu, vergabe: lv.vergabe }, a);
+  const zuschlaege: ZuschlagNachlass[] = [];
+  let nachlassLg = 0n;
+  for (const [nr, x] of Object.entries(w.lg)) {
+    const n = a.lgNachlaesse?.[nr];
+    const nl = toScaled(x.nachlass, 2);
+    nachlassLg += nl;
+    const z = n && alsZuschlag(`${nl > 0n ? 'Aufschlag' : 'Nachlass'} LG ${nr} laut Angebot`, x.summe, nl, n, [nr]);
+    if (z) zuschlaege.push(z);
+  }
+  if (!neu.nachlassProzent && a.nachlassPa) {
+    const z = alsZuschlag('Nachlass laut Angebot', w.summe, toScaled(w.nachlass, 2) - nachlassLg, a.nachlassPa);
+    if (z) zuschlaege.push(z);
+  }
+  if (zuschlaege.length) neu.abrechnung = { ...(neu.abrechnung ?? { rechnungen: [], regie: [], nachtraege: [] }), zuschlaege: [...(neu.abrechnung?.zuschlaege ?? []), ...zuschlaege] };
   return neu;
 }
 

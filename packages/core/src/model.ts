@@ -13,6 +13,8 @@
  */
 import type { XmlElement } from './xml/tree.js';
 import type { Vergabe } from './vergabe.js';
+import type { Vergabeeinheit, Vergabeeinheitsbezug } from './vergabeeinheiten.js';
+import type { PreisspeicherEinstellung } from './kosten.js';
 import type { Abrechnung } from './abrechnung.js';
 import type { AusmassVariable, AusmassZeile } from './mengenermittlung.js';
 import type { LvBim } from './bim/zuordnung.js';
@@ -252,6 +254,16 @@ export interface Leistungsverzeichnis {
   bim?: LvBim;
   /** Auftrags-LV: ID des Ausschreibungs-LV, aus dem es erstellt wurde */
   ausschreibungId?: string;
+  /** Auftrags-LV aus einer Teilvergabe: beauftragte Leistungsgruppen (fehlt = gesamtes LV) */
+  auftragLgs?: string[];
+  /** Preisstand der Einheitspreise (JJJJ-MM-TT bzw. JJJJ-MM), beim Auftrags-LV das Datum des Angebots */
+  preisstand?: string;
+  /** Einstellungen für die Preisvorschläge aus dem Preisspeicher */
+  preisspeicher?: PreisspeicherEinstellung;
+  /** Gesamt-LV: Aufteilung auf Vergabeeinheiten (Pakete) mit Budget */
+  vergabeeinheiten?: Vergabeeinheit[];
+  /** Ausschreibungs-LV einer Vergabeeinheit: Herkunft aus dem Gesamt-LV */
+  vergabeeinheit?: Vergabeeinheitsbezug;
   /** Zweitsprache (z.B. „en“, „sl“) für Übersetzungen und Druck */
   zweitsprache?: string;
   /** Tops (Wohnungen, Bauteile) für die Mengenaufteilung */

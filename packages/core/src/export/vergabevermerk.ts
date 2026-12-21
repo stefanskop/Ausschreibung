@@ -25,6 +25,7 @@ import { beteiligterKurz, beteiligterLesen } from '../beteiligte.js';
 import type { Leistungsverzeichnis } from '../model.js';
 import { formatDecimal } from '../util/decimal.js';
 import { leereVergabe, MENGENBASEN, preisspiegel } from '../vergabe.js';
+import { teilvergabe } from '../teilvergabe.js';
 import { bestbieter } from '../wertung.js';
 import { pdfAusDefinition } from './pdf.js';
 
@@ -203,11 +204,28 @@ export function vergabevermerkInhalt(lv: Leistungsverzeichnis): VermerkInhalt {
     });
   }
 
+  const teil = v.teilvergabe ? teilvergabe(lv) : undefined;
+  if (teil?.auftraege.length) {
+    abschnitte.push({
+      titel: 'Teilvergabe nach Leistungsgruppen',
+      tabelle: {
+        kopf: ['Für den Zuschlag vorgesehen', 'Leistungsgruppen', 'Summe netto', 'Nachlass', 'Gesamtpreis netto'],
+        zeilen: [
+          ...teil.auftraege.map((a) => [a.name, a.lgs.join(', '), eur(a.summe), eur(a.nachlass), eur(a.netto)]),
+          ['Summe', teil.offen.length ? `ohne LG ${teil.offen.join(', ')}` : '', '', '', eur(teil.netto)],
+        ],
+        rechts: [2, 3, 4],
+        breiten: [2.6, 1.8, 1.5, 1.2, 1.6],
+      },
+      text: teil.gesamt ? `Günstigstes Angebot eines einzelnen Bieters über dieselben Leistungsgruppen: ${teil.gesamt.name}, ${eur(teil.gesamt.netto)}.` : undefined,
+    });
+  }
+
   abschnitte.push({
     titel: 'Zuschlagsentscheidung',
     felder: [
-      ['Für den Zuschlag vorgesehen', vorschlag ? `${vorschlag.name} – Gesamtpreis netto ${eur(vorschlag.netto)}` : ''],
-      ['Begründung', m.begruendung ?? (vorschlag && bestbieterId === vorschlag.bieterId ? 'Höchste Punktezahl nach den festgelegten Zuschlagskriterien (Bestbieter).' : vorschlag && vorschlag.rang === 1 && m.zuschlagsprinzip !== 'bestbieter' ? 'Billigstes Angebot nach Prüfung.' : '')],
+      ['Für den Zuschlag vorgesehen', teil?.auftraege.length ? `Teilvergabe an ${teil.auftraege.map((a) => a.name).join(', ')} – Gesamtpreis netto ${eur(teil.netto)}` : vorschlag ? `${vorschlag.name} – Gesamtpreis netto ${eur(vorschlag.netto)}` : ''],
+      ['Begründung', m.begruendung ?? (teil?.auftraege.length ? '' : vorschlag && bestbieterId === vorschlag.bieterId ? 'Höchste Punktezahl nach den festgelegten Zuschlagskriterien (Bestbieter).' : vorschlag && vorschlag.rang === 1 && m.zuschlagsprinzip !== 'bestbieter' ? 'Billigstes Angebot nach Prüfung.' : '')],
       ['Zuschlagsentscheidung am', datum(m.zuschlagsentscheidungAm)],
       ['Zuschlag erteilt am', datum(m.zuschlagAm)],
     ],

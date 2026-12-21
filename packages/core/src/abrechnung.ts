@@ -173,7 +173,7 @@ export function rechnungsMenge(r: Rechnung, key: string, lv?: Leistungsverzeichn
   return r.status === 'geprueft' ? m.geprueft ?? eingereicht : eingereicht;
 }
 
-const pct = (basis: bigint, prozent: string | undefined) => (toScaled(prozent ?? '0', 3) * basis * 2n + 100_000n) / 200_000n;
+const pct = (basis: bigint, prozent: string | undefined) => (toScaled(prozent ?? '0', 6) * basis * 2n + 100_000_000n) / 200_000_000n;
 
 export interface RechnungsErgebnis {
   rechnungId: string;
@@ -239,12 +239,13 @@ export function abrechnungsstand(lv: Leistungsverzeichnis): Abrechnungsstand {
 
   let auftrag = 0n, auftragOhneNt = 0n;
   const auftragJeLg = new Map<string, bigint>();
+  const ohneNtJeLg = new Map<string, bigint>();
   for (const k of pos) {
     if (!zaehltInAbrechnung(lv, k.pos)) continue;
     const b = toScaled(betrag(k.pos.menge, k.pos.einheitspreis ?? '0'), 2);
     auftrag += b;
     auftragJeLg.set(k.lg.nr, (auftragJeLg.get(k.lg.nr) ?? 0n) + b);
-    if (!k.pos.nachtrag) auftragOhneNt += b;
+    if (!k.pos.nachtrag) { auftragOhneNt += b; ohneNtJeLg.set(k.lg.nr, (ohneNtJeLg.get(k.lg.nr) ?? 0n) + b); }
   }
   const nachlassVon = (x: bigint) => -pct(x, nlP);
 
@@ -390,12 +391,16 @@ export function abrechnungsstand(lv: Leistungsverzeichnis): Abrechnungsstand {
     return e;
   });
 
-  const gesamtAuftrag = auftrag + nachlassVon(auftrag);
+  // Nachlässe laut Angebot (je LG, nach Preisanteilen) mindern schon die Auftragssumme
+  const mitZuschlag = (jeLg: Map<string, bigint>) => (a.zuschlaege ?? []).filter((z) => z.imAuftrag)
+    .reduce((s, z) => s + (z.art === 'nachlass' ? -1n : 1n) * pct(summeLgs(jeLg, z.lgs), z.prozent), 0n);
+  const auftragVorNachlass = auftrag + mitZuschlag(auftragJeLg), ohneNtVorNachlass = auftragOhneNt + mitZuschlag(ohneNtJeLg);
+  const gesamtAuftrag = auftragVorNachlass + nachlassVon(auftragVorNachlass);
   const letzte = ergebnisse.at(-1);
   const abgerechnet = letzte ? toScaled(letzte.gesamtleistung, 2) : 0n;
   return {
     auftragssumme: fromScaled(gesamtAuftrag, 2),
-    auftragssummeOhneNachtraege: fromScaled(auftragOhneNt + nachlassVon(auftragOhneNt), 2),
+    auftragssummeOhneNachtraege: fromScaled(ohneNtVorNachlass + nachlassVon(ohneNtVorNachlass), 2),
     nachtraegeBeauftragt: fromScaled(auftrag - auftragOhneNt, 2),
     rechnungen: ergebnisse,
     abgerechnetProzent: gesamtAuftrag === 0n ? '0.0' : fromScaled((abgerechnet * 1000n * 2n + gesamtAuftrag) / (gesamtAuftrag * 2n), 1),

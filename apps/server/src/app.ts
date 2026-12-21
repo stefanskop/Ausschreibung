@@ -41,6 +41,8 @@ import {
   angebotAusLv,
   angebotAusTabelle,
   auftragsLv,
+  vergabeeinheitenStand,
+  vergabeeinheitLv,
   createLv,
   decodeXml,
   decodeGaeb90,
@@ -75,6 +77,7 @@ import { exportLvVergleichPdf, exportLvVergleichXlsx, exportNachtragshistoriePdf
 import { A2063_AKTUELL, istA2063Version, istOnlvArt, onlvArtVon, zusatzangebotNummer, lbNummernVon, lvAusStamm, mengenbasisAus, datentraegerPruefen, exportOnre, lvAusOnre, lvInZweitsprache, onreLesen, teilLv } from '@ausschreibung/core';
 import { csvZeilen, lvAusCsv, lvAusXlsx, zeilenAusXlsx } from '@ausschreibung/core/tabelle-import';
 import { datanormLesen, datanormText, preislisteAusZeilen, type K3Satz, type Preisliste, type StammdatenArt } from '@ausschreibung/core';
+import type { Preisindex, PreisspeicherEinstellung } from '@ausschreibung/core';
 import { STAMMDATEN_ARTEN, type StammdatenDokument, type StammdatenRepository } from './stammdaten-repository.js';
 import { exportOeffnungsprotokollDocx, exportOeffnungsprotokollPdf, exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibung/core/export/vergabevermerk';
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
@@ -1036,14 +1039,22 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     if (req.method !== 'GET' && (req.url.startsWith('/api/lvs') || req.url.startsWith('/api/projekte'))) preisCache.clear();
   });
 
-  /** Preise aus früheren Vergaben zu den Positionen eines LV (ohne die Angebote dieses LV). */
-  app.get<{ Params: { id: string } }>('/api/lvs/:id/preise', async (req, reply) => {
+  /**
+   * Preise aus früheren Vergaben zu den Positionen eines LV (ohne die Angebote dieses LV). Auswahl und Preisstand
+   * laut Einstellung des LV; mit `einstellung` (JSON) wird eine noch nicht gespeicherte Einstellung verwendet.
+   */
+  app.get<{ Params: { id: string }; Querystring: { einstellung?: string } }>('/api/lvs/:id/preise', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
     const s = await laden(req.params.id, reply, req);
     if (!s) return;
     const { ohne } = await preisDb(req);
-    const andere = [...ohne.values()].filter((l) => l.id !== s.lv.id && l.ausschreibungId !== s.lv.id && s.lv.ausschreibungId !== l.id);
-    const db = preisdatenbank(andere);
+    let e: PreisspeicherEinstellung = s.lv.preisspeicher ?? {};
+    if (req.query.einstellung) {
+      try { e = JSON.parse(req.query.einstellung) as PreisspeicherEinstellung; } catch { return reply.code(400).send({ fehler: 'Einstellung nicht lesbar' }); }
+    }
+    const index = e.indexId ? ((await stamm.get('preisindex', e.indexId)) as unknown as (Preisindex & { mandantId?: string }) | undefined) : undefined;
+    const andere = [...ohne.values()].filter((l) => siehtLv(req, l) && l.id !== s.lv.id && l.ausschreibungId !== s.lv.id && s.lv.ausschreibungId !== l.id);
+    const db = preisdatenbank(andere, { ...e, index: index && sieht(req, index) ? index.werte : undefined });
     const out: Record<string, Preisstatistik> = {};
     for (const k of allePositionen(s.lv)) {
       if (k.pos.einheit === undefined) continue;
@@ -1622,13 +1633,13 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
   );
 
   /** Auftrags-LV aus dem Angebot eines Bieters erstellen (neues LV im selben Projekt). */
-  app.post<{ Params: { id: string }; Body: { bieterId?: string } }>('/api/lvs/:id/auftrag', async (req, reply) => {
+  app.post<{ Params: { id: string }; Body: { bieterId?: string; lgs?: string[] } }>('/api/lvs/:id/auftrag', async (req, reply) => {
     if (!erlaubt(req, reply, 'bearbeiter')) return;
     const s = await laden(req.params.id, reply, req, true);
     if (!s) return;
     try {
       if (s.lv.art !== 'ausschreibungs-lv') return reply.code(400).send({ fehler: 'Ein Auftrags-LV kann nur aus einem Ausschreibungs-LV erstellt werden.' });
-      const lv = auftragsLv(s.lv, req.body?.bieterId || undefined);
+      const lv = auftragsLv(s.lv, req.body?.bieterId || undefined, { lgs: req.body?.lgs });
       const gespeichert = await repo.save(lv, undefined, bearbeiter(req));
       const bieter = s.lv.vergabe?.bieter.find((b) => b.id === req.body?.bieterId);
       const projekt = lv.projektId && projekte ? await projekte.get(lv.projektId).catch(() => undefined) : undefined;
@@ -1639,6 +1650,31 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
         kostengruppe: lv.kostengruppe,
       }, lv.mandantId);
       return reply.code(201).send(gespeichert);
+    } catch (e) {
+      return reply.code(400).send({ fehler: (e as Error).message });
+    }
+  });
+
+  /** Vergabeeinheiten eines Gesamt-LV: Budget, Vergabesumme, Rest und Abrechnung je Paket */
+  app.get<{ Params: { id: string } }>('/api/lvs/:id/vergabeeinheiten', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    const s = await laden(req.params.id, reply, req);
+    if (!s) return;
+    const lvs = (await lvsLaden(s.lv.projektId ?? '', s.lv.mandantId ?? null)).filter((l) => siehtLv(req, l));
+    return vergabeeinheitenStand(s.lv, lvs);
+  });
+
+  /** Eigenes Ausschreibungs-LV für eine Vergabeeinheit anlegen (nur deren Leistungsgruppen) */
+  app.post<{ Params: { id: string; eid: string } }>('/api/lvs/:id/vergabeeinheiten/:eid/lv', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    const s = await laden(req.params.id, reply, req, true);
+    if (!s) return;
+    const lvs = await lvsLaden(s.lv.projektId ?? '', s.lv.mandantId ?? null);
+    if (lvs.some((l) => l.vergabeeinheit?.gesamtLvId === s.lv.id && l.vergabeeinheit.einheitId === req.params.eid)) {
+      return reply.code(409).send({ fehler: 'Für diese Vergabeeinheit gibt es bereits ein Ausschreibungs-LV.' });
+    }
+    try {
+      return reply.code(201).send(await repo.save(vergabeeinheitLv(s.lv, req.params.eid), undefined, bearbeiter(req)));
     } catch (e) {
       return reply.code(400).send({ fehler: (e as Error).message });
     }

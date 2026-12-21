@@ -1,14 +1,14 @@
 import { Fragment, useEffect, useState } from 'react';
 import {
-  artikelNettopreis, betriebsmittelAusArtikel, betriebsmittelAusPreislisten, formatDecimal, geraetekosten, lieferantBewerten, newId, normalizeDecimal,
-  type Artikel, type Bauelement, type Betriebsmittel, type Beurteilung, type Geraetedaten, type Lieferant,
+  artikelNettopreis, betriebsmittelAusArtikel, betriebsmittelAusPreislisten, formatDecimal, geraetekosten, indexwerteEinlesen, lieferantBewerten, newId, normalizeDecimal,
+  type Artikel, type Bauelement, type Betriebsmittel, type Beurteilung, type Geraetedaten, type Lieferant, type Preisindex,
 } from '@ausschreibung/core';
 import { stammdaten, type PreislisteKopf } from './api';
 import { darfBearbeiten, useBenutzer } from './App';
 import { Bruttomittellohn } from './Mittellohn';
 
-type Tab = 'preislisten' | 'betriebsmittel' | 'mittellohn' | 'lieferanten' | 'bauelemente';
-const TABS: Record<Tab, string> = { preislisten: 'Preislisten', betriebsmittel: 'Betriebsmittel', mittellohn: 'Bruttomittellohn', lieferanten: 'Lieferanten und Nachunternehmer', bauelemente: 'Bauelemente' };
+type Tab = 'preislisten' | 'betriebsmittel' | 'mittellohn' | 'lieferanten' | 'bauelemente' | 'preisindizes';
+const TABS: Record<Tab, string> = { preislisten: 'Preislisten', betriebsmittel: 'Betriebsmittel', mittellohn: 'Bruttomittellohn', lieferanten: 'Lieferanten und Nachunternehmer', bauelemente: 'Bauelemente', preisindizes: 'Preisindizes' };
 export const BM_ARTEN: Record<Betriebsmittel['art'], string> = { lohn: 'Lohn', material: 'Material', geraet: 'Gerät', fremdleistung: 'Fremdleistung', sonstiges: 'Sonstiges' };
 const LF_ARTEN: Record<Lieferant['art'], string> = { lieferant: 'Lieferant', nachunternehmer: 'Nachunternehmer', beides: 'Lieferant und NU' };
 const dez = (v: string | undefined, d = 2) => (v === undefined || v === '' ? '' : formatDecimal(v, d));
@@ -35,6 +35,7 @@ export function Stammdaten() {
       {tab === 'mittellohn' && <Bruttomittellohn darf={darf} melde={melde} />}
       {tab === 'lieferanten' && <Lieferanten darf={darf} melde={melde} />}
       {tab === 'bauelemente' && <Bauelemente darf={darf} melde={melde} />}
+      {tab === 'preisindizes' && <Preisindizes darf={darf} melde={melde} />}
     </main>
   );
 }
@@ -371,5 +372,60 @@ function Bauelemente({ darf, melde }: TeilProps) {
         </tbody>
       </table>
     </section>
+  );
+}
+
+/** Baupreis- und Baukostenindizes: rechnen Preise aus dem Preisspeicher auf den heutigen Preisstand um */
+function Preisindizes({ darf, melde }: TeilProps) {
+  const [liste, setListe] = useState<Preisindex[]>([]);
+  const [aktiv, setAktiv] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const laden = () => stammdaten.liste('preisindex').then((l) => setListe(l.sort((a, b) => a.name.localeCompare(b.name)))).catch((e) => melde(e.message, true));
+  useEffect(() => { void laden(); }, []);
+  const idx = liste.find((x) => x.id === aktiv);
+  const speichern = async (x: Preisindex) => {
+    try { await stammdaten.speichern('preisindex', x); await laden(); setAktiv(x.id); } catch (e) { melde((e as Error).message, true); }
+  };
+  const monate = Object.keys(idx?.werte ?? {}).sort().reverse();
+  return (
+    <div className="stamm-zwei">
+      <section>
+        <div className="row center"><h3>Preisindizes</h3><span className="spacer" />
+          {darf && <button className="btn small" onClick={() => { const name = prompt('Bezeichnung des Index, z.B. „Baupreisindex Hochbau (2020 = 100)“')?.trim(); if (name) void speichern({ id: newId('pix'), name, werte: {} }); }}>+ Index</button>}
+        </div>
+        <p className="muted small">Mit einem Index rechnet der Preisspeicher ältere Preise auf den gewählten Preisstand um. Die Werte veröffentlicht z.B. die Statistik Austria (Baupreisindex je Quartal, Baukostenindex je Monat).</p>
+        {!liste.length && <p className="muted">Noch keine Indizes.</p>}
+        <table className="grid"><tbody>
+          {liste.map((x) => {
+            const letzter = Object.keys(x.werte).sort().at(-1);
+            return (
+              <tr key={x.id} className={x.id === aktiv ? 'selected' : ''} onClick={() => setAktiv(x.id)}>
+                <td>{x.name}</td><td className="muted">{letzter ? `bis ${letzter.slice(5)}.${letzter.slice(0, 4)}` : 'keine Werte'}</td>
+                <td>{darf && <button className="btn small danger" onClick={async (e) => { e.stopPropagation(); if (!confirm(`Index „${x.name}“ löschen?`)) return; try { await stammdaten.loeschen('preisindex', x.id); await laden(); } catch (f) { melde((f as Error).message, true); } }}>×</button>}</td>
+              </tr>
+            );
+          })}
+        </tbody></table>
+      </section>
+      <section>
+        {!idx ? <p className="muted">Index wählen, um Werte einzutragen.</p> : <>
+          <label>Bezeichnung<input key={idx.id} disabled={!darf} defaultValue={idx.name} onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== idx.name) void speichern({ ...idx, name: v }); }} /></label>
+          {darf && <>
+            <label>Werte einfügen, je Zeile Monat und Wert (bei Quartalswerten der erste Monat des Quartals)
+              <textarea rows={5} value={text} placeholder={'2025-01; 128,4\n04.2025 129,1'} onChange={(e) => setText(e.target.value)} />
+            </label>
+            <button className="btn small primary" disabled={!text.trim()} onClick={() => {
+              const w = indexwerteEinlesen(text);
+              const n = Object.keys(w).length;
+              if (!n) return melde('Keine Werte erkannt. Erwartet wird z.B. „2025-01; 128,4“.', true);
+              void speichern({ ...idx, werte: { ...idx.werte, ...w } }); setText(''); melde(`${n} Indexwerte übernommen.`);
+            }}>Werte übernehmen</button>
+          </>}
+          <table className="grid narrow"><thead><tr><th>Monat</th><th className="num">Wert</th><th /></tr></thead><tbody>
+            {monate.map((m) => <tr key={m}><td>{m.slice(5)}.{m.slice(0, 4)}</td><td className="num">{idx.werte[m]!.replace('.', ',')}</td><td>{darf && <button className="btn tiny danger" title="Wert löschen" onClick={() => { const { [m]: _weg, ...rest } = idx.werte; void speichern({ ...idx, werte: rest }); }}>×</button>}</td></tr>)}
+          </tbody></table>
+        </>}
+      </section>
+    </div>
   );
 }
