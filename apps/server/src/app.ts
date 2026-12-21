@@ -1631,8 +1631,8 @@ export async function buildApp({ repo: lvRepo, projekte: projektRepo, bim, webho
             posVon: q.posVon, posBis: q.posBis,
             umfang: q.umfang === 'alle' || q.umfang === 'ohne-abgrenzung' || q.umfang === 'nur-abgrenzung' ? q.umfang : undefined,
           } as const;
-          if (req.params.format === 'aufmassblaetter-pdf') return send(await exportAufmassblaetterPdf(lv, auswahl), 'application/pdf', 'pdf', 'Aufmassblaetter');
-          if (req.params.format === 'summenblatt-pdf') return send(await exportSummenblattPdf(lv, auswahl, { ohneBlattnachweis: q.nachweis === '0', mitPreisen: q.preise === '1', nurKorrekturen: q.korrekturen === '1' }), 'application/pdf', 'pdf', 'Summenblatt');
+          if (req.params.format === 'aufmassblaetter-pdf') return send(await exportAufmassblaetterPdf(lv, auswahl, { mitPreisen: q.preise === '1', pruefstatus: q.pruef === 'geprueft' || q.pruef === 'ungeprueft' ? q.pruef : undefined }), 'application/pdf', 'pdf', 'Aufmassblaetter');
+          if (req.params.format === 'summenblatt-pdf') return send(await exportSummenblattPdf(lv, auswahl, { ohneBlattnachweis: q.nachweis === '0', mitPreisen: q.preise === '1', nurKorrekturen: q.korrekturen === '1', details: q.details === '1', zeilennummer: q.zeilennr === '1', variablen: q.variablen === '1', seiteJePosition: q.seite === '1' }), 'application/pdf', 'pdf', 'Summenblatt');
           return send(await exportSummenblattXlsx(lv, auswahl), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Summenblatt');
         }
         case 'vergleich-xlsx': case 'vergleich-pdf': {

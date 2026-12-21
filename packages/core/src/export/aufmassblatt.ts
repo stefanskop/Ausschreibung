@@ -24,11 +24,11 @@ function lvTitel(lv: Leistungsverzeichnis): string {
   return [k.vorhaben, [k.lvCode, k.lvBezeichnung].filter(Boolean).join(' ')].filter(Boolean).join(' – ');
 }
 
-function positionsInfo(lv: Leistungsverzeichnis): Map<string, { stichwort: string; einheit: string }> {
-  const m = new Map<string, { stichwort: string; einheit: string }>();
+function positionsInfo(lv: Leistungsverzeichnis): Map<string, { stichwort: string; einheit: string; ep?: string }> {
+  const m = new Map<string, { stichwort: string; einheit: string; ep?: string }>();
   for (const k of allePositionen(lv)) {
     if (k.pos.einheit === undefined) continue;
-    m.set(positionsSchluessel(k.nr, k.pos.mfv), { stichwort: k.pos.stichwort ?? [k.pos.stichwortKurz, k.pos.stichwortLuecke].filter(Boolean).join(' '), einheit: k.pos.einheit });
+    m.set(positionsSchluessel(k.nr, k.pos.mfv), { stichwort: k.pos.stichwort ?? [k.pos.stichwortKurz, k.pos.stichwortLuecke].filter(Boolean).join(' '), einheit: k.pos.einheit, ep: k.pos.einheitspreis });
   }
   return m;
 }
@@ -52,13 +52,21 @@ function fusszeile(links: string) {
 }
 
 /** Aufmaßblätter: je Blatt eine Seite mit Kopf, Zeilen je Position, Prüfvermerken, Skizzen und Unterschriften */
-export async function exportAufmassblaetterPdf(lv: Leistungsverzeichnis, auswahl: BlattAuswahl = { mitAbgrenzung: true }): Promise<Buffer> {
-  const blaetter = blaetterAuswaehlen(lv, auswahl);
+export interface AufmassblattDruckOptionen {
+  /** EP und Positionsbetrag (geprüft), Blattbetrag neben den Unterschriften */
+  mitPreisen?: boolean;
+  /** Prüfstatus der Blätter: alle, nur geprüfte oder nur ungeprüfte */
+  pruefstatus?: 'alle' | 'geprueft' | 'ungeprueft';
+}
+
+export async function exportAufmassblaetterPdf(lv: Leistungsverzeichnis, auswahl: BlattAuswahl = { mitAbgrenzung: true }, o: AufmassblattDruckOptionen = {}): Promise<Buffer> {
+  const blaetter = blaetterAuswaehlen(lv, auswahl).filter((b) => !o.pruefstatus || o.pruefstatus === 'alle' || (o.pruefstatus === 'geprueft') === (b.status === 'geprueft'));
   const info = positionsInfo(lv);
   const content: unknown[] = [];
   if (!blaetter.length) content.push({ text: 'Keine Aufmaßblätter vorhanden.', italics: true });
   blaetter.forEach((b, bi) => {
     const a = blattAuswerten(lv, b);
+    let blattBetrag = 0n;
     content.push({
       text: `Aufmaßblatt ${b.nr}${b.bezeichnung ? ` – ${b.bezeichnung}` : ''}`, fontSize: 15, bold: true, margin: [0, 0, 0, 2],
       ...(bi > 0 ? { pageBreak: 'before' } : {}),
@@ -113,6 +121,11 @@ export async function exportAufmassblaetterPdf(lv: Leistungsverzeichnis, auswahl
         { text: 'Summe', bold: true, colSpan: 3 }, {}, {},
         { text: geaendert ? [{ text: `${f3(s.original)}\n`, decoration: 'lineThrough', color: GRAU }, { text: `${f3(s.geprueft)} ${ein}`, color: ROT, bold: true }] : `${f3(s.geprueft)} ${ein}`, bold: true, alignment: 'right' },
       ]);
+      if (o.mitPreisen && p?.ep !== undefined) {
+        const bt = betrag(s.geprueft, p.ep);
+        blattBetrag += toScaled(bt, 2);
+        body.push([{ text: `EP ${formatDecimal(p.ep, 2)} × ${f3(s.geprueft)} ${ein}`, colSpan: 3, color: GRAU }, {}, {}, { text: `${formatDecimal(bt, 2)} €`, alignment: 'right' }]);
+      }
       content.push({ table: { headerRows: 1, dontBreakRows: true, widths: [18, '*', 180, 75], body }, layout: tabellenLayout, margin: [0, 0, 0, 8] });
     }
     if (b.anmerkung) content.push({ text: [{ text: 'Anmerkung: ', bold: true }, b.anmerkung], margin: [0, 4, 0, 8] });
@@ -123,6 +136,7 @@ export async function exportAufmassblaetterPdf(lv: Leistungsverzeichnis, auswahl
       columns: [
         { stack: [{ text: '\n\n____________________________' }, { text: `Aufgestellt${b.aufgestelltVon ? `: ${b.aufgestelltVon}` : ''}`, color: GRAU, fontSize: 8 }] },
         { stack: [{ text: '\n\n____________________________' }, { text: `Geprüft${b.geprueftVon ? `: ${b.geprueftVon}` : ''}`, color: GRAU, fontSize: 8 }] },
+        ...(o.mitPreisen ? [{ stack: [{ text: '\n\nBlattbetrag netto', color: GRAU, fontSize: 8 }, { text: `${formatDecimal(fromScaled(blattBetrag, 2), 2)} €`, bold: true }], alignment: 'right' }] : []),
       ],
       margin: [0, 16, 0, 0], unbreakable: true,
     });
@@ -154,6 +168,14 @@ export interface SummenblattDruckOptionen {
   mitPreisen?: boolean;
   /** Nur Positionen mit Korrekturen (eingereicht ≠ geprüft) */
   nurKorrekturen?: boolean;
+  /** Detailberechnungen: Ansätze je Blatt unter der Blattsumme */
+  details?: boolean;
+  /** Zeilennummer des Blattes bei den Ansätzen (Rückweg zum Blatt) */
+  zeilennummer?: boolean;
+  /** Variablen als Kommentar („Variable = Ansatz“) bei den Ansätzen */
+  variablen?: boolean;
+  /** Neue Seite je Position */
+  seiteJePosition?: boolean;
 }
 
 export async function exportSummenblattPdf(lv: Leistungsverzeichnis, auswahl: BlattAuswahl = {}, o: SummenblattDruckOptionen = {}): Promise<Buffer> {
@@ -166,6 +188,9 @@ export async function exportSummenblattPdf(lv: Leistungsverzeichnis, auswahl: Bl
     ...(p ? [{ text: 'EP', bold: true, alignment: 'right' }, { text: 'Betrag', bold: true, alignment: 'right' }] : []),
   ]];
   let summe = 0n;
+  const auswertungen = new Map<string, ReturnType<typeof blattAuswerten>>();
+  /** bei „neue Seite je Position“: Tabellenzeilen je Position */
+  const seiten: unknown[][][] = [];
   for (const z of s.zeilen) {
     if (o.nurKorrekturen && z.original === z.geprueft) continue;
     const betragZ = z.ep !== undefined ? betrag(z.geprueft, z.ep) : undefined;
@@ -176,20 +201,39 @@ export async function exportSummenblattPdf(lv: Leistungsverzeichnis, auswahl: Bl
       { text: f3(z.geprueft), alignment: 'right', bold: true, color: z.original !== z.geprueft ? ROT : undefined },
       ...(p ? [{ text: z.ep !== undefined ? formatDecimal(z.ep, 2) : '', alignment: 'right' }, { text: betragZ ? formatDecimal(betragZ, 2) : '', alignment: 'right' }] : []),
     ]);
-    if (!o.ohneBlattnachweis) for (const t of z.blaetter) {
+    if (!o.ohneBlattnachweis || o.details) for (const t of z.blaetter) {
       body.push([
         '', { text: `Blatt ${t.nr}${t.bauteil ? ` (${t.bauteil})` : ''}`, color: GRAU, fontSize: 8 }, '', '',
         { text: f3(t.original), alignment: 'right', color: GRAU, fontSize: 8 }, { text: f3(t.geprueft), alignment: 'right', color: GRAU, fontSize: 8 },
         ...(p ? ['', ''] : []),
       ]);
+      if (!o.details) continue;
+      const blatt = s.blaetter.find((b) => b.id === t.blattId);
+      if (!blatt) continue;
+      const a = auswertungen.get(blatt.id) ?? auswertungen.set(blatt.id, blattAuswerten(lv, blatt)).get(blatt.id)!;
+      blatt.zeilen.forEach((bz, i) => {
+        if (bz.position !== z.key) return;
+        const e = a.zeilen[bz.id];
+        const korr = !!bz.korrektur?.trim() || bz.gestrichen;
+        const ansatz = `${o.zeilennummer ? `Z ${i + 1}: ` : ''}${o.variablen && bz.variable ? `${bz.variable} = ` : ''}${bz.formel}${bz.text ? `  '${bz.text}'` : ''}`;
+        body.push([
+          '', { stack: [{ text: ansatz, fontSize: 7.5, color: GRAU, decoration: korr ? 'lineThrough' : undefined }, ...(bz.korrektur?.trim() ? [{ text: `Korrektur: ${bz.korrektur}`, fontSize: 7.5, color: ROT }] : [])], margin: [8, 0, 0, 0] }, '', '',
+          { text: bz.hilfe ? `(${f3(e?.original.wert)})` : f3(e?.original.wert), alignment: 'right', color: GRAU, fontSize: 7.5 },
+          { text: bz.hilfe ? '' : f3(e?.geprueft.wert), alignment: 'right', color: korr ? ROT : GRAU, fontSize: 7.5 },
+          ...(p ? ['', ''] : []),
+        ]);
+      });
     }
+    if (o.seiteJePosition) seiten.push(body.splice(1));
   }
   if (p) body.push([{ text: 'Summe netto', bold: true, colSpan: 7 }, '', '', '', '', '', '', { text: formatDecimal(fromScaled(summe, 2), 2), bold: true, alignment: 'right' }]);
   const content: unknown[] = [
     { text: titel, fontSize: 15, bold: true, margin: [0, 0, 0, 2] },
     { text: lvTitel(lv), color: GRAU, margin: [0, 0, 0, 4] },
     { text: `${s.blaetter.length} Blätter: ${s.blaetter.map((b) => b.nr).join(', ') || '–'}`, color: GRAU, margin: [0, 0, 0, 10] },
-    s.zeilen.length ? { table: { headerRows: 1, widths: p ? [50, '*', 24, 52, 52, 52, 48, 60] : [55, '*', 28, 62, 62, 62], body }, layout: 'lightHorizontalLines' } : { text: 'Keine Aufmaßzeilen.', italics: true },
+    ...(!s.zeilen.length ? [{ text: 'Keine Aufmaßzeilen.', italics: true }]
+      : o.seiteJePosition ? seiten.map((zeilen, i) => ({ table: { headerRows: 1, widths: p ? [50, '*', 24, 52, 52, 52, 48, 60] : [55, '*', 28, 62, 62, 62], body: [body[0], ...zeilen, ...(i === seiten.length - 1 ? body.slice(1) : [])] }, layout: 'lightHorizontalLines', ...(i > 0 ? { pageBreak: 'before' } : {}) }))
+      : [{ table: { headerRows: 1, widths: p ? [50, '*', 24, 52, 52, 52, 48, 60] : [55, '*', 28, 62, 62, 62], body }, layout: 'lightHorizontalLines' }]),
   ];
   if (s.unbekannt.length) content.push({ text: `Zeilen zu Positionen, die nicht im LV sind: ${s.unbekannt.join(', ')}`, color: ROT, margin: [0, 8, 0, 0] });
   return pdfAusDefinition({

@@ -785,7 +785,7 @@ input, select, textarea { font-family: inherit; }
 .aufgabenleiste.schmal .leiste-knopf { color: #fff; }
 
 /* Inhalt */
-.leiste-inhalt { background: var(--bg); }
+.leiste-inhalt { background: var(--bg); padding: 8px 10px 8px 14px; }
 .start-main { max-width: none; margin: 0; padding: 8px 10px; }
 .grid th { background: linear-gradient(#fff, #ebebeb); font-weight: normal; border: 1px solid #c9c9c9; border-top: none; padding: 3px 6px; }
 .grid td { border-bottom: 1px solid #e6e6e6; padding: 3px 6px; }
@@ -1054,3 +1054,10 @@ body.spalte-ziehen, body.spalte-ziehen * { cursor: col-resize !important; user-s
 .kalk-posvar summary { cursor: pointer; font-weight: 600; }
 .kblaetter-import { width: min(720px, 96vw); }
 .kblaetter-import .pd-schutz label.inline { display: block; margin: 4px 0; }
+.ambl-uebernahme { border: 1px solid var(--line); padding: 6px; margin: 6px 0; background: #fafbfc; }
+.ambl-uebernahme-liste { max-height: 260px; overflow: auto; }
+.ambl-uebernahme tr { cursor: pointer; }
+.sb-einzug { margin-left: 22px; }
+.ambl-leer { padding: 24px 28px; max-width: 640px; }
+.ambl-leer h3 { margin: 0 0 8px; }
+.ambl-leer .row { gap: 8px; margin-top: 12px; }

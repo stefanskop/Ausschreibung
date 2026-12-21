@@ -32,10 +32,10 @@ const zeitraum = (b: Aufmassblatt) => (b.abgrenzung ? 'Abgrenzung' : b.rechnungN
 
 function usePositionen(lv: Leistungsverzeichnis) {
   return useMemo(() => {
-    const m = new Map<string, { stichwort: string; einheit: string }>();
+    const m = new Map<string, { stichwort: string; einheit: string; menge?: string }>();
     for (const k of allePositionen(lv)) {
       if (k.pos.einheit === undefined) continue;
-      m.set(positionsSchluessel(k.nr, k.pos.mfv), { stichwort: k.pos.stichwort ?? [k.pos.stichwortKurz, k.pos.stichwortLuecke].filter(Boolean).join(' '), einheit: k.pos.einheit });
+      m.set(positionsSchluessel(k.nr, k.pos.mfv), { stichwort: k.pos.stichwort ?? [k.pos.stichwortKurz, k.pos.stichwortLuecke].filter(Boolean).join(' '), einheit: k.pos.einheit, menge: k.pos.menge });
     }
     return m;
   }, [lv]);
@@ -174,7 +174,17 @@ export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, o
         </aside>}
         {blatt ? <BlattEditor key={blatt.id} lv={lv} blatt={blatt} positionen={positionen} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung}
           bauteile={bauteile.filter(Boolean)} hervorheben={position} korrektur={blatt.id === startBlattId ? korrektur : undefined} onGeloescht={() => setBlattId(null)}
-          nav={{ index: Math.max(0, gefiltert.findIndex((b) => b.id === blatt.id)), anzahl: gefiltert.length, gehe: (i) => { const b = gefiltert[Math.max(0, Math.min(gefiltert.length - 1, i))]; if (b) setBlattId(b.id); } }} /> : <div />}
+          nav={{ index: Math.max(0, gefiltert.findIndex((b) => b.id === blatt.id)), anzahl: gefiltert.length, gehe: (i) => { const b = gefiltert[Math.max(0, Math.min(gefiltert.length - 1, i))]; if (b) setBlattId(b.id); } }} />
+          : <div className="ambl-leer">
+              <h3>{blaetter.length ? 'Kein Aufmaßblatt für diese Auswahl' : 'Noch keine Aufmaßblätter'}</h3>
+              <p>Ein Aufmaßblatt nimmt die Rechenansätze je Position auf (z. B. <span className="mono">2*4,50*0,30</span>). Die Summe aller geprüften Blätter ergibt die Abrechnungsmenge für Summenblatt und Rechnung.</p>
+              <div className="row">
+                <button className="btn primary" disabled={!schreibrecht} onClick={neu}>Neues Aufmaßblatt anlegen</button>
+                {onVerzeichnis && <button className="btn" onClick={onVerzeichnis}>Aufmaßblattverzeichnis</button>}
+                {blaetter.length > 0 && <button className="btn" onClick={() => { setFBauteil(''); setFZeitraum(''); setFStatus(''); onPositionZuruecksetzen?.(); }}>Filter aufheben</button>}
+              </div>
+              {!schreibrecht && <p className="muted small">Nur Lesezugriff: Blätter können nicht angelegt werden.</p>}
+            </div>}
       </div>
     </div>
   );
@@ -184,7 +194,7 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
   korrektur?: boolean;
   lv: Leistungsverzeichnis;
   blatt: Aufmassblatt;
-  positionen: Map<string, { stichwort: string; einheit: string }>;
+  positionen: Map<string, { stichwort: string; einheit: string; menge?: string }>;
   schreibrecht: boolean;
   mutate: Props['mutate'];
   meldung: Props['meldung'];
@@ -199,6 +209,11 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
   const [neuText, setNeuText] = useState('');
   const [neuFormel, setNeuFormel] = useState('');
   const [katalog, setKatalog] = useState(false);
+  /** Multiplikator „*=“ und Tabelleneingabe (Länge/Breite/Tiefe nach Einheit) der neuen Zeile */
+  const [neuFaktor, setNeuFaktor] = useState('');
+  const [tabelle, setTabelle] = useState(false);
+  const [masse, setMasse] = useState<{ l?: string; b?: string; t?: string }>({});
+  const [uebernahme, setUebernahme] = useState(false);
   const [btb, setBtb] = useState(false);
   const auswertung = useMemo(() => blattAuswerten(lv, blatt), [lv, blatt]);
   const rechnungen = [...(lv.abrechnung?.rechnungen ?? [])].sort((a, b) => a.nr - b.nr);
@@ -209,12 +224,22 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
 
   const aendern = (fn: (b: Aufmassblatt) => void) => mutate((d) => { d.abrechnung ??= leereAbrechnung(); const b = d.abrechnung.aufmassblaetter?.find((x) => x.id === blatt.id); if (b) fn(b); });
   const zeile = (id: string, patch: Partial<AufmassblattZeile>) => aendern((b) => { const z = b.zeilen.find((x) => x.id === id); if (z) Object.assign(z, patch); });
+  const einheitNeu = positionen.get(neuPos.trim())?.einheit ?? '';
+  const dims = /3|³/.test(einheitNeu) ? 3 : /2|²/.test(einheitNeu) ? 2 : 1;
+  const basisAnsatz = () => tabelle
+    ? [masse.l, masse.b, masse.t].slice(0, dims).map((x) => x?.trim()).filter(Boolean).join('*')
+    : neuFormel.trim();
   const hinzu = () => {
     const pos = neuPos.trim();
-    if (!pos || !neuFormel.trim()) return;
-    aendern((b) => { b.zeilen.push(neueBlattZeile(pos, neuFormel.trim(), neuText.trim() || undefined)); });
+    const basis = basisAnsatz();
+    if (!pos || !basis) return;
+    const f = neuFaktor.trim().replace(/^\*=?\s*/, '');
+    const formel = f && f !== '1' ? `(${basis})*${f}` : basis;
+    aendern((b) => { b.zeilen.push(neueBlattZeile(pos, formel, neuText.trim() || undefined)); });
     setNeuFormel('');
     setNeuText('');
+    setMasse({});
+    setNeuFaktor('');
   };
   const skizzeHinzu = async (dateien: FileList | null) => {
     for (const f of [...(dateien ?? [])]) {
@@ -344,7 +369,8 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
                   <td className={`num ${korr ? 'durchgestrichen muted' : ''}`}>{e?.original.fehler ? <span className="fehlertext" title={e.original.fehler}>Fehler</span> : z.hilfe ? `(${d3(e?.original.wert)})` : d3(e?.original.wert)} <span className="muted small">{p?.einheit}</span></td>
                   <td><input type="checkbox" disabled={gesperrt} checked={!!z.hilfe} onChange={(ev) => zeile(z.id, { hilfe: ev.target.checked || undefined })} /></td>
                   {pruefung && <>
-                    <td><input className={`breit mono korrektur ${e?.geprueft.fehler ? 'fehlerhaft' : ''}`} disabled={gesperrt} defaultValue={z.korrektur ?? ''} placeholder="–" title={e?.geprueft.fehler} onBlur={(ev) => zeile(z.id, { korrektur: ev.target.value.trim() || undefined, ...(ev.target.value.trim() ? { geprueft: true } : {}) })} /></td>
+                    <td><span className="mengen-feld"><input key={z.korrektur ?? ''} className={`breit mono korrektur ${e?.geprueft.fehler ? 'fehlerhaft' : ''}`} disabled={gesperrt} defaultValue={z.korrektur ?? ''} placeholder="–" title={e?.geprueft.fehler} onBlur={(ev) => zeile(z.id, { korrektur: ev.target.value.trim() || undefined, ...(ev.target.value.trim() ? { geprueft: true } : {}) })} />
+                      {korr && !gesperrt && <button className="btn tiny" title="Korrektur löschen: Original gilt wieder" aria-label={`Korrektur löschen Zeile ${zi + 1}`} onClick={() => zeile(z.id, { korrektur: undefined, gestrichen: undefined })}>⟲</button>}</span></td>
                     <td className={`num ${korr ? 'korrigiert' : ''}`}>{e?.geprueft.fehler ? <span className="fehlertext">Fehler</span> : d3(e?.geprueft.wert)}</td>
                     <td><input type="checkbox" disabled={gesperrt} checked={!!z.gestrichen} onChange={(ev) => zeile(z.id, { gestrichen: ev.target.checked || undefined, ...(ev.target.checked ? { geprueft: true } : {}) })} /></td>
                     <td><input type="checkbox" disabled={gesperrt} checked={!!z.geprueft || blatt.status === 'geprueft'} onChange={(ev) => zeile(z.id, { geprueft: ev.target.checked || undefined })} /></td>
@@ -360,13 +386,20 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
                 <td><input className={`w7 mono ${neuPos && unbekannt(neuPos) ? 'fehlerhaft' : ''}`} list="blatt-positionen" value={neuPos} placeholder="Pos." aria-label="Position der neuen Zeile" onChange={(e) => setNeuPos(e.target.value)} /></td>
                 <td>
                   <span className="mengen-feld">
-                    <input className="breit mono" value={neuFormel} placeholder="z.B. 2*4,50*0,30" aria-label="Rechenansatz der neuen Zeile" onChange={(e) => setNeuFormel(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') hinzu(); }} />
-                    <button className={`btn tiny ${katalog ? 'primary' : ''}`} title="Formelkatalog" onClick={() => setKatalog(!katalog)}>ƒ</button>
+                    {tabelle
+                      ? (['l', 'b', 't'] as const).slice(0, dims).map((k) => (
+                        <input key={k} className="w5 mono" value={masse[k] ?? ''} placeholder={{ l: 'Länge', b: 'Breite', t: 'Tiefe' }[k]} aria-label={`${{ l: 'Länge', b: 'Breite', t: 'Tiefe' }[k]} der neuen Zeile`}
+                          onChange={(e) => setMasse({ ...masse, [k]: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') hinzu(); }} />
+                      ))
+                      : <input className="breit mono" value={neuFormel} placeholder="z.B. 2*4,50*0,30" aria-label="Rechenansatz der neuen Zeile" onChange={(e) => setNeuFormel(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') hinzu(); }} />}
+                    <input className="w3 mono" value={neuFaktor} placeholder="*=" title="Multiplikator (ohne Eingabe 1)" aria-label="Multiplikator der neuen Zeile" onChange={(e) => setNeuFaktor(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') hinzu(); }} />
+                    <button className={`btn tiny ${tabelle ? 'primary' : ''}`} title={`Tabelleneingabe: Maße je Einheit (${einheitNeu || 'EH'})`} onClick={() => setTabelle(!tabelle)}>L×B</button>
+                    <button className={`btn tiny ${katalog ? 'primary' : ''}`} title="Formelkatalog (Fixformeln, Vieleck)" onClick={() => setKatalog(!katalog)}>ƒ</button>
                   </span>
                 </td>
                 <td><input className="breit" value={neuText} placeholder="Beschreibung" aria-label="Beschreibung der neuen Zeile" onChange={(e) => setNeuText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') hinzu(); }} /></td>
                 <td />
-                <td colSpan={pruefung ? 7 : 2}><button className="btn tiny" disabled={!neuPos.trim() || !neuFormel.trim()} onClick={hinzu}>+ Zeile</button> {neuPos && positionen.get(neuPos) && <span className="muted small">{positionen.get(neuPos)!.stichwort}</span>}</td>
+                <td colSpan={pruefung ? 7 : 2}><button className="btn tiny" disabled={!neuPos.trim() || !basisAnsatz()} onClick={hinzu}>+ Zeile</button> <button className="btn tiny" title="Mehrere LV-Positionen ins Blatt übernehmen, wahlweise mit LV-Menge und Faktor" onClick={() => setUebernahme(!uebernahme)}>Positionen …</button> {neuPos && positionen.get(neuPos) && <span className="muted small">{positionen.get(neuPos)!.stichwort}</span>}</td>
                 <td />
               </tr>
             )}
@@ -374,7 +407,23 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
         </table>
         <datalist id="blatt-positionen">{[...positionen].map(([k, p]) => <option key={k} value={k}>{p.stichwort}</option>)}</datalist>
       </div>
-      {katalog && <Formelkatalog onEinfuegen={(f) => { setNeuFormel(f); setKatalog(false); }} />}
+      {katalog && <Formelkatalog onEinfuegen={(f) => { setNeuFormel(f); setTabelle(false); setKatalog(false); }} />}
+      {uebernahme && !gesperrt && <PositionenUebernahme positionen={positionen} onAbbrechen={() => setUebernahme(false)} onUebernehmen={(keys, mitMenge, faktor) => {
+        const f = faktor && faktor !== '1' ? faktor : undefined;
+        aendern((b) => {
+          if (f && mitMenge) {
+            const v = b.zeilen.find((x) => x.variable?.trim().toLowerCase() === 'mgfak');
+            if (v) v.formel = f;
+            else b.zeilen.unshift({ ...neueBlattZeile(keys[0]!, f, 'Mengenfaktor der Übernahme'), variable: 'MgFak', hilfe: true });
+          }
+          for (const k of keys) {
+            const m = positionen.get(k)?.menge;
+            b.zeilen.push(neueBlattZeile(k, mitMenge && m ? (f ? `${m.replace('.', ',')}*MgFak` : m.replace('.', ',')) : '0'));
+          }
+        });
+        meldung(`${keys.length} Position(en) ins Blatt übernommen${f && mitMenge ? ` (Faktor ${f} als Variable MgFak)` : ''}.`);
+        setUebernahme(false);
+      }} />}
       {auswertung.fehlerhaft && <p className="fehlertext">Fehlerhafte Ansätze zählen nicht zur Summe.</p>}
 
       <table className="grid blatt-summen">
@@ -418,6 +467,42 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
   );
 }
 
+/** Mehrere LV-Positionen ins Aufmaßblatt übernehmen (Mehrfachauswahl), optional mit LV-Menge × Faktor */
+function PositionenUebernahme({ positionen, onUebernehmen, onAbbrechen }: {
+  positionen: Map<string, { stichwort: string; einheit: string; menge?: string }>;
+  onUebernehmen: (keys: string[], mitMenge: boolean, faktor?: string) => void;
+  onAbbrechen: () => void;
+}) {
+  const [filter, setFilter] = useState('');
+  const [wahl, setWahl] = useState<Set<string>>(new Set());
+  const [mitMenge, setMitMenge] = useState(true);
+  const [faktor, setFaktor] = useState('1');
+  const f = filter.trim().toLowerCase();
+  const liste = [...positionen].filter(([k, p]) => !f || k.toLowerCase().startsWith(f) || p.stichwort.toLowerCase().includes(f)).slice(0, 400);
+  return (
+    <div className="ambl-uebernahme">
+      <div className="row center">
+        <input placeholder="Suchen: Nummer oder Text" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Position suchen" />
+        <button className="btn tiny" onClick={() => setWahl(new Set([...wahl, ...liste.map(([k]) => k)]))}>alle angezeigten</button>
+        <label className="inline small"><input type="checkbox" checked={mitMenge} onChange={(e) => setMitMenge(e.target.checked)} /> mit LV-Menge</label>
+        <label className="inline small">Faktor<input className="w4 num" value={faktor} aria-label="Faktor" onChange={(e) => setFaktor(e.target.value)} /></label>
+        <span className="spacer" />
+        <button className="btn tiny primary" disabled={!wahl.size} onClick={() => onUebernehmen([...positionen.keys()].filter((k) => wahl.has(k)), mitMenge, faktor.trim() || undefined)}>{wahl.size} übernehmen</button>
+        <button className="btn tiny" onClick={onAbbrechen}>Abbrechen</button>
+      </div>
+      <div className="ambl-uebernahme-liste">
+        <table className="grid kompakt">
+          <tbody>{liste.map(([k, p]) => (
+            <tr key={k} className={wahl.has(k) ? 'selected' : ''} onClick={() => { const n = new Set(wahl); if (n.has(k)) n.delete(k); else n.add(k); setWahl(n); }}>
+              <td><input type="checkbox" readOnly checked={wahl.has(k)} aria-label={`${k} wählen`} /></td><td className="mono">{k}</td><td>{p.stichwort}</td><td className="num">{formatDecimal(p.menge, 3)}</td><td>{p.einheit}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function Formelkatalog({ onEinfuegen }: { onEinfuegen: (ansatz: string) => void }) {
   const [id, setId] = useState(FORMELKATALOG[0]!.id);
   const [werte, setWerte] = useState<Record<string, string>>({});
@@ -433,7 +518,7 @@ function Formelkatalog({ onEinfuegen }: { onEinfuegen: (ansatz: string) => void 
       </select>
       {f.parameter.map((p) => (
         <label key={p.name} className="inline small">{p.text}
-          <input className="w6 mono" value={werte[p.name] ?? ''} onChange={(e) => setWerte({ ...werte, [p.name]: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && ansatz) onEinfuegen(ansatz); }} />
+          <input className={`${p.name === 'punkte' ? 'w24' : 'w6'} mono`} placeholder={p.name === 'punkte' ? '0/0; 4/0; 4/3; 0/3' : undefined} value={werte[p.name] ?? ''} onChange={(e) => setWerte({ ...werte, [p.name]: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && ansatz) onEinfuegen(ansatz); }} />
         </label>
       ))}
       <span className="mono small">{ansatz || <span className="muted">{fehler}</span>}</span>
