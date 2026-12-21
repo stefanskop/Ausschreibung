@@ -19,6 +19,8 @@ export interface LvSummary {
   projektId?: string;
   mandantId?: string;
   externeId?: string;
+  /** Auftrags-LV: Ausschreibungs-LV, aus dem es erstellt wurde */
+  ausschreibungId?: string;
   geaendertAm: string;
   geaendertVon?: string;
   version: number;
@@ -92,6 +94,7 @@ export function summarize(s: StoredLv): LvSummary {
     projektId: s.lv.projektId,
     mandantId: s.lv.mandantId,
     externeId: s.lv.externeId,
+    ausschreibungId: s.lv.ausschreibungId,
     geaendertAm: s.geaendertAm,
     geaendertVon: s.geaendertVon,
     version: s.version,

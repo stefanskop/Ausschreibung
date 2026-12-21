@@ -560,7 +560,6 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   };
   const ein = (id: string, text: string, onClick: () => void, aktiv = false, titel?: string) => ({ id, text, onClick, aktiv, titel });
   const schliessen = () => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) onClose(); };
-  const B2063 = 'Altformat ÖNORM B 2063 wird nicht unterstützt (ersetzt durch A 2063)';
   const quick = (b: QuickInfoBereich) => ein(`quick-${b}`, 'Quick Info', () => { setAnsicht('quickinfo'); setQiBereich(b); }, ansicht === 'quickinfo' && qiBereich === b, 'Kennzahlen und Stand auf einen Blick');
   const letzteRechnung = lv.abrechnung?.rechnungen.reduce((m, r) => Math.max(m, r.nr), 0) ?? 0;
   const leiste: LeistenGruppe[] = [
@@ -602,9 +601,6 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       quick('verwalten'),
       ein('uebersicht', 'Projektverwaltung', schliessen, false, 'Zurück zur Projekt- und LV-Übersicht'),
       ein('oeffnen', 'Projekt öffnen', () => (onOpen ? setOeffnen(true) : schliessen()), false, 'Anderes Projekt öffnen'),
-      { ...ein('b2063-lv', 'B2063 LV einlesen', () => {}, false, B2063), gesperrt: true },
-      { ...ein('b2063-preise', 'B2063 Preise ausgeben', () => {}, false, B2063), gesperrt: true },
-      { ...ein('b2063-dt', 'B2063 Datenträger erstellen', () => {}, false, B2063), gesperrt: true },
       ein('exit', 'Programmende Exit', schliessen, false, 'Projekt schließen'),
       ein('lb-einlesen', 'A2063 LB einlesen', einlesenStart),
       ein('lv-einlesen', 'A2063 LV einlesen', einlesenStart),

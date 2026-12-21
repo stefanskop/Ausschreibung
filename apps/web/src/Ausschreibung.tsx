@@ -249,7 +249,6 @@ export function Ausschreibung({ lv, schreibrecht, mutate, meldung, onUebernehmen
     { titel: 'Datenaustausch', punkte: [
       { text: 'LV-Mengen übernehmen', gesperrt: !schreibrecht || !vorlage, onClick: () => mengenUebernehmen('lv') },
       { text: 'Abrechnungsmengen übernehmen', gesperrt: !schreibrecht || !vorlage?.abrechnung?.aufmassblaetter?.length, onClick: () => mengenUebernehmen('abrechnung') },
-      { text: 'Mengen aus B2063 importieren', trenner: true, gesperrt: true },
       { text: 'Objektmengen übernehmen', gesperrt: true },
       { text: 'Nemetschek CAD Mengenermittlung importieren', gesperrt: true },
       { text: 'Fehlende Gruppenüberschriften ergänzen', trenner: true, gesperrt: true },

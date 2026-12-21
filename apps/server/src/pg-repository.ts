@@ -30,6 +30,7 @@ interface Row {
   version: number;
   geaendert_am: Date | string;
   geaendert_von_name: string | null;
+  ausschreibung_id?: string | null;
 }
 
 const iso = (d: Date | string) => (d instanceof Date ? d.toISOString() : new Date(d).toISOString());
@@ -47,7 +48,7 @@ export class PgLvRepository implements LvRepository {
     if (filter.externeId !== undefined) { params.push(filter.externeId); where.push(`l.externe_id = $${params.length}`); }
     const rows = await this.db.query<Row>(
       `SELECT l.id, l.art, l.lv_code, l.vorhaben, l.lv_bezeichnung, l.quelle, l.projekt_id, l.mandant_id, l.externe_id, l.version, l.geaendert_am,
-              b.name AS geaendert_von_name
+              l.daten->>'ausschreibungId' AS ausschreibung_id, b.name AS geaendert_von_name
          FROM lvs l LEFT JOIN benutzer b ON b.id = l.geaendert_von
         ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
         ORDER BY l.geaendert_am DESC`,
@@ -63,6 +64,7 @@ export class PgLvRepository implements LvRepository {
       projektId: r.projekt_id ?? undefined,
       mandantId: r.mandant_id ?? undefined,
       externeId: r.externe_id ?? undefined,
+      ausschreibungId: r.ausschreibung_id ?? undefined,
       geaendertAm: iso(r.geaendert_am),
       geaendertVon: r.geaendert_von_name ?? undefined,
       version: r.version,
