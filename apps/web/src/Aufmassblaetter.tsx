@@ -69,6 +69,8 @@ export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, o
   const [fStatus, setFStatus] = useState('');
   const [blattId, setBlattId] = useState<string | null>(startBlattId ?? null);
   const [listeAn, setListeAn] = useState(() => localStorage.getItem('ausschreibung.ambl.liste') === '1');
+  const [bcLz, setBcLz] = useState(() => localStorage.getItem('ausschreibung.ambl.bclz') === '1');
+  const bcLzUmschalten = () => { localStorage.setItem('ausschreibung.ambl.bclz', bcLz ? '0' : '1'); setBcLz(!bcLz); };
   const listeUmschalten = () => { localStorage.setItem('ausschreibung.ambl.liste', listeAn ? '0' : '1'); setListeAn(!listeAn); };
 
   const bauteile = [...new Set(blaetter.map((b) => b.bauteil ?? ''))].sort();
@@ -110,6 +112,7 @@ export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, o
     { titel: 'Bearbeiten', punkte: [
       { text: 'Rückgängig', kurz: 'Strg+Z', gesperrt: !schreibrecht, onClick: befehl('rueckgaengig') },
       { text: 'Wiederherstellen', kurz: 'Strg+Y', gesperrt: !schreibrecht, onClick: befehl('wiederherstellen') },
+      { text: `${bcLz ? '✓ ' : ''}Spalten BC+LZ ein/aus`, trenner: true, onClick: bcLzUmschalten },
       { text: 'Abrechnungsmengen ins LV übernehmen', trenner: true, gesperrt: !schreibrecht || !blaetter.length, onClick: befehl('abr-mengen') },
     ] },
     { titel: 'Suchen', punkte: [
@@ -173,7 +176,7 @@ export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, o
           ))}
         </aside>}
         {blatt ? <BlattEditor key={blatt.id} lv={lv} blatt={blatt} positionen={positionen} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung}
-          bauteile={bauteile.filter(Boolean)} hervorheben={position} korrektur={blatt.id === startBlattId ? korrektur : undefined} onGeloescht={() => setBlattId(null)}
+          bauteile={bauteile.filter(Boolean)} zeitraeume={[...new Set(blaetter.flatMap((b) => [b.lz, ...b.zeilen.map((z) => z.lz)]).filter((x): x is string => !!x))].sort()} bcLz={bcLz} hervorheben={position} korrektur={blatt.id === startBlattId ? korrektur : undefined} onGeloescht={() => setBlattId(null)}
           nav={{ index: Math.max(0, gefiltert.findIndex((b) => b.id === blatt.id)), anzahl: gefiltert.length, gehe: (i) => { const b = gefiltert[Math.max(0, Math.min(gefiltert.length - 1, i))]; if (b) setBlattId(b.id); } }} />
           : <div className="ambl-leer">
               <h3>{blaetter.length ? 'Kein Aufmaßblatt für diese Auswahl' : 'Noch keine Aufmaßblätter'}</h3>
@@ -190,7 +193,7 @@ export function Aufmassblaetter({ lv, schreibrecht, mutate, meldung, position, o
   );
 }
 
-function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bauteile, hervorheben, onGeloescht, nav, korrektur }: {
+function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bauteile, zeitraeume, bcLz, hervorheben, onGeloescht, nav, korrektur }: {
   korrektur?: boolean;
   lv: Leistungsverzeichnis;
   blatt: Aufmassblatt;
@@ -199,6 +202,9 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
   mutate: Props['mutate'];
   meldung: Props['meldung'];
   bauteile: string[];
+  zeitraeume: string[];
+  /** Spalten BC und LZ je Zeile anzeigen */
+  bcLz: boolean;
   hervorheben?: string;
   onGeloescht: () => void;
   /** Blattnavigation wie Datensatz-Navigation: Position in der (gefilterten) Liste */
@@ -213,6 +219,8 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
   const [neuFaktor, setNeuFaktor] = useState('');
   const [tabelle, setTabelle] = useState(false);
   const [masse, setMasse] = useState<{ l?: string; b?: string; t?: string }>({});
+  const [neuBc, setNeuBc] = useState('');
+  const [neuLz, setNeuLz] = useState('');
   const [uebernahme, setUebernahme] = useState(false);
   const [btb, setBtb] = useState(false);
   const auswertung = useMemo(() => blattAuswerten(lv, blatt), [lv, blatt]);
@@ -234,8 +242,7 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
     const basis = basisAnsatz();
     if (!pos || !basis) return;
     const f = neuFaktor.trim().replace(/^\*=?\s*/, '');
-    const formel = f && f !== '1' ? `(${basis})*${f}` : basis;
-    aendern((b) => { b.zeilen.push(neueBlattZeile(pos, formel, neuText.trim() || undefined)); });
+    aendern((b) => { b.zeilen.push({ ...neueBlattZeile(pos, basis, neuText.trim() || undefined), ...(f && f !== '1' ? { faktor: f } : {}), ...(neuBc.trim() ? { bauteil: neuBc.trim() } : {}), ...(neuLz.trim() ? { lz: neuLz.trim() } : {}) }); });
     setNeuFormel('');
     setNeuText('');
     setMasse({});
@@ -330,16 +337,20 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
       {blatt.status === 'geprueft' && !ro && <p className="small muted blatt-gesperrt">Das Blatt ist geprüft und für die Bearbeitung gesperrt. Zum Ändern das Häkchen „Geprüft“ entfernen. Alt+K erfasst eine Korrektur zur aktuellen Zeile.</p>}
 
       <div className="table-wrap">
-        <table className="grid blatt-tabelle">
+        <table className={`grid blatt-tabelle${pruefung ? ' mit-pruefung' : ''}`}>
           <colgroup>
-            <col style={{ width: 34 }} /><col style={{ width: '8.5em' }} /><col /><col style={{ width: 56 }} /><col style={{ width: pruefung ? '19%' : '32%' }} /><col style={{ width: 100 }} /><col style={{ width: 26 }} />
-            {pruefung && <><col style={{ width: '15%' }} /><col style={{ width: 80 }} /><col style={{ width: 34 }} /><col style={{ width: 30 }} /><col style={{ width: '13%' }} /></>}
-            <col style={{ width: 32 }} />
+            <col style={{ width: 30 }} /><col style={{ width: 96 }} /><col style={{ minWidth: '14em' }} /><col style={{ width: 52 }} /><col style={{ width: pruefung ? '7%' : '13%' }} />
+            {bcLz && <><col style={{ width: 64 }} /><col style={{ width: 52 }} /></>}
+            <col style={{ width: 62 }} /><col style={{ width: 24 }} /><col style={{ width: 92 }} /><col style={{ width: 38 }} /><col style={{ width: pruefung ? '8%' : '15%' }} /><col style={{ width: 24 }} />
+            {pruefung && <><col /><col style={{ width: 84 }} /><col style={{ width: 30 }} /><col style={{ width: '7%' }} /></>}
+            <col style={{ width: 28 }} />
           </colgroup>
           <thead>
             <tr>
-              <th className="lvt-nr" /><th>Pos-Nummer</th><th>Ansatzformel</th><th>Beschreibung</th><th title="Variable">Var.</th><th className="num">Ergebnis</th><th title="Hilfsansatz">H</th>
-              {pruefung && <><th>Korrektur</th><th className="num">geprüft</th><th title="Zeile streichen">Str.</th><th title="Zeile geprüft">✓</th><th>Prüfvermerk</th></>}
+              <th className="lvt-nr" title="Zeile" /><th>Pos-Nummer</th><th>Ansatzformel</th><th title="Multiplikator (ohne Eingabe 1)">*=</th><th>Teil / Station</th>
+              {bcLz && <><th title="Bauteil-Code der Zeile (leer: aus dem Blattkopf)">BC</th><th title="Leistungszeitraum der Zeile (leer: aus dem Blattkopf)">LZ</th></>}
+              <th title="Variable">Var.</th><th title="Hilfsansatz (zählt nicht zur Menge)">H</th><th className="num">Ergebnis</th><th>EH</th><th>Kurztext</th><th title="Zeile geprüft (Einzelprüfung per Klick)">P</th>
+              {pruefung && <><th>Korrektur</th><th className="num">geprüft</th><th title="Zeile streichen">Str.</th><th>Prüfvermerk</th></>}
               <th />
             </tr>
           </thead>
@@ -362,18 +373,25 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
                   }, 0);
                 }} className={`${z.hilfe ? 'hilfsansatz' : ''} ${z.gestrichen ? 'gestrichen' : ''} ${hervorheben === z.position ? 'markiert' : ''}`}>
                   <td className="lvt-nr">{zi + 1}</td>
-                  <td><input className={`w7 mono ${unbekannt(z.position) ? 'fehlerhaft' : ''}`} list="blatt-positionen" disabled={gesperrt} defaultValue={z.position} title={p ? `${p.stichwort} (${p.einheit})` : 'Position nicht im LV'} onBlur={(ev) => ev.target.value.trim() && zeile(z.id, { position: ev.target.value.trim() })} /></td>
-                  <td><input className={`breit mono ${e?.original.fehler ? 'fehlerhaft' : ''} ${korr ? 'durchgestrichen' : ''}`} disabled={gesperrt} defaultValue={z.formel} title={e?.original.fehler} onBlur={(ev) => zeile(z.id, { formel: ev.target.value })} /></td>
-                  <td><input className="breit" disabled={gesperrt} defaultValue={z.text ?? ''} placeholder={p?.stichwort} onBlur={(ev) => zeile(z.id, { text: ev.target.value || undefined })} /></td>
-                  <td><input className="var-name mono" disabled={gesperrt} defaultValue={z.variable ?? ''} placeholder="–" onBlur={(ev) => zeile(z.id, { variable: ev.target.value.trim() || undefined })} /></td>
-                  <td className={`num ${korr ? 'durchgestrichen muted' : ''}`}>{e?.original.fehler ? <span className="fehlertext" title={e.original.fehler}>Fehler</span> : z.hilfe ? `(${d3(e?.original.wert)})` : d3(e?.original.wert)} <span className="muted small">{p?.einheit}</span></td>
-                  <td><input type="checkbox" disabled={gesperrt} checked={!!z.hilfe} onChange={(ev) => zeile(z.id, { hilfe: ev.target.checked || undefined })} /></td>
+                  <td><input className={`breit mono ${unbekannt(z.position) ? 'fehlerhaft' : ''}`} list="blatt-positionen" disabled={gesperrt} defaultValue={z.position} title={p ? `${p.stichwort} (${p.einheit})` : 'Position nicht im LV'} aria-label={`Position Zeile ${zi + 1}`} onBlur={(ev) => ev.target.value.trim() && zeile(z.id, { position: ev.target.value.trim() })} /></td>
+                  <td><input className={`breit mono ${e?.original.fehler ? 'fehlerhaft' : ''} ${korr ? 'durchgestrichen' : ''}`} disabled={gesperrt} defaultValue={z.formel} title={e?.original.fehler} aria-label={`Ansatz Zeile ${zi + 1}`} onBlur={(ev) => zeile(z.id, { formel: ev.target.value })} /></td>
+                  <td><input className="breit mono num" disabled={gesperrt} defaultValue={z.faktor ?? ''} placeholder="1" aria-label={`Multiplikator Zeile ${zi + 1}`} onBlur={(ev) => { const f = ev.target.value.trim().replace(/^\*=?\s*/, ''); zeile(z.id, { faktor: f && f !== '1' ? f : undefined }); }} /></td>
+                  <td><input className="breit" disabled={gesperrt} defaultValue={z.text ?? ''} aria-label={`Teil / Station Zeile ${zi + 1}`} onBlur={(ev) => zeile(z.id, { text: ev.target.value || undefined })} /></td>
+                  {bcLz && <>
+                    <td><input className="breit mono" list="bauteile" disabled={gesperrt} defaultValue={z.bauteil ?? ''} placeholder={blatt.bauteil ?? ''} aria-label={`BC Zeile ${zi + 1}`} onBlur={(ev) => zeile(z.id, { bauteil: ev.target.value.trim() || undefined })} /></td>
+                    <td><input className="breit mono" list="blatt-lz" disabled={gesperrt} defaultValue={z.lz ?? ''} placeholder={blatt.lz ?? ''} aria-label={`LZ Zeile ${zi + 1}`} onBlur={(ev) => zeile(z.id, { lz: ev.target.value.trim() || undefined })} /></td>
+                  </>}
+                  <td><input className="breit mono" disabled={gesperrt} defaultValue={z.variable ?? ''} placeholder="–" aria-label={`Variable Zeile ${zi + 1}`} onBlur={(ev) => zeile(z.id, { variable: ev.target.value.trim() || undefined })} /></td>
+                  <td className="zentriert"><input type="checkbox" disabled={gesperrt} checked={!!z.hilfe} aria-label={`Hilfsansatz Zeile ${zi + 1}`} onChange={(ev) => zeile(z.id, { hilfe: ev.target.checked || undefined })} /></td>
+                  <td className={`num mono ${korr ? 'durchgestrichen muted' : ''}`}>{e?.original.fehler ? <span className="fehlertext" title={e.original.fehler}>Fehler</span> : z.hilfe ? `(${d3(e?.original.wert)})` : d3(e?.original.wert)}</td>
+                  <td className="muted">{p?.einheit}</td>
+                  <td className="kurztext" title={p?.stichwort}>{p?.stichwort ?? <span className="fehlertext">nicht im LV</span>}</td>
+                  <td className="zentriert"><input type="checkbox" disabled={gesperrt} checked={!!z.geprueft || blatt.status === 'geprueft'} aria-label={`Geprüft Zeile ${zi + 1}`} onChange={(ev) => zeile(z.id, { geprueft: ev.target.checked || undefined })} /></td>
                   {pruefung && <>
                     <td><span className="mengen-feld"><input key={z.korrektur ?? ''} className={`breit mono korrektur ${e?.geprueft.fehler ? 'fehlerhaft' : ''}`} disabled={gesperrt} defaultValue={z.korrektur ?? ''} placeholder="–" title={e?.geprueft.fehler} onBlur={(ev) => zeile(z.id, { korrektur: ev.target.value.trim() || undefined, ...(ev.target.value.trim() ? { geprueft: true } : {}) })} />
                       {korr && !gesperrt && <button className="btn tiny" title="Korrektur löschen: Original gilt wieder" aria-label={`Korrektur löschen Zeile ${zi + 1}`} onClick={() => zeile(z.id, { korrektur: undefined, gestrichen: undefined })}>⟲</button>}</span></td>
-                    <td className={`num ${korr ? 'korrigiert' : ''}`}>{e?.geprueft.fehler ? <span className="fehlertext">Fehler</span> : d3(e?.geprueft.wert)}</td>
-                    <td><input type="checkbox" disabled={gesperrt} checked={!!z.gestrichen} onChange={(ev) => zeile(z.id, { gestrichen: ev.target.checked || undefined, ...(ev.target.checked ? { geprueft: true } : {}) })} /></td>
-                    <td><input type="checkbox" disabled={gesperrt} checked={!!z.geprueft || blatt.status === 'geprueft'} onChange={(ev) => zeile(z.id, { geprueft: ev.target.checked || undefined })} /></td>
+                    <td className={`num mono ${korr ? 'korrigiert' : ''}`}>{e?.geprueft.fehler ? <span className="fehlertext">Fehler</span> : d3(e?.geprueft.wert)}</td>
+                    <td className="zentriert"><input type="checkbox" disabled={gesperrt} checked={!!z.gestrichen} onChange={(ev) => zeile(z.id, { gestrichen: ev.target.checked || undefined, ...(ev.target.checked ? { geprueft: true } : {}) })} /></td>
                     <td><input className="breit" disabled={gesperrt} defaultValue={z.vermerk ?? ''} onBlur={(ev) => zeile(z.id, { vermerk: ev.target.value.trim() || undefined })} /></td>
                   </>}
                   <td>{!gesperrt && <button className="btn tiny danger" title="Zeile löschen" onClick={() => aendern((b) => { b.zeilen = b.zeilen.filter((x) => x.id !== z.id); })}>×</button>}</td>
@@ -383,28 +401,38 @@ function BlattEditor({ lv, blatt, positionen, schreibrecht, mutate, meldung, bau
             {!gesperrt && (
               <tr className="neue-zeile">
                 <td className="lvt-nr">{blatt.zeilen.length + 1}</td>
-                <td><input className={`w7 mono ${neuPos && unbekannt(neuPos) ? 'fehlerhaft' : ''}`} list="blatt-positionen" value={neuPos} placeholder="Pos." aria-label="Position der neuen Zeile" onChange={(e) => setNeuPos(e.target.value)} /></td>
+                <td><input className={`breit mono ${neuPos && unbekannt(neuPos) ? 'fehlerhaft' : ''}`} list="blatt-positionen" value={neuPos} placeholder="Pos." aria-label="Position der neuen Zeile" onChange={(e) => setNeuPos(e.target.value)} /></td>
                 <td>
                   <span className="mengen-feld">
                     {tabelle
                       ? (['l', 'b', 't'] as const).slice(0, dims).map((k) => (
-                        <input key={k} className="w5 mono" value={masse[k] ?? ''} placeholder={{ l: 'Länge', b: 'Breite', t: 'Tiefe' }[k]} aria-label={`${{ l: 'Länge', b: 'Breite', t: 'Tiefe' }[k]} der neuen Zeile`}
+                        <input key={k} className="breit mono" value={masse[k] ?? ''} placeholder={{ l: 'Länge', b: 'Breite', t: 'Tiefe' }[k]} aria-label={`${{ l: 'Länge', b: 'Breite', t: 'Tiefe' }[k]} der neuen Zeile`}
                           onChange={(e) => setMasse({ ...masse, [k]: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') hinzu(); }} />
                       ))
                       : <input className="breit mono" value={neuFormel} placeholder="z.B. 2*4,50*0,30" aria-label="Rechenansatz der neuen Zeile" onChange={(e) => setNeuFormel(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') hinzu(); }} />}
-                    <input className="w3 mono" value={neuFaktor} placeholder="*=" title="Multiplikator (ohne Eingabe 1)" aria-label="Multiplikator der neuen Zeile" onChange={(e) => setNeuFaktor(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') hinzu(); }} />
                     <button className={`btn tiny ${tabelle ? 'primary' : ''}`} title={`Tabelleneingabe: Maße je Einheit (${einheitNeu || 'EH'})`} onClick={() => setTabelle(!tabelle)}>L×B</button>
-                    <button className={`btn tiny ${katalog ? 'primary' : ''}`} title="Formelkatalog (Fixformeln, Vieleck)" onClick={() => setKatalog(!katalog)}>ƒ</button>
+                    <button className={`btn tiny ${katalog ? 'primary' : ''}`} title="Formelkatalog (Fixformeln, Vieleck @120)" onClick={() => setKatalog(!katalog)}>ƒ</button>
                   </span>
                 </td>
-                <td><input className="breit" value={neuText} placeholder="Beschreibung" aria-label="Beschreibung der neuen Zeile" onChange={(e) => setNeuText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') hinzu(); }} /></td>
-                <td />
-                <td colSpan={pruefung ? 7 : 2}><button className="btn tiny" disabled={!neuPos.trim() || !basisAnsatz()} onClick={hinzu}>+ Zeile</button> <button className="btn tiny" title="Mehrere LV-Positionen ins Blatt übernehmen, wahlweise mit LV-Menge und Faktor" onClick={() => setUebernahme(!uebernahme)}>Positionen …</button> {neuPos && positionen.get(neuPos) && <span className="muted small">{positionen.get(neuPos)!.stichwort}</span>}</td>
-                <td />
+                <td><input className="breit mono num" value={neuFaktor} placeholder="1" title="Multiplikator (ohne Eingabe 1)" aria-label="Multiplikator der neuen Zeile" onChange={(e) => setNeuFaktor(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') hinzu(); }} /></td>
+                <td><input className="breit" value={neuText} placeholder="z.B. Feld A" aria-label="Teil / Station der neuen Zeile" onChange={(e) => setNeuText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') hinzu(); }} /></td>
+                {bcLz && <>
+                  <td><input className="breit mono" list="bauteile" value={neuBc} placeholder={blatt.bauteil ?? ''} aria-label="BC der neuen Zeile" onChange={(e) => setNeuBc(e.target.value)} /></td>
+                  <td><input className="breit mono" list="blatt-lz" value={neuLz} placeholder={blatt.lz ?? ''} aria-label="LZ der neuen Zeile" onChange={(e) => setNeuLz(e.target.value)} /></td>
+                </>}
+                <td colSpan={2} />
+                <td colSpan={2}><button className="btn tiny primary" disabled={!neuPos.trim() || !basisAnsatz()} onClick={hinzu}>+ Zeile</button></td>
+                <td className="kurztext muted">{positionen.get(neuPos.trim())?.stichwort ?? ''}</td>
+                <td colSpan={pruefung ? 6 : 2} />
               </tr>
             )}
           </tbody>
         </table>
+        <div className="row ambl-werkzeuge">
+          {!gesperrt && <button className="btn tiny" title="Mehrere LV-Positionen ins Blatt übernehmen, wahlweise mit LV-Menge und Faktor" onClick={() => setUebernahme(!uebernahme)}>Positionen übernehmen …</button>}
+          <span className="muted small">Enter fügt die Zeile ein · L×B: Tabelleneingabe je Einheit · ƒ: Formelkatalog · Alt+K: Korrektur</span>
+        </div>
+        <datalist id="blatt-lz">{zeitraeume.map((x) => <option key={x} value={x} />)}</datalist>
         <datalist id="blatt-positionen">{[...positionen].map(([k, p]) => <option key={k} value={k}>{p.stichwort}</option>)}</datalist>
       </div>
       {katalog && <Formelkatalog onEinfuegen={(f) => { setNeuFormel(f); setTabelle(false); setKatalog(false); }} />}

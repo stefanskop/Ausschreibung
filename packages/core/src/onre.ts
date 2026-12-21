@@ -10,7 +10,7 @@
  *      kumulierten Mengen getrennt nach Leistungszeitraum (lz = JJJJ-MM), Summen je ULG/LG und Gesamt
  */
 import { leereAbrechnung, rechnungsMenge, abrechenbar, type Rechnung } from './abrechnung.js';
-import { blattAuswerten, type Aufmassblatt, type AufmassblattZeile } from './aufmassblatt.js';
+import { blattAuswerten, mitFaktor, type Aufmassblatt, type AufmassblattZeile } from './aufmassblatt.js';
 import { allePositionen } from './lv-ops.js';
 import { newId, type Leistungsgruppe, type Leistungsverzeichnis, type Position } from './model.js';
 import { readKenndaten, readLg } from './onlv/import.js';
@@ -351,7 +351,7 @@ export function exportOnre(lv: Leistungsverzeichnis, rechnungNr: number, o: Onre
       let summe = 0n;
       for (const z of zs) {
         if (z.text) ber.push(textEl('k', z.text)!);
-        const f = (z.korrektur?.trim() ? z.korrektur : z.formel).trim();
+        const f = mitFaktor((z.korrektur?.trim() ? z.korrektur : z.formel).trim(), z.faktor);
         if (!f) continue;
         const w = aw.zeilen[z.id]?.geprueft.wert ?? '0.000';
         if (!z.hilfe) summe += toScaled(w, 3);

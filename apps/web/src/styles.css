@@ -842,12 +842,6 @@ input, select, textarea { font-family: inherit; }
 .lvt td.lvt-mb { max-width: 220px; color: #444; }
 .abrechnung-fenster { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 0; } .abrechnung-fenster > * { flex: 1; min-height: 0; }
 .blatt-grid.ohne-liste { grid-template-columns: minmax(0, 1fr); margin-top: 0; }
-.blatt-tabelle th:nth-child(3), .blatt-tabelle td:nth-child(3) { width: 34%; }
-.blatt-tabelle th:nth-child(4), .blatt-tabelle td:nth-child(4) { width: 30%; }
-.blatt-tabelle th:nth-child(5), .blatt-tabelle td:nth-child(5) { width: 64px; }
-.blatt-tabelle td:nth-child(4) input { background: #f4f4f4; }
-.blatt-tabelle input.var-name { width: 5em; }
-.blatt-tabelle .mengen-feld { display: flex; width: 100%; } .blatt-tabelle .mengen-feld input { flex: 1; }
 
 /* Preisvergleich ausdrucken (Aufbau wie im Original) */
 .psd-dialog { width: 690px; max-width: 96vw; height: auto; max-height: 96vh; overflow: visible; position: relative; }
@@ -1061,3 +1055,12 @@ body.spalte-ziehen, body.spalte-ziehen * { cursor: col-resize !important; user-s
 .ambl-leer { padding: 24px 28px; max-width: 640px; }
 .ambl-leer h3 { margin: 0 0 8px; }
 .ambl-leer .row { gap: 8px; margin-top: 12px; }
+.blatt-tabelle { table-layout: fixed; width: 100%; }
+.blatt-tabelle td { vertical-align: middle; }
+.blatt-tabelle td input.breit { width: 100%; box-sizing: border-box; }
+.blatt-tabelle td.kurztext { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.blatt-tabelle td.zentriert { text-align: center; }
+.blatt-tabelle .mengen-feld { display: flex; gap: 3px; align-items: center; }
+.blatt-tabelle .mengen-feld input.breit { flex: 1; min-width: 0; }
+.ambl-werkzeuge { gap: 10px; align-items: center; margin: 6px 0 10px; }
+.blatt-tabelle.mit-pruefung { min-width: 1150px; }

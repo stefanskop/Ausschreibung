@@ -31,6 +31,24 @@ export interface AufmassblattZeile extends AusmassZeile {
   geprueft?: boolean;
   /** Prüfvermerk */
   vermerk?: string;
+  /** Multiplikator „*=“ (ohne Eingabe 1), gilt für Ansatz und Korrektur */
+  faktor?: string;
+  /** Bauteil-Code der Zeile (leer: aus dem Blattkopf) */
+  bauteil?: string;
+  /** Leistungszeitraum der Zeile (leer: aus dem Blattkopf) */
+  lz?: string;
+}
+
+/** Ansatz mit Multiplikator: „(Ansatz)*Faktor“ */
+export function mitFaktor(formel: string, faktor?: string): string {
+  const f = faktor?.trim().replace(/^\*=?\s*/, '');
+  return f && f !== '1' && formel.trim() ? `(${formel})*${f}` : formel;
+}
+
+/** Ansatz für die Anzeige: „Ansatz *= Faktor“ */
+export function ansatzText(formel: string, faktor?: string): string {
+  const f = faktor?.trim().replace(/^\*=?\s*/, '');
+  return f && f !== '1' ? `${formel} *= ${f}` : formel;
 }
 
 export interface Skizze {
@@ -116,9 +134,9 @@ const istHilfe = (z: AufmassblattZeile) => !!z.hilfe;
 /** Rechnet ein Blatt: Ansätze des Auftragnehmers und nach Prüfung. Variablen gelten blattweit und aus dem LV. */
 export function blattAuswerten(lv: Leistungsverzeichnis, blatt: Aufmassblatt): BlattAuswertung {
   const umg = lvUmgebung(lv);
-  const orig = ausmassAuswerten(blatt.zeilen, umg);
+  const orig = ausmassAuswerten(blatt.zeilen.map((z) => (z.faktor ? { ...z, formel: mitFaktor(z.formel, z.faktor) } : z)), umg);
   // Gestrichene Zeilen behalten ihren Wert für Variablen, zählen aber nicht
-  const gepr = ausmassAuswerten(blatt.zeilen.map((z) => ({ ...z, formel: z.korrektur?.trim() ? z.korrektur : z.formel })), umg);
+  const gepr = ausmassAuswerten(blatt.zeilen.map((z) => ({ ...z, formel: mitFaktor(z.korrektur?.trim() ? z.korrektur : z.formel, z.faktor) })), umg);
   const zeilen: Record<string, ZeilenErgebnis> = {};
   const pos: Record<string, { o: bigint; g: bigint; n: number; u: number }> = {};
   for (const z of blatt.zeilen) {
@@ -385,7 +403,7 @@ export function korrekturprotokoll(lv: Leistungsverzeichnis, auswahl: BlattAuswa
       if (!z.gestrichen && !z.korrektur?.trim()) continue;
       const e = a.zeilen[z.id]!;
       out.push({
-        blattId: b.id, blattNr: b.nr, zeileId: z.id, position: z.position, text: z.text, ansatz: z.formel, korrektur: z.korrektur?.trim() || undefined,
+        blattId: b.id, blattNr: b.nr, zeileId: z.id, position: z.position, text: z.text, ansatz: ansatzText(z.formel, z.faktor), korrektur: z.korrektur?.trim() ? ansatzText(z.korrektur.trim(), z.faktor) : undefined,
         gestrichen: !!z.gestrichen, original: e.original.wert, geprueft: e.geprueft.wert,
         differenz: e.original.wert !== undefined && e.geprueft.wert !== undefined ? fromScaled(toScaled(e.geprueft.wert, 3) - toScaled(e.original.wert, 3), 3) : undefined,
         vermerk: z.vermerk,
@@ -554,7 +572,7 @@ export function abrechnungsmengenUebernehmen(lv: Leistungsverzeichnis, o: { meng
     if (!z) { ohneAufmass++; continue; }
     if (o.mengenberechnung) {
       k.pos.mengenermittlung = s.blaetter.flatMap((b) => b.zeilen.filter((x) => x.position === key && !x.gestrichen).map((x) => ({
-        id: newId('mz'), formel: x.korrektur?.trim() || x.formel,
+        id: newId('mz'), formel: mitFaktor(x.korrektur?.trim() || x.formel, x.faktor),
         text: [`Blatt ${b.nr}`, x.text].filter(Boolean).join(': '),
         ...(x.variable ? { variable: x.variable } : {}), ...(x.hilfe ? { hilfe: true } : {}),
       })));
