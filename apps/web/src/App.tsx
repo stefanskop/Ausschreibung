@@ -6,6 +6,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { api, type AuthStatus, type Benutzer, type LvSummary, type Mandant, type Projekt, type ProjektDaten } from './api';
 import { LvEditor } from './LvEditor';
 import { Anmeldung } from './Anmeldung';
+import { PasswortAendernDialog, PasswortFestlegen } from './Passwort';
 import { Benutzerverwaltung } from './Benutzerverwaltung';
 import { Kosten } from './Kosten';
 import { BautagebuchSeite } from './Bautagebuch';
@@ -65,6 +66,8 @@ function pmProjektAusUrl(): PmProjekt | null {
 
 export function App() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
+  const [passwortToken, setPasswortToken] = useState<string | null>(() => new URLSearchParams(location.search).get('passwort'));
+  const [passwortDialog, setPasswortDialog] = useState(false);
   const [seite, setSeiteState] = useState<Seite>(seiteAusUrl);
   /** Im eingebetteten Betrieb: das im Projektmanagement geöffnete Projekt (Ausschreibungs-ID) */
   const [festesProjekt, setFestesProjekt] = useState<string | null>(() => (EINGEBETTET ? sessionStorage.getItem('ausschreibung.pmProjekt') : null));
@@ -148,11 +151,13 @@ export function App() {
   }, [angemeldet, offenesPmProjekt]);
 
   if (!status) return <div className="start-main">Lade …</div>;
+  // Link aus der Einladungs- bzw. „Passwort vergessen“-Mail
+  if (status.anmeldungAktiv && passwortToken) return <PasswortFestlegen token={passwortToken} onFertig={() => { setPasswortToken(null); void laden(); }} />;
   if (status.anmeldungAktiv && !status.benutzer) {
     return (
       <>
         {pmOrigin && IM_RAHMEN && <div className="start-main muted">{pmFehler ? <div className="error">{pmFehler}</div> : 'Anmeldung über das Projektmanagement …'}</div>}
-        <Anmeldung einrichtung={status.einrichtungNoetig} onAngemeldet={laden} />
+        <Anmeldung einrichtung={status.einrichtungNoetig} mailAktiv={status.mailAktiv} onAngemeldet={laden} />
       </>
     );
   }
@@ -173,7 +178,9 @@ export function App() {
               {status.anmeldungAktiv && benutzer && (
                 <>
                   <span>{benutzer.name} · {ROLLEN_TEXT[benutzer.rolle]}</span>
+                  <button className="btn small" onClick={() => setPasswortDialog(true)}>Passwort ändern</button>
                   <button className="btn small" onClick={async () => { await api.abmelden(); laden(); }}>Abmelden</button>
+                  {passwortDialog && <PasswortAendernDialog onClose={() => setPasswortDialog(false)} />}
                 </>
               )}
             </Titelzeile>

@@ -95,13 +95,81 @@ describe('Mehrbenutzerbetrieb (PGlite)', async () => {
 
   it('Passwortänderung beendet bestehende Sitzungen; deaktivierte Benutzer kommen nicht rein', async () => {
     const me = (await app.inject({ url: '/api/auth/status', headers: { cookie: leser } })).json().benutzer;
-    const r = await app.inject({ method: 'PATCH', url: `/api/benutzer/${me.id}`, headers: { cookie: leser }, payload: { passwort: 'neuesPasswort' } });
+    // Das eigene Passwort nur mit dem bisherigen ändern (nicht über die Benutzerverwaltung)
+    expect((await app.inject({ method: 'PATCH', url: `/api/benutzer/${me.id}`, headers: { cookie: leser }, payload: { passwort: 'neuesPasswort' } })).statusCode).toBe(403);
+    const zweite = cookieOf(await app.inject({ method: 'POST', url: '/api/auth/anmelden', payload: { email: 'leser@example.org', passwort: 'passwort1' } }));
+    expect((await app.inject({ method: 'POST', url: '/api/ich/passwort', headers: { cookie: leser }, payload: { alt: 'falsch!!', neu: 'neuesPasswort' } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'POST', url: '/api/ich/passwort', headers: { cookie: leser }, payload: { alt: 'passwort1', neu: 'kurz' } })).statusCode).toBe(400);
+    const r = await app.inject({ method: 'POST', url: '/api/ich/passwort', headers: { cookie: leser }, payload: { alt: 'passwort1', neu: 'neuesPasswort' } });
     expect(r.statusCode).toBe(200);
-    expect((await app.inject({ url: '/api/lvs', headers: { cookie: leser } })).statusCode).toBe(401);
+    // Die eigene Sitzung bleibt, andere Sitzungen werden beendet
+    expect((await app.inject({ url: '/api/lvs', headers: { cookie: leser } })).statusCode).toBe(200);
+    expect((await app.inject({ url: '/api/lvs', headers: { cookie: zweite } })).statusCode).toBe(401);
     // Leser darf sich nicht selbst zum Admin machen
     const login = cookieOf(await app.inject({ method: 'POST', url: '/api/auth/anmelden', payload: { email: 'leser@example.org', passwort: 'neuesPasswort' } }));
     expect((await app.inject({ method: 'PATCH', url: `/api/benutzer/${me.id}`, headers: { cookie: login }, payload: { rolle: 'admin' } })).statusCode).toBe(403);
     await app.inject({ method: 'PATCH', url: `/api/benutzer/${me.id}`, headers: { cookie: admin }, payload: { aktiv: false } });
     expect((await app.inject({ method: 'POST', url: '/api/auth/anmelden', payload: { email: 'leser@example.org', passwort: 'neuesPasswort' } })).statusCode).toBe(401);
+  });
+});
+
+describe('Passwort selbst festlegen und zurücksetzen', async () => {
+  const db2 = await openDb('memory');
+  afterAll(() => db2.close());
+  const post: { an: string; betreff: string; text: string }[] = [];
+  const mailer = { senden: async (an: string, betreff: string, text: string) => { post.push({ an, betreff, text }); } };
+  const app: FastifyInstance = await buildApp({ repo: new PgLvRepository(db2), benutzer: new BenutzerService(db2), mailer, oeffentlicheUrl: 'https://ausschreibung.example.org/' });
+  const linkAus = (text: string) => /https:\/\/ausschreibung\.example\.org\/\?passwort=([\w-]+)/.exec(text)?.[1] ?? '';
+  let admin = '';
+
+  it('Einladung: Benutzer ohne Passwort anlegen, Link per Mail, Passwort selbst festlegen', async () => {
+    expect((await app.inject('/api/auth/status')).json()).toMatchObject({ mailAktiv: true });
+    admin = cookieOf(await app.inject({ method: 'POST', url: '/api/auth/einrichten', payload: { email: 'chef@example.org', name: 'Chef', passwort: 'geheim123' } }));
+    const r = await app.inject({ method: 'POST', url: '/api/benutzer', headers: { cookie: admin }, payload: { email: 'ma@example.org', name: 'Max Mitarbeiter', rolle: 'bearbeiter' } });
+    expect(r.statusCode).toBe(201);
+    expect(r.json().einladung.gesendet).toBe(true);
+    expect(post[0]).toMatchObject({ an: 'ma@example.org', betreff: 'Ihr Zugang zum Ausschreibungsprogramm' });
+    const token = linkAus(post[0]!.text);
+    expect(r.json().einladung.link).toContain(token);
+    expect((await app.inject(`/api/auth/passwort-link/${token}`)).json()).toEqual({ name: 'Max Mitarbeiter', email: 'ma@example.org', zweck: 'einladung' });
+    expect((await app.inject({ method: 'POST', url: '/api/auth/passwort-link', payload: { token, passwort: 'kurz' } })).statusCode).toBe(400);
+    const gesetzt = await app.inject({ method: 'POST', url: '/api/auth/passwort-link', payload: { token, passwort: 'meinPasswort1' } });
+    expect(gesetzt.statusCode).toBe(200);
+    expect((await app.inject({ url: '/api/lvs', headers: { cookie: cookieOf(gesetzt) } })).statusCode).toBe(200);
+    // Der Link gilt nur einmal
+    expect((await app.inject(`/api/auth/passwort-link/${token}`)).statusCode).toBe(404);
+    expect((await app.inject({ method: 'POST', url: '/api/auth/anmelden', payload: { email: 'ma@example.org', passwort: 'meinPasswort1' } })).statusCode).toBe(200);
+  });
+
+  it('Passwort vergessen: gleiche Antwort für unbekannte Adressen, Link setzt neues Passwort', async () => {
+    post.length = 0;
+    expect((await app.inject({ method: 'POST', url: '/api/auth/passwort-vergessen', payload: { email: 'niemand@example.org' } })).json()).toEqual({ ok: true });
+    expect(post).toHaveLength(0);
+    const alt = cookieOf(await app.inject({ method: 'POST', url: '/api/auth/anmelden', payload: { email: 'ma@example.org', passwort: 'meinPasswort1' } }));
+    expect((await app.inject({ method: 'POST', url: '/api/auth/passwort-vergessen', payload: { email: 'MA@example.org' } })).json()).toEqual({ ok: true });
+    expect(post[0]).toMatchObject({ an: 'ma@example.org', betreff: 'Passwort zurücksetzen' });
+    const token = linkAus(post[0]!.text);
+    expect((await app.inject(`/api/auth/passwort-link/${token}`)).json().zweck).toBe('zuruecksetzen');
+    expect((await app.inject({ method: 'POST', url: '/api/auth/passwort-link', payload: { token, passwort: 'ganzNeu123' } })).statusCode).toBe(200);
+    // Alte Sitzungen und das alte Passwort gelten nicht mehr
+    expect((await app.inject({ url: '/api/lvs', headers: { cookie: alt } })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'POST', url: '/api/auth/anmelden', payload: { email: 'ma@example.org', passwort: 'meinPasswort1' } })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'POST', url: '/api/auth/anmelden', payload: { email: 'ma@example.org', passwort: 'ganzNeu123' } })).statusCode).toBe(200);
+  });
+
+  it('Admin erzeugt einen neuen Link; ohne Mailversand gibt es kein „Passwort vergessen“', async () => {
+    const liste = (await app.inject({ url: '/api/benutzer', headers: { cookie: admin } })).json() as { id: string; email: string }[];
+    const ma = liste.find((b) => b.email === 'ma@example.org')!;
+    const r = await app.inject({ method: 'POST', url: `/api/benutzer/${ma.id}/passwort-link`, headers: { cookie: admin } });
+    expect(r.json()).toMatchObject({ gesendet: true });
+    expect(r.json().link).toMatch(/^https:\/\/ausschreibung\.example\.org\/\?passwort=/);
+    const ma2 = cookieOf(await app.inject({ method: 'POST', url: '/api/auth/anmelden', payload: { email: 'ma@example.org', passwort: 'ganzNeu123' } }));
+    expect((await app.inject({ method: 'POST', url: `/api/benutzer/${ma.id}/passwort-link`, headers: { cookie: ma2 } })).statusCode).toBe(403);
+
+    const db3 = await openDb('memory');
+    const ohne = await buildApp({ repo: new PgLvRepository(db3), benutzer: new BenutzerService(db3) });
+    expect((await ohne.inject('/api/auth/status')).json().mailAktiv).toBe(false);
+    expect((await ohne.inject({ method: 'POST', url: '/api/auth/passwort-vergessen', payload: { email: 'x@y.at' } })).statusCode).toBe(501);
+    await db3.close();
   });
 });

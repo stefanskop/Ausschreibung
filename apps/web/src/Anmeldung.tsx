@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { api } from './api';
+import { PasswortVergessen } from './Passwort';
 
-export function Anmeldung({ einrichtung, onAngemeldet }: { einrichtung: boolean; onAngemeldet: () => void }) {
+export function Anmeldung({ einrichtung, mailAktiv, onAngemeldet }: { einrichtung: boolean; mailAktiv?: boolean; onAngemeldet: () => void }) {
+  const [vergessen, setVergessen] = useState(false);
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [passwort, setPasswort] = useState('');
@@ -19,6 +21,7 @@ export function Anmeldung({ einrichtung, onAngemeldet }: { einrichtung: boolean;
     }
   };
 
+  if (vergessen) return <div className="login"><PasswortVergessen emailVorgabe={email} onZurueck={() => setVergessen(false)} /></div>;
   return (
     <div className="login">
       <form className="login-box" onSubmit={submit}>
@@ -31,6 +34,8 @@ export function Anmeldung({ einrichtung, onAngemeldet }: { einrichtung: boolean;
         </label>
         {fehler && <div className="error">{fehler}</div>}
         <button className="btn primary" type="submit">{einrichtung ? 'Konto anlegen' : 'Anmelden'}</button>
+        {!einrichtung && mailAktiv && <button type="button" className="btn link" onClick={() => setVergessen(true)}>Passwort vergessen?</button>}
+        {!einrichtung && !mailAktiv && <p className="muted small">Passwort vergessen? Bitte wenden Sie sich an Ihren Administrator.</p>}
       </form>
     </div>
   );
