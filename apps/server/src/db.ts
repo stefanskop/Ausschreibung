@@ -182,6 +182,14 @@ const MIGRATIONS: string[] = [
      zweck TEXT NOT NULL,
      ablauf TIMESTAMPTZ NOT NULL
    );`,
+  // Rechte je Projekt: beschränkte Benutzer sehen nur freigegebene Projekte
+  `ALTER TABLE benutzer ADD COLUMN projekte_beschraenkt BOOLEAN NOT NULL DEFAULT false;
+   CREATE TABLE projekt_rechte (
+     benutzer_id TEXT NOT NULL REFERENCES benutzer(id) ON DELETE CASCADE,
+     projekt_id TEXT NOT NULL,
+     rolle TEXT NOT NULL,
+     PRIMARY KEY (benutzer_id, projekt_id)
+   );`,
 ];
 
 async function migrate(db: Db): Promise<void> {

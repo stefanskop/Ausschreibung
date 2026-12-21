@@ -23,6 +23,27 @@ export interface Benutzer {
   aktiv: boolean;
   /** Mandant; null = Systembenutzer (sieht alle Mandanten) */
   mandantId: string | null;
+  /** Nur freigegebene Projekte sichtbar (Administratoren sehen immer alle) */
+  projekteBeschraenkt?: boolean;
+  /** Freigegebene Projekte mit Rolle je Projekt (nur bei projekteBeschraenkt) */
+  projektRechte?: Record<string, ProjektRolle>;
+}
+
+/** Rolle in einem freigegebenen Projekt; höchstens die eigene Rolle des Benutzers */
+export type ProjektRolle = 'leser' | 'bearbeiter';
+export const PROJEKT_ROLLEN: ProjektRolle[] = ['leser', 'bearbeiter'];
+
+/**
+ * Wirksame Rolle in einem Projekt. Ohne Beschränkung (und für Administratoren)
+ * gilt die eigene Rolle für alle Projekte; sonst nur für freigegebene Projekte,
+ * begrenzt auf die eigene Rolle. undefined = Projekt nicht sichtbar.
+ */
+export function rolleImProjekt(b: Benutzer | undefined, projektId: string | undefined): Rolle | undefined {
+  if (!b || !b.aktiv) return undefined;
+  if (!b.projekteBeschraenkt || b.rolle === 'admin') return b.rolle;
+  const r = projektId ? b.projektRechte?.[projektId] : undefined;
+  if (!r) return undefined;
+  return ROLLEN[Math.min(ROLLEN.indexOf(r), ROLLEN.indexOf(b.rolle))];
 }
 
 export interface Mandant {
@@ -54,6 +75,9 @@ export async function pruefePasswort(pw: string, stored: string): Promise<boolea
   return timingSafeEqual(actual, expected);
 }
 
+const SPALTEN = `id, email, name, rolle, aktiv, mandant_id AS "mandantId", projekte_beschraenkt AS "projekteBeschraenkt"`;
+const SPALTEN_B = `b.id, b.email, b.name, b.rolle, b.aktiv, b.mandant_id AS "mandantId", b.projekte_beschraenkt AS "projekteBeschraenkt"`;
+
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 const SESSION_TAGE = 14;
 
@@ -66,7 +90,47 @@ export class BenutzerService {
   }
 
   async liste(): Promise<Benutzer[]> {
-    return this.db.query<Benutzer>(`SELECT id, email, name, rolle, aktiv, mandant_id AS "mandantId" FROM benutzer ORDER BY name`);
+    const liste = await this.db.query<Benutzer>(`SELECT ${SPALTEN} FROM benutzer ORDER BY name`);
+    const rechte = await this.db.query<{ benutzer_id: string; projekt_id: string; rolle: ProjektRolle }>(`SELECT benutzer_id, projekt_id, rolle FROM projekt_rechte`);
+    for (const b of liste) {
+      if (!b.projekteBeschraenkt) continue;
+      b.projektRechte = Object.fromEntries(rechte.filter((r) => r.benutzer_id === b.id).map((r) => [r.projekt_id, r.rolle]));
+    }
+    return liste;
+  }
+
+  /** Lädt die Projektfreigaben, wenn der Benutzer auf freigegebene Projekte beschränkt ist */
+  private async mitRechten<T extends Benutzer | undefined>(b: T): Promise<T> {
+    if (b?.projekteBeschraenkt) b.projektRechte = await this.projektRechte(b.id);
+    return b;
+  }
+
+  async projektRechte(benutzerId: string): Promise<Record<string, ProjektRolle>> {
+    const rows = await this.db.query<{ projekt_id: string; rolle: ProjektRolle }>(`SELECT projekt_id, rolle FROM projekt_rechte WHERE benutzer_id = $1`, [benutzerId]);
+    return Object.fromEntries(rows.map((r) => [r.projekt_id, r.rolle]));
+  }
+
+  /** Beschränkung und Projektfreigaben eines Benutzers vollständig setzen */
+  async projektRechteSetzen(benutzerId: string, beschraenkt: boolean, rechte: Record<string, ProjektRolle>): Promise<Benutzer | undefined> {
+    for (const r of Object.values(rechte)) if (!PROJEKT_ROLLEN.includes(r)) throw new EingabeFehler('Unbekannte Rolle im Projekt');
+    await this.db.tx(async (t) => {
+      await t.query(`UPDATE benutzer SET projekte_beschraenkt = $1 WHERE id = $2`, [beschraenkt, benutzerId]);
+      await t.query(`DELETE FROM projekt_rechte WHERE benutzer_id = $1`, [benutzerId]);
+      for (const [projektId, rolle] of Object.entries(rechte)) {
+        await t.query(`INSERT INTO projekt_rechte (benutzer_id, projekt_id, rolle) VALUES ($1, $2, $3)`, [benutzerId, projektId, rolle]);
+      }
+    });
+    return this.get(benutzerId);
+  }
+
+  /** Einzelne Freigabe ergänzen (z. B. für selbst angelegte Projekte) */
+  async projektRechtGeben(benutzerId: string, projektId: string, rolle: ProjektRolle): Promise<void> {
+    await this.db.query(`INSERT INTO projekt_rechte (benutzer_id, projekt_id, rolle) VALUES ($1, $2, $3) ON CONFLICT (benutzer_id, projekt_id) DO UPDATE SET rolle = $3`, [benutzerId, projektId, rolle]);
+  }
+
+  /** Freigaben eines gelöschten Projekts entfernen */
+  async projektEntfernt(projektId: string): Promise<void> {
+    await this.db.query(`DELETE FROM projekt_rechte WHERE projekt_id = $1`, [projektId]);
   }
 
   async anlegen(d: { email: string; name: string; rolle: Rolle; passwort: string; mandantId?: string | null }): Promise<Benutzer> {
@@ -107,8 +171,8 @@ export class BenutzerService {
   }
 
   async get(id: string): Promise<Benutzer | undefined> {
-    const [b] = await this.db.query<Benutzer>(`SELECT id, email, name, rolle, aktiv, mandant_id AS "mandantId" FROM benutzer WHERE id = $1`, [id]);
-    return b;
+    const [b] = await this.db.query<Benutzer>(`SELECT ${SPALTEN} FROM benutzer WHERE id = $1`, [id]);
+    return this.mitRechten(b);
   }
 
   // --- Mandanten -----------------------------------------------------------
@@ -147,7 +211,7 @@ export class BenutzerService {
   /** Prüft Zugangsdaten und legt eine Sitzung an. Gibt das Cookie-Token zurück. */
   async anmelden(email: string, passwort: string): Promise<{ token: string; benutzer: Benutzer } | undefined> {
     const [row] = await this.db.query<Benutzer & { passwort_hash: string }>(
-      `SELECT id, email, name, rolle, aktiv, mandant_id AS "mandantId", passwort_hash FROM benutzer WHERE email = $1`,
+      `SELECT ${SPALTEN}, passwort_hash FROM benutzer WHERE email = $1`,
       [String(email ?? '').trim().toLowerCase()],
     );
     // Auch bei unbekannter E-Mail rechnen, damit die Antwortzeit nichts verrät
@@ -159,7 +223,7 @@ export class BenutzerService {
       sha256(token), row.id,
     ]);
     const { passwort_hash: _, ...benutzer } = row;
-    return { token, benutzer };
+    return { token, benutzer: await this.mitRechten(benutzer) };
   }
 
   // --- Passwort selbst festlegen, ändern und zurücksetzen ------------------
@@ -187,7 +251,7 @@ export class BenutzerService {
   async passwortLink(token: string): Promise<{ benutzer: Benutzer; zweck: PasswortZweck } | undefined> {
     if (!token) return undefined;
     const [r] = await this.db.query<Benutzer & { zweck: PasswortZweck }>(
-      `SELECT b.id, b.email, b.name, b.rolle, b.aktiv, b.mandant_id AS "mandantId", l.zweck FROM passwort_links l JOIN benutzer b ON b.id = l.benutzer_id
+      `SELECT ${SPALTEN_B}, l.zweck FROM passwort_links l JOIN benutzer b ON b.id = l.benutzer_id
         WHERE l.token_hash = $1 AND l.ablauf > now() AND b.aktiv`,
       [sha256(String(token))],
     );
@@ -209,18 +273,18 @@ export class BenutzerService {
   }
 
   async perEmail(email: string): Promise<Benutzer | undefined> {
-    const [b] = await this.db.query<Benutzer>(`SELECT id, email, name, rolle, aktiv, mandant_id AS "mandantId" FROM benutzer WHERE email = $1`, [String(email ?? '').trim().toLowerCase()]);
+    const [b] = await this.db.query<Benutzer>(`SELECT ${SPALTEN} FROM benutzer WHERE email = $1`, [String(email ?? '').trim().toLowerCase()]);
     return b;
   }
 
   async ausSitzung(token: string | undefined): Promise<Benutzer | undefined> {
     if (!token) return undefined;
     const [b] = await this.db.query<Benutzer>(
-      `SELECT b.id, b.email, b.name, b.rolle, b.aktiv, b.mandant_id AS "mandantId" FROM sitzungen s JOIN benutzer b ON b.id = s.benutzer_id
+      `SELECT ${SPALTEN_B} FROM sitzungen s JOIN benutzer b ON b.id = s.benutzer_id
         WHERE s.token_hash = $1 AND s.ablauf > now() AND b.aktiv`,
       [sha256(token)],
     );
-    return b;
+    return this.mitRechten(b);
   }
 
   async abmelden(token: string | undefined): Promise<void> {
@@ -234,7 +298,7 @@ export class BenutzerService {
    */
   async externAnmelden(d: { email: string; name: string; rolle: Rolle }): Promise<{ token: string; benutzer: Benutzer } | undefined> {
     const email = d.email.trim().toLowerCase();
-    let [b] = await this.db.query<Benutzer>(`SELECT id, email, name, rolle, aktiv, mandant_id AS "mandantId" FROM benutzer WHERE email = $1`, [email]);
+    let [b] = await this.db.query<Benutzer>(`SELECT ${SPALTEN} FROM benutzer WHERE email = $1`, [email]);
     if (!b) {
       b = await this.anlegen({ email, name: d.name || email, rolle: d.rolle, passwort: randomBytes(24).toString('base64url') });
     } else {
@@ -283,7 +347,7 @@ export class BenutzerService {
   async ausSchluessel(token: string | undefined): Promise<Benutzer | undefined> {
     if (!token?.startsWith(API_PRAEFIX)) return undefined;
     const [b] = await this.db.query<Benutzer & { schluesselRolle: Rolle; schluesselId: string }>(
-      `SELECT b.id, b.email, b.name, b.rolle, b.aktiv, b.mandant_id AS "mandantId", k.rolle AS "schluesselRolle", k.id AS "schluesselId"
+      `SELECT ${SPALTEN_B}, k.rolle AS "schluesselRolle", k.id AS "schluesselId"
          FROM api_schluessel k JOIN benutzer b ON b.id = k.benutzer_id WHERE k.token_hash = $1 AND b.aktiv`,
       [sha256(token)],
     );
@@ -291,7 +355,7 @@ export class BenutzerService {
     await this.db.query(`UPDATE api_schluessel SET zuletzt_genutzt = now() WHERE id = $1`, [b.schluesselId]);
     const { schluesselRolle, schluesselId: _, ...benutzer } = b;
     const rolle = ROLLEN[Math.min(ROLLEN.indexOf(b.rolle), ROLLEN.indexOf(schluesselRolle))]!;
-    return { ...benutzer, rolle };
+    return this.mitRechten({ ...benutzer, rolle });
   }
 }
 

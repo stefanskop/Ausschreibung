@@ -138,6 +138,12 @@ describe('Passwort selbst festlegen und zurücksetzen', async () => {
     expect((await app.inject({ url: '/api/lvs', headers: { cookie: cookieOf(gesetzt) } })).statusCode).toBe(200);
     // Der Link gilt nur einmal
     expect((await app.inject(`/api/auth/passwort-link/${token}`)).statusCode).toBe(404);
+    // Testmail an die eigene Adresse, nur für Administratoren
+    expect((await app.inject({ method: 'POST', url: '/api/mail/test', headers: { cookie: cookieOf(gesetzt) } })).statusCode).toBe(403);
+    const test = await app.inject({ method: 'POST', url: '/api/mail/test', headers: { cookie: admin } });
+    expect(test.json()).toEqual({ gesendet: true, an: 'chef@example.org' });
+    expect(post.at(-1)).toMatchObject({ an: 'chef@example.org', betreff: 'Testmail aus dem Ausschreibungsprogramm' });
+    post.pop();
     expect((await app.inject({ method: 'POST', url: '/api/auth/anmelden', payload: { email: 'ma@example.org', passwort: 'meinPasswort1' } })).statusCode).toBe(200);
   });
 

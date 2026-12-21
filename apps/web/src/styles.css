@@ -1069,3 +1069,7 @@ body.spalte-ziehen, body.spalte-ziehen * { cursor: col-resize !important; user-s
 .blatt-tabelle .mengen-feld input.breit { flex: 1; min-width: 0; }
 .ambl-werkzeuge { gap: 10px; align-items: center; margin: 6px 0 10px; }
 .blatt-tabelle.mit-pruefung { min-width: 1150px; }
+.projekt-rechte { background: #fff; border-color: #c0c7d0; margin: 8px 0; max-width: 720px; }
+.projekt-rechte h3 { margin: 0 0 6px; }
+.projekt-rechte .row { gap: 6px; align-items: center; margin: 4px 0; }
+.projekt-rechte table { display: block; max-height: 320px; overflow: auto; margin: 6px 0; }
