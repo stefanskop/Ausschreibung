@@ -1,7 +1,7 @@
 /**
  * Export eines LV als ONLV-Datei (ÖNORM A 2063, Ausschreibungs-LV).
  */
-import { el, prefixFuer, serializeXml, textEl, type XmlChild, type XmlElement } from '../xml/tree.js';
+import { el, prefixFuer, serializeXml, textEl, textOf, type XmlChild, type XmlElement } from '../xml/tree.js';
 import type {
   GruppenEigenschaften,
   Grundtextnummer,
@@ -13,6 +13,7 @@ import type {
   Unterleistungsgruppe,
 } from '../model.js';
 import { positionsbetrag } from '../calc.js';
+import { A2063_AKTUELL, A2063_NAMESPACE, deklarationenFuer, einheitA2063, type A2063Version } from '../a2063.js';
 import { normalizeDecimal, toScaled, fromScaled } from '../util/decimal.js';
 
 /** Betrag mit 2 Nachkommastellen (ÖNORM betrag.type) */
@@ -26,16 +27,18 @@ export interface OnlvExportOptions {
   dateiname?: string;
   /** Erstellungszeitpunkt (Standard: jetzt) */
   erstelltAm?: Date;
+  /** Schemaversion der ÖNORM A 2063 (Standard: aktuelle Ausgabe 2021) */
+  version?: A2063Version;
 }
 
 export function exportOnlv(lv: Leistungsverzeichnis, opts: OnlvExportOptions = {}): string {
-  const namespace = lv.quelle?.namespace || ONLV_NAMESPACE_2015;
-  const rootDeclarations = lv.quelle?.rootDeclarations ?? {
+  const namespace = A2063_NAMESPACE[opts.version ?? A2063_AKTUELL];
+  const rootDeclarations = deklarationenFuer(lv.quelle?.rootDeclarations ?? {
     xmlns: namespace,
     'xmlns:xsi': 'http://www.w3.org/2001/XMLSchema-instance',
     'xsi:schemaLocation': `${namespace} onlv.xsd`,
     'xmlns:on': namespace,
-  };
+  }, namespace, 'onlv.xsd');
   return serializeXml(buildOnlvTree(lv, opts), { prefix: prefixFuer(rootDeclarations, namespace), namespace, rootDeclarations });
 }
 
@@ -52,26 +55,110 @@ export function buildOnlvTree(lv: Leistungsverzeichnis, opts: OnlvExportOptions 
   const lvNach = lv.kopfbereiche.find((k) => k.name === '__lvnach__')?.children ?? [];
 
   const gliederung = el('gliederung-lg', {}, compact([
-    textEl('preiserstellungsverfahren', lv.preiserstellungsverfahren),
-    ...lv.leistungsbuecher,
+    textEl('preiserstellungsverfahren', lv.preiserstellungsverfahren || 'Preisangebotsverfahren'),
+    ...lbKopf(lv),
     ...(lv.gliederungExtra ?? []),
+    ...(lv.gliederungExtra?.some((e) => e.name === 'svb') ? [] : [el('svb')]),
     el('lg-liste', {}, lv.leistungsgruppen.map((lg) => writeLg(lg, lv.art === 'angebots-lv' ? 'angebot' : 'lv'))),
   ]));
   // Schema-Reihenfolge: svb liegt zwischen erglb und lg-liste und ist in gliederungExtra
 
   const lvEl = el(lv.art === 'angebots-lv' ? 'angebots-lv' : 'ausschreibungs-lv', {}, [
-    writeKenndaten(lv.kenndaten),
+    writeKenndaten(lv.kenndaten, 'kenndaten', lv.art === 'angebots-lv' ? 'angebot' : 'ausschreibung'),
     ...(lvExtra as XmlElement[]),
     gliederung,
     ...(lvNach as XmlElement[]),
   ]);
 
-  // Pflicht-Kopfbereiche bei neu erstellten LVs ergänzen
-  const kopfNamen = new Set(kopf.map((k) => k.name));
-  const kopfStandard: XmlElement[] = [];
-  if (!kopfNamen.has('grafiktabelle')) kopfStandard.push(el('grafiktabelle'));
+  return el('onlv', {}, [metadaten, ...onlvKopf(kopf, lv, opts.version ?? A2063_AKTUELL), lvEl]);
+}
 
-  return el('onlv', {}, [metadaten, ...kopfStandard, ...kopf, lvEl]);
+const heute = () => new Date().toISOString().slice(0, 10);
+
+/** LB-Kenndaten für eine eigene (freie) Leistungsbeschreibung */
+export function lbKenndatenStandard(lv: Leistungsverzeichnis, name = 'lb'): XmlElement {
+  const herausgeber = lv.kenndaten.lvErsteller ?? lv.kenndaten.auftraggeber;
+  return el(name, {}, [
+    textEl('bezeichnung', lv.art === 'leistungsbuch' ? (lv.kenndaten.lvBezeichnung || 'Leistungsbeschreibung') : 'Freie Leistungsbeschreibung')!,
+    herausgeber ? { ...herausgeber, name: 'herausgeber' } : kontaktPlatzhalter('herausgeber', 'Herausgeber'),
+    textEl('lbkennung', lbKennung(lv.art === 'leistungsbuch' ? lv.kenndaten.lvCode : undefined))!,
+    textEl('versionsnummer', '1')!,
+    textEl('versionsdatum', heute())!,
+    textEl('status', 'Entwurf')!,
+  ]);
+}
+
+/** LB-Kennung nach Schema: 1–10 Zeichen A–Z, Punkt, Bindestrich */
+export function lbKennung(v?: string): string {
+  const k = (v ?? '').toUpperCase().replace(/^LB-/, '').replace(/Ä/g, 'AE').replace(/Ö/g, 'OE').replace(/Ü/g, 'UE').replace(/[^A-Z.-]/g, '').slice(0, 10);
+  return k || 'FREI';
+}
+
+/** Eingelesene LB-Kenndaten um fehlende Pflichtangaben ergänzen (Herausgeber, Status) */
+export function lbKenndatenErgaenzen(e: XmlElement, lv: Leistungsverzeichnis): XmlElement {
+  const kinder = e.children.filter((c): c is XmlElement => typeof c !== 'string');
+  const std = lbKenndatenStandard(lv, e.name).children as XmlElement[];
+  const reihenfolge = ['bezeichnung', 'herausgeber', 'lbkennung', 'versionsnummer', 'versionsdatum', 'status', 'downloadurl', 'bezeichnungteilausgabe'];
+  const out: XmlElement[] = [];
+  for (const n of reihenfolge) {
+    const x = kinder.find((c) => c.name === n) ?? (reihenfolge.indexOf(n) < 6 ? std.find((c) => c.name === n) : undefined);
+    if (!x) continue;
+    if (n === 'status') out.push(textEl('status', /frei/i.test(textOf(x) ?? '') ? 'freigegeben' : 'Entwurf')!);
+    else if (n === 'lbkennung') out.push(textEl('lbkennung', lbKennung(textOf(x)))!);
+    else out.push(x);
+  }
+  return { ...e, children: [...out, ...kinder.filter((c) => !reihenfolge.includes(c.name))] };
+}
+
+/** <lb> und <erglb> im Gliederungskopf (Pflicht: die Leistungsbeschreibung, auf der das LV beruht) */
+export function lbKopf(lv: Leistungsverzeichnis): XmlElement[] {
+  // Laut Schema genau eine LB und höchstens eine ergänzende LB; eine zweite <lb> wird zur <erglb>
+  const lbs = lv.leistungsbuecher.filter((e) => e.name === 'lb');
+  const lb = lbs[0];
+  const erg = lv.leistungsbuecher.find((e) => e.name === 'erglb') ?? (lbs[1] ? { ...lbs[1], name: 'erglb' } : undefined);
+  return [lb ? lbKenndatenErgaenzen(lb, lv) : lbKenndatenStandard(lv), ...(erg ? [lbKenndatenErgaenzen(erg, lv)] : [])];
+}
+
+/** Reihenfolge der Kopfbereiche laut onlv-header.group */
+const ONLV_KOPF = ['grafiktabelle', 'leistungsteiltabelle', 'zztabelle', 'akztabelle', 'hilfsberechnungen', 'zugelassenenachlaesse', 'parameterliste', 'parameterlisten', 'kennwerte'];
+
+/** Mit Preisanteilen (Lohn/Sonstiges) laut Preisanteilmodell der Kenndaten */
+export function hatPreisanteilModell(lv: Leistungsverzeichnis): boolean {
+  return !!lv.kenndaten.preisanteilmodell?.children.some((c) => typeof c !== 'string' && c.name === 'preisanteile');
+}
+
+/** Leistungsteiltabelle mit einem Leistungsteil (Pflicht im ONLV- und ONRE-Kopf) */
+export function leistungsteiltabelleStandard(mitAnteilen: boolean): XmlElement {
+  return el('leistungsteiltabelle', {}, [el('leistungsteil', { nr: '1' }, [
+    textEl('bezeichnung', 'Leistungsteil 1')!,
+    ...(mitAnteilen ? [el('definition-preisanteil1', {}, [el('festpreise')]), el('definition-preisanteil2', {}, [el('festpreise')])] : [el('definition', {}, [el('festpreise')])]),
+  ])]);
+}
+
+/** Leistungsteil ohne Definition (ältere Dateien) mit Festpreisen ergänzen */
+export function leistungsteiltabelleErgaenzen(t: XmlElement, mitAnteilen: boolean): XmlElement {
+  return { ...t, children: t.children.map((c) => {
+    if (typeof c === 'string' || c.name !== 'leistungsteil') return c;
+    const kinder = c.children.filter((x): x is XmlElement => typeof x !== 'string');
+    if (kinder.some((x) => x.name.startsWith('definition'))) return c;
+    const bez = kinder.find((x) => x.name === 'bezeichnung') ?? textEl('bezeichnung', `Leistungsteil ${c.attrs.nr ?? 1}`)!;
+    return { ...c, children: [bez, ...leistungsteiltabelleStandard(mitAnteilen).children.flatMap((l) => typeof l === 'string' ? [] : l.children.slice(1))] };
+  }) };
+}
+
+/** Kopfbereiche des ONLV: Pflichtbereiche ergänzen, Schemareihenfolge herstellen, versionsfremde Bereiche weglassen */
+function onlvKopf(kopf: XmlElement[], lv: Leistungsverzeichnis, version: A2063Version): XmlElement[] {
+  const mitAnteilen = hatPreisanteilModell(lv);
+  const liste = kopf
+    // Parameterliste 2015 und Parameterlisten 2021 sind nicht austauschbar
+    .filter((k) => !(version === '2021' && k.name === 'parameterliste') && !(version === '2015' && k.name === 'parameterlisten'))
+    .map((k) => (k.name === 'leistungsteiltabelle' ? leistungsteiltabelleErgaenzen(k, mitAnteilen) : k));
+  const namen = new Set(liste.map((k) => k.name));
+  if (!namen.has('grafiktabelle')) liste.push(el('grafiktabelle'));
+  if (!namen.has('leistungsteiltabelle')) liste.push(leistungsteiltabelleStandard(mitAnteilen));
+  if (!namen.has('zugelassenenachlaesse')) liste.push(el('zugelassenenachlaesse', {}, [el('aufsummen'), el('hierarchiestufen', {}, [el('auflvsumme')])]));
+  const rang = (n: string) => { const i = ONLV_KOPF.indexOf(n); return i < 0 ? ONLV_KOPF.length : i; };
+  return liste.map((k, i) => ({ k, i })).sort((a, b) => rang(a.k.name) - rang(b.k.name) || a.i - b.i).map((x) => x.k);
 }
 
 // ---------------------------------------------------------------------------
@@ -105,63 +192,86 @@ function ordered(
   return out;
 }
 
-export function writeKenndaten(k: Kenndaten, name = 'kenndaten'): XmlElement {
+/** Welche Pflichtangaben der Kenndaten das Schema verlangt */
+export type KenndatenArt = 'ausschreibung' | 'angebot' | 'abrechnung';
+
+/** Kontakt-Platzhalter, wenn eine Pflichtangabe fehlt (wird bei der Datenträgerprüfung gemeldet) */
+export function kontaktPlatzhalter(name: string, text: string): XmlElement {
+  return el(name, {}, [el('firma', {}, [textEl('name', text)!])]);
+}
+
+export function writeKenndaten(k: Kenndaten, name = 'kenndaten', art?: KenndatenArt): XmlElement {
+  const hat = (n: string) => k.extra?.some((e) => e.name === n);
+  const preisbasisFehlt = art && !k.preisbasis && !hat('preisbasis') && !hat('angebotsfrist');
   return el(name, {}, ordered(
     {
-      lvcode: textEl('lvcode', k.lvCode),
-      vorhaben: textEl('vorhaben', k.vorhaben),
-      lvbezeichnung: textEl('lvbezeichnung', k.lvBezeichnung),
-      auftraggeber: k.auftraggeber,
+      lvcode: textEl('lvcode', k.lvCode || (art ? 'LV' : undefined)),
+      vorhaben: textEl('vorhaben', k.vorhaben || (art ? 'Vorhaben' : undefined)),
+      lvbezeichnung: textEl('lvbezeichnung', k.lvBezeichnung || (art ? 'Leistungsverzeichnis' : undefined)),
+      auftraggeber: k.auftraggeber ?? (art ? kontaktPlatzhalter('auftraggeber', 'Auftraggeber') : undefined),
       vergebendestelle: k.vergebendeStelle,
       lversteller: k.lvErsteller,
       bearbeitungsstand: textEl('bearbeitungsstand', k.bearbeitungsstand),
       preisanteilmodell: k.preisanteilmodell ?? el('preisanteilmodell', {}, [el('keinepreisanteile')]),
       wkz: textEl('wkz', k.waehrung ?? 'EUR'),
-      preisbasis: textEl('preisbasis', k.preisbasis),
-      bieter_auftragnehmer: k.bieter,
+      preisbasis: textEl('preisbasis', k.preisbasis || (preisbasisFehlt ? new Date().toISOString().slice(0, 10) : undefined)),
+      bieter_auftragnehmer: k.bieter ?? (art === 'angebot' || art === 'abrechnung' ? kontaktPlatzhalter('bieter_auftragnehmer', 'Auftragnehmer') : undefined),
+      auftragcode: art === 'abrechnung' && !hat('auftragcode') ? textEl('auftragcode', k.lvCode || '1') : undefined,
     },
-    k.extra,
+    art === 'abrechnung' ? k.extra?.filter((e) => e.name !== 'bieternummer') : k.extra,
     k.order,
     ['lvcode', 'vorhaben', 'lvbezeichnung', 'auftraggeber', 'vergebendestelle', 'lversteller',
       'bearbeitungsstand', 'preisanteilmodell', 'wkz', 'preisbasis', 'angebotsfrist', 'bieter_auftragnehmer', 'auftragcode'],
   ));
 }
 
-function writeEigenschaften(name: string, g: GruppenEigenschaften): XmlElement {
+/** Änderungskennzeichnung im Leistungsbuch (Pflicht bei LG, ULG, Positionen und SVB) */
+export function aenderungskennzeichnung(lbVersion: string): XmlElement {
+  return el('aenderungskennzeichnungen', {}, [textEl('lbversion', lbVersion)!]);
+}
+
+/** Reihenfolge der LB-Elemente laut lb-element-basisdaten.group */
+const LB_BASIS = ['grafiklinks', 'kommentar', 'aenderungskennzeichnungen', 'herkunftskennzeichen', 'nichtinteilausgabe'];
+
+function writeEigenschaften(name: string, g: GruppenEigenschaften, modus: Modus = 'lv', lbVersion = '1'): XmlElement {
+  const lb = modus === 'lb';
   return el(name, {}, ordered(
     {
-      ueberschrift: textEl('ueberschrift', g.ueberschrift ?? ''),
+      ueberschrift: textEl('ueberschrift', g.ueberschrift || (lb ? '-' : '')),
       vorbemerkung: g.vorbemerkung ? el('vorbemerkung', {}, fromRich(g.vorbemerkung)) : undefined,
-      vorbemerkungskennzeichen: textEl('vorbemerkungskennzeichen', g.vorbemerkungskennzeichen),
+      vorbemerkungskennzeichen: lb ? undefined : textEl('vorbemerkungskennzeichen', g.vorbemerkungskennzeichen),
+      aenderungskennzeichnungen: lb && !g.extra?.some((e) => e.name === 'aenderungskennzeichnungen') ? aenderungskennzeichnung(lbVersion) : undefined,
       herkunftskennzeichen: textEl('herkunftskennzeichen', g.herkunftskennzeichen),
     },
-    g.extra,
-    g.order,
-    ['ueberschrift', 'vorbemerkung', 'vorbemerkungskennzeichen', 'herkunftskennzeichen'],
+    lb ? g.extra?.filter((e) => e.name !== 'vorbemerkungskennzeichen') : g.extra,
+    lb ? undefined : g.order,
+    lb ? ['ueberschrift', 'vorbemerkung', ...LB_BASIS] : ['ueberschrift', 'vorbemerkung', 'vorbemerkungskennzeichen', 'herkunftskennzeichen'],
   ));
 }
 
 /** 'lv' = Leistungsverzeichnis (ONLV), 'lb' = Leistungsbeschreibung (ONLB, ohne Mengen) */
 export type Modus = 'lv' | 'lb' | 'angebot';
 
-export function writeLg(lg: Leistungsgruppe, modus: Modus = 'lv'): XmlElement {
+export function writeLg(lg: Leistungsgruppe, modus: Modus = 'lv', lbVersion = '1'): XmlElement {
   return el('lg', { nr: lg.nr }, [
-    writeEigenschaften('lg-eigenschaften', lg),
-    el('ulg-liste', {}, lg.ulgs.map((u) => writeUlg(u, modus))),
+    writeEigenschaften('lg-eigenschaften', lg, modus, lbVersion),
+    el('ulg-liste', {}, lg.ulgs.map((u) => writeUlg(u, modus, lbVersion))),
     ...(lg.extraOuter ?? []),
   ]);
 }
 
-function writeUlg(ulg: Unterleistungsgruppe, modus: Modus): XmlElement {
+function writeUlg(ulg: Unterleistungsgruppe, modus: Modus, lbVersion: string): XmlElement {
   return el('ulg', { nr: ulg.nr }, [
-    writeEigenschaften('ulg-eigenschaften', ulg),
-    el('positionen', {}, ulg.grundtexte.map((g) => writeGrundtext(g, modus))),
+    writeEigenschaften('ulg-eigenschaften', ulg, modus, lbVersion),
+    el('positionen', {}, ulg.grundtexte.map((g) => writeGrundtext(g, modus, lbVersion))),
     ...(ulg.extraOuter ?? []),
   ]);
 }
 
-function writeGrundtext(gt: Grundtextnummer, modus: Modus): XmlElement {
+function writeGrundtext(gt: Grundtextnummer, modus: Modus, lbVersion: string): XmlElement {
   const children: XmlElement[] = [];
+  // Folgepositionen brauchen laut Schema einen (ggf. leeren) Grundtext
+  if (!gt.grundtext && gt.positionen.some((p) => (p.typ ?? (p.ftnr ? 'folgeposition' : '')) === 'folgeposition')) children.push(el('grundtext'));
   if (gt.grundtext) {
     const g = gt.grundtext;
     children.push(el('grundtext', {}, ordered(
@@ -174,7 +284,7 @@ function writeGrundtext(gt: Grundtextnummer, modus: Modus): XmlElement {
       ['langtext', 'herkunftskennzeichen'],
     )));
   }
-  children.push(...gt.positionen.map((p) => writePosition(p, modus)));
+  children.push(...gt.positionen.map((p) => writePosition(p, modus, lbVersion)));
   children.push(...(gt.extra ?? []));
   return el('grundtextnr', { nr: gt.nr }, children);
 }
@@ -186,10 +296,14 @@ function writePzzv(p: Position): XmlElement {
   ].filter((x): x is XmlElement => !!x))]);
 }
 
-function writePosition(p: Position, modus: Modus = 'lv'): XmlElement {
+function writePosition(p: Position, modus: Modus = 'lv', lbVersion = '1'): XmlElement {
   const attrs: Record<string, string> = {};
-  if (p.typ === 'folgeposition') attrs.ftnr = p.ftnr ?? '';
-  if (modus !== 'lb' || p.mfv !== undefined) attrs.mfv = p.mfv ?? '';
+  // Positionsart fehlt bei manchen alten Datenständen: aus der Folgetextnummer ableiten
+  const typ = p.typ ?? (p.ftnr ? 'folgeposition' : 'ungeteilteposition');
+  if (typ === 'folgeposition') attrs.ftnr = p.ftnr ?? '';
+  // Mehrfachverwendung gibt es nur im LV, nicht in der Leistungsbeschreibung
+  if (modus !== 'lb') attrs.mfv = p.mfv ?? '';
+  const lb = modus === 'lb';
   const hasPzzvExtra = p.extra?.some((e) => e.name === 'pzzv');
   // Im Leistungsbuch gibt es keine Mengen, Positionsarten oder Leistungsteile
   const mengenPos = modus !== 'lb' && (p.einheit !== undefined || p.menge !== undefined);
@@ -200,12 +314,15 @@ function writePosition(p: Position, modus: Modus = 'lv'): XmlElement {
       'stichwort-luecke': textEl('stichwort-luecke', p.stichwortLuecke),
       langtext: p.langtext && p.langtext.length ? el('langtext', {}, fromRich(p.langtext)) : undefined,
       herkunftskennzeichen: textEl('herkunftskennzeichen', p.herkunftskennzeichen),
-      vorbemerkungskennzeichen: textEl('vorbemerkungskennzeichen', p.vorbemerkungskennzeichen),
-      einheit: textEl('einheit', p.einheit),
+      vorbemerkungskennzeichen: lb ? undefined : textEl('vorbemerkungskennzeichen', p.vorbemerkungskennzeichen),
+      aenderungskennzeichnungen: lb && !p.extra?.some((e) => e.name === 'aenderungskennzeichnungen') ? aenderungskennzeichnung(lbVersion) : undefined,
+      einheit: textEl('einheit', einheitA2063(p.einheit)),
       pzzv: !hasPzzvExtra && mengenPos ? writePzzv(p) : undefined,
       leistungsteil: modus !== 'lb' ? textEl('leistungsteil', p.leistungsteil ?? (mengenPos ? '1' : undefined)) : undefined,
-      lvmenge: modus !== 'lb' ? textEl('lvmenge', p.menge) : undefined,
-      nichtangeboten: modus !== 'lb' && p.nichtAngeboten && !(modus === 'angebot' && p.einheitspreis)
+      // LV-Menge laut Schema mit höchstens 2 Nachkommastellen
+      lvmenge: modus !== 'lb' && p.menge !== undefined && p.menge !== '' ? textEl('lvmenge', fmt2(p.menge)) : undefined,
+      // Ohne Preis ist die Position „nicht angeboten“ (Pflicht laut Schema, auch im Ausschreibungs-LV)
+      nichtangeboten: modus !== 'lb' && (p.nichtAngeboten || (mengenPos && !p.extra?.some((e) => e.name === 'berechnetemengen'))) && !(modus === 'angebot' && p.einheitspreis)
         ? textEl('nichtangeboten', typeof p.nichtAngeboten === 'string' ? p.nichtAngeboten : '')
         : undefined,
       preis: modus === 'angebot' && mengenPos && p.einheitspreis ? el('preis', {}, [
@@ -216,12 +333,15 @@ function writePosition(p: Position, modus: Modus = 'lv'): XmlElement {
       ]) : undefined,
       pospreis: modus === 'angebot' && mengenPos && p.einheitspreis ? el('pospreis', {}, [positionsbetrag(p) ?? '0.00']) : undefined,
     },
-    modus === 'lb' ? p.extra?.filter((e) => e.name !== 'pzzv') : p.extra,
-    p.order,
-    ['stichwort', 'stichwort-kurz', 'stichwort-luecke', 'langtext', 'herkunftskennzeichen', 'vorbemerkungskennzeichen',
-      'einheit', 'pzzv', 'leistungsteil', 'lvmenge', 'nichtangeboten', 'preis', 'pospreis'],
+    // In der Leistungsbeschreibung nur die dort erlaubten Zusatzelemente
+    lb ? p.extra?.filter((e) => LB_BASIS.includes(e.name)) : p.extra,
+    // Leistungsbeschreibung immer in Schemareihenfolge (Quellen ohne Änderungskennzeichnung)
+    lb ? undefined : p.order,
+    lb ? ['stichwort', 'stichwort-kurz', 'stichwort-luecke', 'langtext', ...LB_BASIS, 'einheit']
+      : ['stichwort', 'stichwort-kurz', 'stichwort-luecke', 'langtext', 'herkunftskennzeichen', 'vorbemerkungskennzeichen',
+        'einheit', 'pzzv', 'leistungsteil', 'lvmenge', 'nichtangeboten', 'preis', 'pospreis'],
   ));
-  return el(p.typ, attrs, [eig, ...(p.extraOuter ?? [])]);
+  return el(typ, attrs, [eig, ...(p.extraOuter ?? [])]);
 }
 
 export function fromRich(rt: RichText): XmlChild[] {

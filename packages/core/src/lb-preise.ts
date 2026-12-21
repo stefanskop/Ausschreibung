@@ -2,54 +2,78 @@
  * Preise zu LB-Positionen (ÖNORM A 2063 „ONPR“, LB-Preisdatenträger) sowie das Einlesen eines
  * Zusatzangebots- bzw. Vertragsanpassungs-LV in ein Auftrags-LV.
  *
- * ONPR laut Norm: LB-Kenndaten, Kopf des Preisdatenträgers (Preisherausgeber, Datum, Aufteilung in
- * Preisanteil 1/2 ja/nein, Währung, Kommentar z.B. Quelle) und je LB-Position der Preis, bei Aufteilung
- * auch die Preisanteile. Geschrieben wird:
+ * ONPR laut Schema (onpr.xsd): Kenndaten des Preisdatenbestands (Bezeichnung, Herausgeber, Datum,
+ * Preisanteilmodell, Währung, Kommentar), die LB-Kenndaten und die Gliederung LG/ULG/Grundtext mit je
+ * Position dem Preis, bei Aufteilung auch den Preisanteilen:
  *
- *   <onpr><metadaten/><lbkenndaten/>
- *     <preiskenndaten><preisherausgeber/><preisdatum/><preisanteilmodell/><wkz/><kommentar/></preiskenndaten>
- *     <preis-liste><position nr="041801A"><preis><preisanteil1/><preisanteil2/><gesamt/></preis></position>…</preis-liste>
+ *   <onpr><metadaten/><kenndaten-preisdatenbestand/><lbkenndaten/>
+ *     <lg-liste><lg nr="04"><lg-eigenschaften/><ulg-liste><ulg nr="18"><ulg-eigenschaften/><positionen>
+ *       <grundtextnr nr="01"><folgeposition ftnr="A"><pos-eigenschaften/><preis>…</preis></folgeposition>…
  *   </onpr>
  *
  * Eingelesen wird tolerant: jedes Element mit Positionsnummer (Attribut nr/posnr/lbnr oder Kindelement)
  * und einem Preis (gesamt/einheitspreis/ep bzw. preisanteil1+2) wird über die Positionsnummer zugeordnet.
  */
-import type { Leistungsverzeichnis } from './model.js';
+import type { Leistungsverzeichnis, Position } from './model.js';
 import { allePositionen } from './lv-ops.js';
 import { lvEinfuegen } from './lv-werkzeuge.js';
 import { leereAbrechnung, nachtragAnlegen, type Nachtrag } from './abrechnung.js';
 import { childElements, el, parseXml, serializeXml, textEl, textOf, type XmlElement } from './xml/tree.js';
 import { fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
-import { formatDateTime, ONLV_NAMESPACE_2015, PROGRAMMNAME, PROGRAMMVERSION } from './onlv/export.js';
+import { formatDateTime, kontaktPlatzhalter, lbKenndatenErgaenzen, lbKenndatenStandard, PROGRAMMNAME, PROGRAMMVERSION } from './onlv/export.js';
+import { A2063_AKTUELL, A2063_NAMESPACE, einheitA2063, type A2063Version } from './a2063.js';
 
 export interface LbPreis { nr: string; gesamt: string; lohn?: string; sonstiges?: string }
 
 export interface OnprKopf {
+  /** Bezeichnung des Preisdatenbestands */
+  bezeichnung?: string;
   preisherausgeber?: string;
   preisdatum?: string;
   waehrung?: string;
   kommentar?: string;
+  /** Schemaversion der ÖNORM A 2063 (Standard: aktuelle Ausgabe 2021) */
+  version?: A2063Version;
 }
 
 const lokal = (n: string) => n.replace(/^.*:/, '');
 const zahl = (v?: string) => (v === undefined ? undefined : normalizeDecimal(v.trim().replace(/\s/g, '').replace(/,(?=\d+$)/, '.')));
 const posNr = (k: { nr: string; pos: { mfv?: string } }) => k.nr + (k.pos.mfv ?? '');
 
-/** Preise aus dem LB (bzw. LV) als ONPR-Datei */
+/** Preise aus dem LB (bzw. LV) als ONPR-Datei (Gliederung LG/ULG/Grundtext wie in der Leistungsbeschreibung) */
 export function exportOnpr(lv: Leistungsverzeichnis, kopf: OnprKopf = {}): string {
+  const version = kopf.version ?? A2063_AKTUELL;
   const lbk = lv.leistungsbuecher.find((e) => e.name === 'lb' || e.name === 'lbkenndaten');
   const mitAnteilen = [...allePositionen(lv)].some((k) => k.pos.preisanteilLohn !== undefined);
-  const positionen: XmlElement[] = [];
-  for (const k of allePositionen(lv)) {
-    const p = k.pos;
-    if (p.einheitspreis === undefined || p.einheitspreis === '') continue;
-    const zwei = (v: string) => fromScaled(toScaled(v, 2), 2);
-    positionen.push(el('position', { nr: posNr(k) }, [el('preis', {}, [
-      ...(mitAnteilen && p.preisanteilLohn !== undefined && p.preisanteilSonstiges !== undefined
-        ? [el('preisanteil1', {}, [zwei(p.preisanteilLohn)]), el('preisanteil2', {}, [zwei(p.preisanteilSonstiges)])] : []),
-      el('gesamt', {}, [zwei(p.einheitspreis)]),
-    ])]));
-  }
+  const zwei = (v: string) => fromScaled(toScaled(v, 2), 2);
+  const sw = (t: string | undefined) => textEl('stichwort', (t ?? '').trim().slice(0, 60) || '-')!;
+  const preisEl = (p: Position) => el('preis', {}, [
+    ...(mitAnteilen && p.preisanteilLohn !== undefined && p.preisanteilSonstiges !== undefined
+      ? [el('preisanteil1', {}, [zwei(p.preisanteilLohn)]), el('preisanteil2', {}, [zwei(p.preisanteilSonstiges)])] : []),
+    el('gesamt', {}, [zwei(p.einheitspreis!)]),
+  ]);
+  const posEl = (p: Position) => el(p.typ === 'folgeposition' ? 'folgeposition' : 'ungeteilteposition', p.typ === 'folgeposition' ? { ftnr: p.ftnr ?? '' } : {}, [
+    el('pos-eigenschaften', {}, compact([
+      p.stichwortKurz !== undefined ? textEl('stichwort-kurz', p.stichwortKurz.slice(0, 50) || '-') : sw(p.stichwort),
+      p.stichwortKurz !== undefined ? textEl('stichwort-luecke', p.stichwortLuecke ?? '') : undefined,
+      textEl('einheit', einheitA2063(p.einheit)),
+    ])),
+    preisEl(p),
+  ]);
+  const hatPreis = (p: Position) => p.einheitspreis !== undefined && p.einheitspreis !== '';
+  const lgs = lv.leistungsgruppen.flatMap((lg) => {
+    const ulgs = lg.ulgs.flatMap((ulg) => {
+      const gts = ulg.grundtexte.flatMap((gt) => {
+        const ps = gt.positionen.filter(hatPreis);
+        // Je Grundtextnummer entweder eine ungeteilte Position oder Folgepositionen
+        const folge = ps.filter((p) => p.typ === 'folgeposition');
+        const liste = folge.length ? folge : ps.slice(0, 1);
+        return liste.length ? [el('grundtextnr', { nr: gt.nr }, liste.map(posEl))] : [];
+      });
+      return gts.length ? [el('ulg', { nr: ulg.nr }, [el('ulg-eigenschaften', {}, [sw(ulg.ueberschrift)]), el('positionen', {}, gts)])] : [];
+    });
+    return ulgs.length ? [el('lg', { nr: lg.nr }, [el('lg-eigenschaften', {}, [sw(lg.ueberschrift)]), el('ulg-liste', {}, ulgs)])] : [];
+  });
   const root = el('onpr', {}, [
     el('metadaten', {}, [
       textEl('erstelltam', formatDateTime(new Date()))!,
@@ -57,21 +81,22 @@ export function exportOnpr(lv: Leistungsverzeichnis, kopf: OnprKopf = {}): strin
       textEl('programmsystem', PROGRAMMNAME)!,
       textEl('programmversion', PROGRAMMVERSION)!,
     ]),
-    lbk ? { ...lbk, name: 'lbkenndaten' } : el('lbkenndaten', {}, [
-      textEl('bezeichnung', lv.kenndaten.lvBezeichnung ?? 'Leistungsbeschreibung')!,
-      textEl('lbkennung', (lv.kenndaten.lvCode ?? 'XX').replace(/^LB-/, ''))!,
-    ]),
-    el('preiskenndaten', {}, [
-      textEl('preisherausgeber', kopf.preisherausgeber ?? ''),
-      textEl('preisdatum', kopf.preisdatum ?? new Date().toISOString().slice(0, 10)),
+    el('kenndaten-preisdatenbestand', {}, compact([
+      textEl('bezeichnung', (kopf.bezeichnung ?? `Preise ${lv.kenndaten.lvBezeichnung ?? ''}`).trim().slice(0, 60) || 'Preisdatenbestand'),
+      kontaktPlatzhalter('herausgeber', (kopf.preisherausgeber || 'Preisherausgeber').slice(0, 60)),
+      textEl('datum', kopf.preisdatum ?? new Date().toISOString().slice(0, 10)),
       el('preisanteilmodell', {}, [mitAnteilen ? el('preisanteile') : el('keinepreisanteile')]),
       textEl('wkz', kopf.waehrung ?? lv.kenndaten.waehrung ?? 'EUR'),
-      ...(kopf.kommentar ? [textEl('kommentar', kopf.kommentar)!] : []),
-    ].filter((x): x is XmlElement => !!x)),
-    el('preis-liste', {}, positionen),
+      kopf.kommentar ? el('kommentar', {}, [el('p', {}, [kopf.kommentar])]) : undefined,
+    ])),
+    lbk ? lbKenndatenErgaenzen({ ...lbk, name: 'lbkenndaten' }, lv) : lbKenndatenStandard(lv, 'lbkenndaten'),
+    el('lg-liste', {}, lgs),
   ]);
-  const ns = lv.quelle?.namespace || ONLV_NAMESPACE_2015;
-  return serializeXml(root, { prefix: '', namespace: ns });
+  return serializeXml(root, { prefix: '', namespace: A2063_NAMESPACE[version] });
+}
+
+function compact<T>(arr: (T | undefined)[]): T[] {
+  return arr.filter((x): x is T => x !== undefined);
 }
 
 /** Preise und Kopf aus einer ONPR-Datei lesen */
@@ -84,7 +109,30 @@ export function onprLesen(xml: string): { kopf: OnprKopf; preise: LbPreis[] } {
   };
   const t = (name: string) => { const x = finde(root, name); return x ? textOf(x)?.trim() || undefined : undefined; };
   const preise: LbPreis[] = [];
+  const preisLesen = (e: XmlElement, nr: string): boolean => {
+    const p = childElements(e).find((x) => lokal(x.name) === 'preis') ?? e;
+    const wert = (n: string) => { const c = childElements(p).find((x) => lokal(x.name) === n); return c ? zahl(textOf(c)) : undefined; };
+    const lohn = wert('preisanteil1'), sonst = wert('preisanteil2');
+    const gesamt = wert('gesamt') ?? wert('einheitspreis') ?? wert('ep')
+      ?? (lohn !== undefined && sonst !== undefined ? fromScaled(toScaled(lohn, 2) + toScaled(sonst, 2), 2) : undefined);
+    if (gesamt === undefined) return false;
+    preise.push({ nr: nr.replace(/\s/g, ''), gesamt, ...(lohn !== undefined && sonst !== undefined ? { lohn, sonstiges: sonst } : {}) });
+    return true;
+  };
+  // Schemastruktur: lg-liste/lg/ulg-liste/ulg/positionen/grundtextnr/(ungeteilteposition|folgeposition)
+  const gliederung = (e: XmlElement, prefix: string) => {
+    for (const c of childElements(e)) {
+      const n = lokal(c.name);
+      if (n === 'lg' || n === 'ulg' || n === 'grundtextnr') gliederung(c, prefix + (c.attrs.nr ?? ''));
+      else if (n === 'ungeteilteposition') preisLesen(c, prefix);
+      else if (n === 'folgeposition') preisLesen(c, prefix + (c.attrs.ftnr ?? ''));
+      else if (n === 'lg-liste' || n === 'ulg-liste' || n === 'positionen') gliederung(c, prefix);
+    }
+  };
+  const lgListe = childElements(root).find((c) => lokal(c.name) === 'lg-liste');
+  if (lgListe) gliederung(lgListe, '');
   const besuchen = (e: XmlElement) => {
+    if (lokal(e.name) === 'lg-liste') return;
     const nr = e.attrs.nr ?? e.attrs.posnr ?? e.attrs.lbnr ?? (() => { const c = childElements(e).find((x) => ['nr', 'posnr', 'positionsnummer'].includes(lokal(x.name))); return c ? textOf(c)?.trim() : undefined; })();
     if (nr && lokal(e.name) !== 'lg' && lokal(e.name) !== 'ulg') {
       const p = childElements(e).find((x) => lokal(x.name) === 'preis') ?? e;
@@ -96,8 +144,20 @@ export function onprLesen(xml: string): { kopf: OnprKopf; preise: LbPreis[] } {
     }
     for (const c of childElements(e)) besuchen(c);
   };
+  // Ältere, flache Dateien (preis-liste/position nr="…")
   besuchen(root);
-  return { kopf: { preisherausgeber: t('preisherausgeber'), preisdatum: t('preisdatum'), waehrung: t('wkz'), kommentar: t('kommentar') }, preise };
+  const kd = childElements(root).find((c) => lokal(c.name) === 'kenndaten-preisdatenbestand');
+  const kdText = (...pfad: string[]) => { let x: XmlElement | undefined = kd; for (const n of pfad) x = x ? childElements(x).find((c) => lokal(c.name) === n) : undefined; return x ? textOf(x)?.trim() || undefined : undefined; };
+  return {
+    kopf: {
+      bezeichnung: kdText('bezeichnung'),
+      preisherausgeber: t('preisherausgeber') ?? kdText('herausgeber', 'firma', 'name') ?? kdText('herausgeber', 'person', 'nachname'),
+      preisdatum: t('preisdatum') ?? kdText('datum'),
+      waehrung: t('wkz'),
+      kommentar: kd ? kdText('kommentar') : t('kommentar'),
+    },
+    preise,
+  };
 }
 
 /** Preise eines LB-Preisdatenträgers den Positionen zuordnen (über die Positionsnummer) */

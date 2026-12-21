@@ -22,6 +22,7 @@ import {
   type Leistungsverzeichnis,
   type Rechnung,
 } from '@ausschreibung/core';
+import { versionsParameter } from './a2063Ausgabe';
 import { api } from './api';
 import { AusmassEditor } from './Ausmass';
 import { Aufmassblaetter, Mengenvergleich } from './Aufmassblaetter';
@@ -203,7 +204,7 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung, ansicht: ansicht
               {hatBlaetter && <a className="btn small" href={api.exportUrl(lv.id, 'summenblatt-pdf', `?nr=${r.nr}`)} target="_blank" rel="noreferrer">Summenblatt</a>}
               <a className="btn small" href={api.exportUrl(lv.id, 'rechnung-pdf', `?nr=${r.nr}`)} target="_blank" rel="noreferrer">PDF</a>
               <a className="btn small" href={api.exportUrl(lv.id, 'rechnung-pdf', `?nr=${r.nr}&deckblatt=1`)} target="_blank" rel="noreferrer">Deckblatt</a>
-              <a className="btn small" href={api.exportUrl(lv.id, 'onre', `?nr=${r.nr}`)} title="Abrechnungsdatei nach ÖNORM A 2063 mit Mengen je Leistungszeitraum und Aufmaßblättern">ONRE</a>
+              <a className="btn small" href={api.exportUrl(lv.id, 'onre', `?nr=${r.nr}&${versionsParameter()}`)} title="Abrechnungsdatei nach ÖNORM A 2063 mit Mengen je Leistungszeitraum und Aufmaßblättern">ONRE</a>
               <a className="btn small" href={api.exportUrl(lv.id, 'ebinterface', `?nr=${r.nr}`)} title="E-Rechnung im Format ebInterface 6.1 (Periode dieser Rechnung)">E-Rechnung</a>
               <a className="btn small" href={api.exportUrl(lv.id, 'ausmass-pdf', `?nr=${r.nr}`)} target="_blank" rel="noreferrer" title="Ausmaßblätter des Auftragnehmers zu dieser Rechnung">Ausmaßblätter</a>
               {schreibrecht && r.id === sortiert.at(-1)?.id && (

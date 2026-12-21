@@ -20,12 +20,14 @@ describe('LB-Preisdatenträger (ONPR)', () => {
     expect(preise[0]).toEqual({ nr: ps[0]!.nr + (ps[0]!.pos.mfv ?? ''), gesamt: '12.50', lohn: '5.00', sonstiges: '7.50' });
 
     const leer = importOnlb(onlb);
-    const r = lbPreiseEinlesen(leer, xml.replace('</preis-liste>', '<position nr="999999Z"><preis><gesamt>1,00</gesamt></preis></position></preis-liste>'));
+    const r = lbPreiseEinlesen(leer, xml.replace('</lg-liste>', '<lg nr="99"><lg-eigenschaften><stichwort>X</stichwort></lg-eigenschaften><ulg-liste><ulg nr="99"><ulg-eigenschaften><stichwort>X</stichwort></ulg-eigenschaften><positionen><grundtextnr nr="99"><folgeposition ftnr="Z"><pos-eigenschaften><stichwort>X</stichwort></pos-eigenschaften><preis><gesamt>1,00</gesamt></preis></folgeposition></grundtextnr></positionen></ulg></ulg-liste></lg></lg-liste>'));
     expect(r.zugeordnet).toBe(2);
     expect(r.unbekannt).toEqual(['999999Z']);
     const k = [...allePositionen(leer)].filter((x) => x.pos.einheit !== undefined);
     expect(k[0]!.pos).toMatchObject({ einheitspreis: '12.50', preisanteilLohn: '5.00', preisanteilSonstiges: '7.50' });
     expect(() => onprLesen('<onlv/>')).toThrow(/ONPR/);
+    // Ältere, flache Preislisten werden weiterhin gelesen
+    expect(onprLesen('<onpr><preis-liste><position nr="011202A"><preis><gesamt>4,20</gesamt></preis></position></preis-liste></onpr>').preise).toEqual([{ nr: '011202A', gesamt: '4.20' }]);
   });
 });
 

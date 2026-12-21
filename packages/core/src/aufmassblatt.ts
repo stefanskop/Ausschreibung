@@ -37,6 +37,10 @@ export interface AufmassblattZeile extends AusmassZeile {
   bauteil?: string;
   /** Leistungszeitraum der Zeile (leer: aus dem Blattkopf) */
   lz?: string;
+  /** ÖNORM A 2063:2021 – Abrechnungs-ID (UUID) der Zeile, bleibt über alle Phasen gleich */
+  abrechnungsId?: string;
+  /** Vom Prüfer ergänzte Zeile (A 2063: Korrekturart „Ergänzt“) */
+  ergaenzt?: boolean;
 }
 
 /** Ansatz mit Multiplikator: „(Ansatz)*Faktor“ */

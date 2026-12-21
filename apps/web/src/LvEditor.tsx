@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { a2063Ausgabe, versionsParameter } from './a2063Ausgabe';
 import {
   addFolgeposition,
   addLeistungsgruppe,
@@ -460,7 +461,8 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
       }
     }
     if (dirty) setMeldung({ text: 'Hinweis: Export verwendet den zuletzt gespeicherten Stand.', fehler: true });
-    window.open(api.exportUrl(lv.id, f, q), '_blank');
+    const mitVersion = f === 'onlv' || f === 'onlb' ? `${q}${q ? '&' : '?'}${versionsParameter()}` : q;
+    window.open(api.exportUrl(lv.id, f, mitVersion), '_blank');
   };
 
   /** Zur Position (Schlüssel wie „011202A“) springen */
@@ -516,7 +518,8 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
   const istAusschreibung = lv.art === 'ausschreibungs-lv', istAngebot = lv.art === 'angebots-lv';
   const drucken = (f: Parameters<typeof api.exportUrl>[1], q = '') => () => {
     if (dirty) setMeldung({ text: 'Hinweis: Druck verwendet den zuletzt gespeicherten Stand.', fehler: true });
-    window.open(api.exportUrl(lv.id, f, q), '_blank');
+    const mitVersion = f === 'onlv' || f === 'onlb' ? `${q}${q ? '&' : '?'}${versionsParameter()}` : q;
+    window.open(api.exportUrl(lv.id, f, mitVersion), '_blank');
   };
   /** Datei auswählen und als XML-Text lesen */
   const dateiLesen = async (accept: string, fn: (text: string, name: string) => void) => {
@@ -757,7 +760,7 @@ export function LvEditor({ id, onClose, onOpen, startEintrag }: { id: string; on
         if (mutate((d) => { r = lbPreiseEinlesen(d, text); })) setMeldung({ text: `${r!.zugeordnet} Preise übernommen${r!.kopf.preisherausgeber ? ` (${r!.kopf.preisherausgeber})` : ''}${r!.unbekannt.length ? `, ${r!.unbekannt.length} Positionen nicht im ${istLb ? 'LB' : 'LV'}: ${r!.unbekannt.slice(0, 5).join(', ')}${r!.unbekannt.length > 5 ? ' …' : ''}` : ''}. Rückgängig mit Strg+Z.`, fehler: !r!.zugeordnet });
       }) },
       { text: 'A2063 LB-Preisdatenträger exportieren', onClick: () => {
-        const blob = new Blob([exportOnpr(lv)], { type: 'application/xml' });
+        const blob = new Blob([exportOnpr(lv, { version: a2063Ausgabe() })], { type: 'application/xml' });
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${lv.kenndaten.lvCode ?? 'LB'}.onpr`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       } },
       { text: 'A2063 Leistungsverzeichnis einlesen', trenner: true, onClick: einlesenStart },
