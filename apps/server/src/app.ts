@@ -41,6 +41,8 @@ import {
   angebotAusLv,
   angebotAusTabelle,
   auftragsLv,
+  vergabeeinheitenStand,
+  vergabeeinheitLv,
   createLv,
   decodeXml,
   decodeGaeb90,
@@ -75,7 +77,10 @@ import { exportLvVergleichPdf, exportLvVergleichXlsx, exportNachtragshistoriePdf
 import { A2063_AKTUELL, istA2063Version, istOnlvArt, onlvArtVon, zusatzangebotNummer, lbNummernVon, lvAusStamm, mengenbasisAus, datentraegerPruefen, exportOnre, lvAusOnre, lvInZweitsprache, onreLesen, teilLv } from '@ausschreibung/core';
 import { csvZeilen, lvAusCsv, lvAusXlsx, zeilenAusXlsx } from '@ausschreibung/core/tabelle-import';
 import { datanormLesen, datanormText, preislisteAusZeilen, type K3Satz, type Preisliste, type StammdatenArt } from '@ausschreibung/core';
+import type { Preisindex, PreisspeicherEinstellung } from '@ausschreibung/core';
 import { STAMMDATEN_ARTEN, type StammdatenDokument, type StammdatenRepository } from './stammdaten-repository.js';
+import { exportKostensplitPdf, exportKostensplitXlsx } from '@ausschreibung/core/export/kostensplit';
+import { exportAufklaerungDocx, exportAufklaerungPdf } from '@ausschreibung/core/export/aufklaerung';
 import { exportOeffnungsprotokollDocx, exportOeffnungsprotokollPdf, exportVergabevermerkDocx, exportVergabevermerkPdf } from '@ausschreibung/core/export/vergabevermerk';
 import { exportAusmassPdf } from '@ausschreibung/core/export/ausmass';
 import { exportTarifrechnungPdf, exportTarifStatistikXlsx } from '@ausschreibung/core/export/kontrahenten';
@@ -1036,14 +1041,22 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     if (req.method !== 'GET' && (req.url.startsWith('/api/lvs') || req.url.startsWith('/api/projekte'))) preisCache.clear();
   });
 
-  /** Preise aus früheren Vergaben zu den Positionen eines LV (ohne die Angebote dieses LV). */
-  app.get<{ Params: { id: string } }>('/api/lvs/:id/preise', async (req, reply) => {
+  /**
+   * Preise aus früheren Vergaben zu den Positionen eines LV (ohne die Angebote dieses LV). Auswahl und Preisstand
+   * laut Einstellung des LV; mit `einstellung` (JSON) wird eine noch nicht gespeicherte Einstellung verwendet.
+   */
+  app.get<{ Params: { id: string }; Querystring: { einstellung?: string } }>('/api/lvs/:id/preise', async (req, reply) => {
     if (!erlaubt(req, reply, 'leser')) return;
     const s = await laden(req.params.id, reply, req);
     if (!s) return;
     const { ohne } = await preisDb(req);
-    const andere = [...ohne.values()].filter((l) => l.id !== s.lv.id && l.ausschreibungId !== s.lv.id && s.lv.ausschreibungId !== l.id);
-    const db = preisdatenbank(andere);
+    let e: PreisspeicherEinstellung = s.lv.preisspeicher ?? {};
+    if (req.query.einstellung) {
+      try { e = JSON.parse(req.query.einstellung) as PreisspeicherEinstellung; } catch { return reply.code(400).send({ fehler: 'Einstellung nicht lesbar' }); }
+    }
+    const index = e.indexId ? ((await stamm.get('preisindex', e.indexId)) as unknown as (Preisindex & { mandantId?: string }) | undefined) : undefined;
+    const andere = [...ohne.values()].filter((l) => siehtLv(req, l) && l.id !== s.lv.id && l.ausschreibungId !== s.lv.id && s.lv.ausschreibungId !== l.id);
+    const db = preisdatenbank(andere, { ...e, index: index && sieht(req, index) ? index.werte : undefined });
     const out: Record<string, Preisstatistik> = {};
     for (const k of allePositionen(s.lv)) {
       if (k.pos.einheit === undefined) continue;
@@ -1188,6 +1201,25 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     melden('bim.eingelesen', { lvId: req.params.id, modellId: m.id, dateiname: m.dateiname, anzahlElemente: m.elemente.length }, req.benutzer?.mandantId ?? undefined);
     return bimModellInfo(m);
   });
+
+  /** Kopiert die BIM-Modelle eines LV in ein daraus erstelltes LV (eigene IDs, damit jedes LV seine Modelle behält) */
+  const bimMitnehmen = async (vonLvId: string, lv: Leistungsverzeichnis): Promise<() => Promise<void>> => {
+    if (!lv.bim?.modelle.length) return async () => undefined;
+    const kopien: { m: BimModell; netz?: BimNetz }[] = [];
+    const neueId = new Map<string, string>();
+    for (const info of lv.bim.modelle) {
+      const m = await bim?.laden(vonLvId, info.id).catch(() => undefined);
+      if (!m) continue;
+      const netz = await bim!.netz(vonLvId, info.id).catch(() => undefined);
+      neueId.set(info.id, newId('bim'));
+      kopien.push({ m: { ...m, id: neueId.get(info.id)! }, netz: netz ? (JSON.parse(netz) as BimNetz) : undefined });
+    }
+    lv.bim = {
+      modelle: lv.bim.modelle.filter((i) => neueId.has(i.id)).map((i) => ({ ...i, id: neueId.get(i.id)! })),
+      regeln: lv.bim.regeln.filter((r) => neueId.has(r.modellId)).map((r) => ({ ...r, modellId: neueId.get(r.modellId)! })),
+    };
+    return async () => { for (const k of kopien) await bim!.speichern(lv.id, k.m, k.netz); };
+  };
 
   const bimLaden = async (req: FastifyRequest<{ Params: { id: string; mid: string } }>, reply: FastifyReply) => {
     if (!bim) { reply.code(501).send({ fehler: 'BIM ist nicht verfügbar.' }); return undefined; }
@@ -1622,14 +1654,16 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
   );
 
   /** Auftrags-LV aus dem Angebot eines Bieters erstellen (neues LV im selben Projekt). */
-  app.post<{ Params: { id: string }; Body: { bieterId?: string } }>('/api/lvs/:id/auftrag', async (req, reply) => {
+  app.post<{ Params: { id: string }; Body: { bieterId?: string; lgs?: string[] } }>('/api/lvs/:id/auftrag', async (req, reply) => {
     if (!erlaubt(req, reply, 'bearbeiter')) return;
     const s = await laden(req.params.id, reply, req, true);
     if (!s) return;
     try {
       if (s.lv.art !== 'ausschreibungs-lv') return reply.code(400).send({ fehler: 'Ein Auftrags-LV kann nur aus einem Ausschreibungs-LV erstellt werden.' });
-      const lv = auftragsLv(s.lv, req.body?.bieterId || undefined);
+      const lv = auftragsLv(s.lv, req.body?.bieterId || undefined, { lgs: req.body?.lgs });
+      const modelleAblegen = await bimMitnehmen(s.lv.id, lv);
       const gespeichert = await repo.save(lv, undefined, bearbeiter(req));
+      await modelleAblegen();
       const bieter = s.lv.vergabe?.bieter.find((b) => b.id === req.body?.bieterId);
       const projekt = lv.projektId && projekte ? await projekte.get(lv.projektId).catch(() => undefined) : undefined;
       melden('auftrag.erteilt', {
@@ -1638,6 +1672,35 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
         auftragssumme: zusammenstellung(lv).leistungssumme, lvBezeichnung: [lv.kenndaten.lvCode, lv.kenndaten.lvBezeichnung].filter(Boolean).join(' '),
         kostengruppe: lv.kostengruppe,
       }, lv.mandantId);
+      return reply.code(201).send(gespeichert);
+    } catch (e) {
+      return reply.code(400).send({ fehler: (e as Error).message });
+    }
+  });
+
+  /** Vergabeeinheiten eines Gesamt-LV: Budget, Vergabesumme, Rest und Abrechnung je Paket */
+  app.get<{ Params: { id: string } }>('/api/lvs/:id/vergabeeinheiten', async (req, reply) => {
+    if (!erlaubt(req, reply, 'leser')) return;
+    const s = await laden(req.params.id, reply, req);
+    if (!s) return;
+    const lvs = (await lvsLaden(s.lv.projektId ?? '', s.lv.mandantId ?? null)).filter((l) => siehtLv(req, l));
+    return vergabeeinheitenStand(s.lv, lvs);
+  });
+
+  /** Eigenes Ausschreibungs-LV für eine Vergabeeinheit anlegen (nur deren Leistungsgruppen) */
+  app.post<{ Params: { id: string; eid: string } }>('/api/lvs/:id/vergabeeinheiten/:eid/lv', async (req, reply) => {
+    if (!erlaubt(req, reply, 'bearbeiter')) return;
+    const s = await laden(req.params.id, reply, req, true);
+    if (!s) return;
+    const lvs = await lvsLaden(s.lv.projektId ?? '', s.lv.mandantId ?? null);
+    if (lvs.some((l) => l.vergabeeinheit?.gesamtLvId === s.lv.id && l.vergabeeinheit.einheitId === req.params.eid)) {
+      return reply.code(409).send({ fehler: 'Für diese Vergabeeinheit gibt es bereits ein Ausschreibungs-LV.' });
+    }
+    try {
+      const lv = vergabeeinheitLv(s.lv, req.params.eid);
+      const modelleAblegen = await bimMitnehmen(s.lv.id, lv);
+      const gespeichert = await repo.save(lv, undefined, bearbeiter(req));
+      await modelleAblegen();
       return reply.code(201).send(gespeichert);
     } catch (e) {
       return reply.code(400).send({ fehler: (e as Error).message });
@@ -1665,7 +1728,7 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
     },
   );
 
-  app.get<{ Params: { id: string; format: string }; Querystring: { preise?: string; kurz?: string; nr?: string; stichtag?: string } }>(
+  app.get<{ Params: { id: string; format: string }; Querystring: { preise?: string; kurz?: string; nr?: string; stichtag?: string; bieter?: string } }>(
     '/api/lvs/:id/export/:format',
     async (req, reply) => {
       if (!erlaubt(req, reply, 'leser')) return;
@@ -1793,6 +1856,15 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
           if (!(art in LISTEN_TITEL)) return reply.code(400).send({ fehler: 'Unbekannte Liste' });
           return send(await exportAusschreibungslistePdf(lv, art), 'application/pdf', 'pdf', LISTEN_TITEL[art]);
         }
+        case 'kostensplit-pdf':
+        case 'kostensplit-xlsx':
+          try {
+            return req.params.format.toLowerCase() === 'kostensplit-pdf'
+              ? send(await exportKostensplitPdf(lv, Number(req.query.nr)), 'application/pdf', 'pdf', `Kostensplit ${Number(req.query.nr)}`)
+              : send(await exportKostensplitXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Kostensplit');
+          } catch (e) {
+            return reply.code(400).send({ fehler: (e as Error).message });
+          }
         case 'tarifrechnung-pdf':
           try {
             return send(await exportTarifrechnungPdf(lv, String((req.query as Record<string, string>).r ?? '')), 'application/pdf', 'pdf', 'Tarifrechnung');
@@ -1824,6 +1896,18 @@ export async function buildApp({ mailer, oeffentlicheUrl, repo: lvRepo, projekte
           }
         case 'leistungsmeldung-xlsx':
           return send(await exportLeistungsmeldungXlsx(lv), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx', 'Leistungsmeldung');
+        case 'aufklaerung-pdf':
+        case 'aufklaerung-docx': {
+          const bieterId = req.query.bieter ?? '';
+          const name = `Aufklärung ${lv.vergabe?.bieter.find((b) => b.id === bieterId)?.name ?? ''}`.trim();
+          try {
+            return req.params.format.toLowerCase() === 'aufklaerung-pdf'
+              ? send(await exportAufklaerungPdf(lv, bieterId), 'application/pdf', 'pdf', name)
+              : send(await exportAufklaerungDocx(lv, bieterId), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx', name);
+          } catch (e) {
+            return reply.code(400).send({ fehler: (e as Error).message });
+          }
+        }
         case 'vergabevermerk-pdf':
           return send(await exportVergabevermerkPdf(lv), 'application/pdf', 'pdf', 'Vergabevermerk');
         case 'oeffnungsprotokoll-pdf':

@@ -27,6 +27,7 @@ import { api } from './api';
 import { AusmassEditor } from './Ausmass';
 import { Aufmassblaetter, Mengenvergleich } from './Aufmassblaetter';
 import { AufmassVerzeichnis } from './AufmassVerzeichnis';
+import { Kostensplit } from './Kostensplit';
 import { Tarifrechnungen } from './Tarif';
 import { RechnungsEinstellungen } from './RechnungsEinstellungen';
 
@@ -39,7 +40,7 @@ interface Props {
   ansicht?: AbrechnungAnsicht;
   onAnsicht?: (a: AbrechnungAnsicht) => void;
 }
-export type AbrechnungAnsicht = 'rechnungen' | 'verzeichnis' | 'blaetter' | 'vergleich' | 'tarif' | 'einstellungen';
+export type AbrechnungAnsicht = 'rechnungen' | 'verzeichnis' | 'blaetter' | 'vergleich' | 'tarif' | 'kostensplit' | 'einstellungen';
 
 const STATUS: Record<Rechnung['status'], string> = { entwurf: 'Entwurf', eingereicht: 'Eingereicht', geprueft: 'Geprüft' };
 const dez = (v: string | undefined, d = 2) => (v === undefined || v === '' ? '' : formatDecimal(v, d));
@@ -144,6 +145,7 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung, ansicht: ansicht
         <button onClick={() => setAnsicht('blaetter')}>Aufmaßblatt bearbeiten</button>
         <button className={ansicht === 'vergleich' ? 'active' : ''} onClick={() => setAnsicht('vergleich')}>Mengenvergleich</button>
         <button className={ansicht === 'tarif' ? 'active' : ''} onClick={() => setAnsicht('tarif')} title="Kontrahenten- und Jahresbauverträge: Einzelaufträge nach Tarifpreisen abrechnen">Tarifrechnungen{lv.kontrahenten?.rechnungen.length ? ` (${lv.kontrahenten.rechnungen.length})` : ''}</button>
+        <button className={ansicht === 'kostensplit' ? 'active' : ''} onClick={() => setAnsicht('kostensplit')}>Kostensplit</button>
         <button className={ansicht === 'einstellungen' ? 'active' : ''} onClick={() => setAnsicht('einstellungen')}>Rechnungsangaben, Preisgleitung, Haftbriefe</button>
       </nav>
       {warnungen.length > 0 && (
@@ -151,6 +153,7 @@ export function Abrechnung({ lv, schreibrecht, mutate, meldung, ansicht: ansicht
           {warnungen.map((w) => `${HAFTBRIEF_ARTEN[w.haftbrief.art]} ${w.haftbrief.bank}${w.haftbrief.nummer ? ` Nr. ${w.haftbrief.nummer}` : ''}: ${w.status === 'abgelaufen' ? `seit ${datum(w.haftbrief.gueltigBis)} abgelaufen` : `läuft am ${datum(w.haftbrief.gueltigBis)} ab`}`).join(' · ')}
         </p>
       )}
+      {ansicht === 'kostensplit' && <Kostensplit lv={lv} schreibrecht={schreibrecht} mutate={mutate} />}
       {ansicht === 'einstellungen' && <RechnungsEinstellungen lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} />}
 
       {ansicht === 'vergleich' && <section><Mengenvergleich lv={lv} /></section>}

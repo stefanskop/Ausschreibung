@@ -17,6 +17,8 @@ import { versionsParameter } from './a2063Ausgabe';
 import { api } from './api';
 import { AbcAnalyse, Bestbieter, Preispruefung, Preisuebernahme } from './VergabeWertung';
 import { Bieterstamm } from './Bieterstamm';
+import { Teilvergabe } from './Teilvergabe';
+import { VertieftePruefung } from './VertieftePruefung';
 
 const PZ: Record<string, string> = { eventualposition: 'E', wahlposition: 'W' };
 
@@ -315,8 +317,11 @@ export function Vergabe({ lv, schreibrecht, mutate, sichern, uebernehmen, meldun
         </section>
       )}
 
+      {v.angebote.length > 0 && lv.leistungsgruppen.length > 1 && <Teilvergabe lv={lv} schreibrecht={schreibrecht} mutate={mutate} sichern={sichern} meldung={meldung} onOpen={onOpen} />}
+
       {v.angebote.length > 0 && <Preisuebernahme lv={lv} schreibrecht={schreibrecht} mutate={mutate} meldung={meldung} />}
       <Preispruefung lv={lv} />
+      <VertieftePruefung lv={lv} schreibrecht={schreibrecht} mutate={mutate} sichern={sichern} />
       <AbcAnalyse lv={lv} />
 
       {v.bieter.length > 0 && (

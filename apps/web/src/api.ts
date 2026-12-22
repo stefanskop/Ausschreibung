@@ -1,4 +1,4 @@
-import type { AngebotsbuchEintrag, HaftbriefEintrag, Artikel, Bauelement, Betriebsmittel, K3Satz, Lieferant, Lohntafel, Preisliste, BimModell, BimModellInfo, Bautagebuch, KontoAuswertung, Kostenplan, Kostenverfolgung, Partner, Projektkonto, Projektpartner, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht, UebernahmeOptionen, KostenEintrag, RechnungSummenOptionen, KBlaetter } from '@ausschreibung/core';
+import type { AngebotsbuchEintrag, HaftbriefEintrag, Artikel, Bauelement, Betriebsmittel, K3Satz, Lieferant, Lohntafel, Preisliste, BimModell, BimModellInfo, Bautagebuch, KontoAuswertung, Kostenplan, Kostenverfolgung, Partner, Projektkonto, Projektpartner, LbAuswahl, Leistungsverzeichnis, Preisstatistik, Pruefbericht, UebernahmeOptionen, KostenEintrag, RechnungSummenOptionen, KBlaetter, Preisindex, PreisspeicherEinstellung, VergabeeinheitenStand } from '@ausschreibung/core';
 
 export interface LvSummary {
   id: string;
@@ -12,6 +12,9 @@ export interface LvSummary {
   version: number;
   projektId?: string;
   ausschreibungId?: string;
+  /** Teilvergabe: beauftragte Leistungsgruppen */
+  auftragLgs?: string[];
+  auftragBieterId?: string;
 }
 export interface Projekt {
   id: string;
@@ -147,8 +150,8 @@ const post = (url: string, body?: unknown, method = 'POST') =>
   });
 
 export type PreislisteKopf = Omit<Preisliste, 'artikel'> & { anzahl: number };
-type StammArt = 'preisliste' | 'betriebsmittel' | 'lieferant' | 'bauelement' | 'lohntafel' | 'k3satz';
-type StammTyp<A extends StammArt> = A extends 'k3satz' ? K3Satz : A extends 'lohntafel' ? Lohntafel : A extends 'betriebsmittel' ? Betriebsmittel : A extends 'lieferant' ? Lieferant : A extends 'bauelement' ? Bauelement : Preisliste;
+type StammArt = 'preisliste' | 'betriebsmittel' | 'lieferant' | 'bauelement' | 'lohntafel' | 'k3satz' | 'preisindex';
+type StammTyp<A extends StammArt> = A extends 'preisindex' ? Preisindex : A extends 'k3satz' ? K3Satz : A extends 'lohntafel' ? Lohntafel : A extends 'betriebsmittel' ? Betriebsmittel : A extends 'lieferant' ? Lieferant : A extends 'bauelement' ? Bauelement : Preisliste;
 
 export const stammdaten = {
   liste: <A extends Exclude<StammArt, 'preisliste'>>(art: A) => fetch(`/api/stammdaten/${art}`).then(json<StammTyp<A>[]>),
@@ -251,7 +254,8 @@ export const api = {
   bimModell: (id: string, mid: string) => fetch(`/api/lvs/${id}/bim/${mid}`).then(json<BimModell>),
   bimLoeschen: (id: string, mid: string) => fetch(`/api/lvs/${id}/bim/${mid}`, { method: 'DELETE' }),
   bimXlsxUrl: (id: string, mid: string) => `/api/lvs/${id}/bim/${mid}/xlsx`,
-  preise: (id: string) => fetch(`/api/lvs/${id}/preise`).then(json<Record<string, Preisstatistik>>),
+  /** Vergleichspreise je Position; `einstellung` ersetzt die im LV gespeicherte */
+  preise: (id: string, einstellung?: PreisspeicherEinstellung) => fetch(`/api/lvs/${id}/preise${einstellung ? `?einstellung=${encodeURIComponent(JSON.stringify(einstellung))}` : ''}`).then(json<Record<string, Preisstatistik>>),
   konto: (id: string) => fetch(`/api/projekte/${id}/konto`).then(json<{ konto: Projektkonto; auswertung: KontoAuswertung; partnerVorschlaege: Partner[] }>),
   adressbuch: () => fetch('/api/partner').then(json<(Partner & { projekt: string })[]>),
   /** Adressbuch inkl. der Firmen aus dem verbundenen Projektmanagement (falls vorhanden) */
@@ -272,8 +276,11 @@ export const api = {
   kBlaetterLesen: (datei: File) => fetch(`/api/kblaetter/lesen?dateiname=${encodeURIComponent(datei.name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: datei }).then(json<KBlaetter>),
   kostenImport: (projektId: string, datei: File) => fetch(`/api/projekte/${projektId}/kosten/import?dateiname=${encodeURIComponent(datei.name)}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: datei }).then(json<{ eintraege: KostenEintrag[]; uebersprungen: number }>),
   kostenVorlagen: () => fetch('/api/kosten/vorlagen').then(json<{ projektId: string; name: string; stufe?: string; bgf?: string; summen: Record<string, string>; anteile: Record<string, string> }[]>),
-  auftrag: (id: string, bieterId?: string) => post(`/api/lvs/${id}/auftrag`, { bieterId }).then(json<StoredLv>),
-  exportUrl: (id: string, format: 'onlv' | 'onlb' | 'xlsx' | 'pdf' | 'docx' | 'x81' | 'x83' | 'x84' | 'x86' | 'preisspiegel-xlsx' | 'preisspiegel-pdf' | 'preisspiegel-lg-pdf' | 'rechnung-pdf' | 'vergabevermerk-pdf' | 'vergabevermerk-docx' | 'ausmass-pdf' | 'kalkulation-xlsx' | 'abc-xlsx' | 'oeffnungsprotokoll-pdf' | 'oeffnungsprotokoll-docx' | 'aufmassblaetter-pdf' | 'summenblatt-pdf' | 'summenblatt-xlsx' | 'mengenvergleich-xlsx' | 'ebinterface' | 'leistungsmeldung-xlsx' | 'vergleich-xlsx' | 'vergleich-pdf' | 'uebersetzung-xlsx' | 'tops-xlsx' | 'nachtraege-pdf' | 'teil-onlv' | 'onre' | 'nu-preisspiegel-xlsx' | 'stundenvorgabe-xlsx' | 'vorgabe-lv-pdf' | 'vorgabescheine-pdf' | 'controlling-xlsx' | 'deckungsbeitrag-xlsx' | 'liste-pdf' | 'tarifrechnung-pdf' | 'tarifstatistik-xlsx' | 'planung-xlsx' | 'abweichung-pdf' | 'varianten-pdf' | 'idente-pdf', query = '') => `/api/lvs/${id}/export/${format}${query}`,
+  /** Auftrags-LV erstellen; mit `lgs` nur über diese Leistungsgruppen (Teilvergabe) */
+  auftrag: (id: string, bieterId?: string, lgs?: string[]) => post(`/api/lvs/${id}/auftrag`, { bieterId, lgs }).then(json<StoredLv>),
+  vergabeeinheiten: (id: string) => fetch(`/api/lvs/${id}/vergabeeinheiten`).then(json<VergabeeinheitenStand>),
+  vergabeeinheitAusschreiben: (id: string, einheitId: string) => post(`/api/lvs/${id}/vergabeeinheiten/${encodeURIComponent(einheitId)}/lv`).then(json<StoredLv>),
+  exportUrl: (id: string, format: 'onlv' | 'onlb' | 'xlsx' | 'pdf' | 'docx' | 'x81' | 'x83' | 'x84' | 'x86' | 'preisspiegel-xlsx' | 'preisspiegel-pdf' | 'preisspiegel-lg-pdf' | 'rechnung-pdf' | 'vergabevermerk-pdf' | 'vergabevermerk-docx' | 'aufklaerung-pdf' | 'aufklaerung-docx' | 'kostensplit-pdf' | 'kostensplit-xlsx' | 'ausmass-pdf' | 'kalkulation-xlsx' | 'abc-xlsx' | 'oeffnungsprotokoll-pdf' | 'oeffnungsprotokoll-docx' | 'aufmassblaetter-pdf' | 'summenblatt-pdf' | 'summenblatt-xlsx' | 'mengenvergleich-xlsx' | 'ebinterface' | 'leistungsmeldung-xlsx' | 'vergleich-xlsx' | 'vergleich-pdf' | 'uebersetzung-xlsx' | 'tops-xlsx' | 'nachtraege-pdf' | 'teil-onlv' | 'onre' | 'nu-preisspiegel-xlsx' | 'stundenvorgabe-xlsx' | 'vorgabe-lv-pdf' | 'vorgabescheine-pdf' | 'controlling-xlsx' | 'deckungsbeitrag-xlsx' | 'liste-pdf' | 'tarifrechnung-pdf' | 'tarifstatistik-xlsx' | 'planung-xlsx' | 'abweichung-pdf' | 'varianten-pdf' | 'idente-pdf', query = '') => `/api/lvs/${id}/export/${format}${query}`,
 };
 
 /** „Straße 1, 4020 Linz“ → Teile */

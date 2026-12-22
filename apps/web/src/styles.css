@@ -171,7 +171,7 @@ a.btn { text-decoration: none; color: inherit; }
 .ausmass { margin: 8px 0; }
 .preishinweis { background: #f4f8ec; border: 1px solid #d7e5c2; border-radius: 2px; padding: 6px 10px; font-size: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .kosten section { margin-bottom: 22px; }
-.kosten .ueberschritten { color: var(--danger); font-weight: 600; }
+.kosten .ueberschritten, .vergabeeinheiten .ueberschritten { color: var(--danger); font-weight: 600; }
 .balken { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; min-width: 80px; }
 .balken > span { display: block; height: 100%; background: var(--accent); }
 .balken > span.ueber { background: var(--danger); }
@@ -1073,3 +1073,25 @@ body.spalte-ziehen, body.spalte-ziehen * { cursor: col-resize !important; user-s
 .projekt-rechte h3 { margin: 0 0 6px; }
 .projekt-rechte .row { gap: 6px; align-items: center; margin: 4px 0; }
 .projekt-rechte table { display: block; max-height: 320px; overflow: auto; margin: 6px 0; }
+
+/* Vertiefte Angebotsprüfung, Vergabeeinheiten, Preisspeicher */
+.aufklaerung td { vertical-align: top; }
+.aufklaerung textarea { width: 100%; min-width: 180px; }
+.vergabeeinheiten .ve-lgs { margin: 10px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; columns: 2; }
+.vergabeeinheiten .ve-lgs h4 { column-span: all; margin: 0 0 6px; }
+.projektwahl { position: relative; }
+.projektwahl summary { cursor: pointer; }
+.projektwahl[open] > div { padding: 2px 0; }
+
+/* Bauelemente und Abrechnung im 3D-Modell */
+.bim-bereiche { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.bim-teile { margin: 0 0 10px; padding-left: 18px; columns: 2; }
+.bim-offen { margin: 14px 0 0; }
+.bim-bereiche .btn.active, .bim-liste .btn.active { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.tabelle-breit { overflow-x: auto; }
+input.w4.links, .ve-tabelle td input.w6, .ve-tabelle td input.w4 { text-align: left; }
+.ve-tabelle td input:not([type="date"]):not(.num):not(.w4):not(.w6) { width: 9.5em; }
+.ve-tabelle td input.w6 { width: 4.2em; }
+.ve-tabelle td input.num { width: 6.2em; }
+.ve-tabelle td .link { text-align: left; min-width: 10em; }
+.ve-tabelle td.nowrap .btn { display: block; width: 100%; margin: 0 0 3px; }

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { StammdatenArt } from '@ausschreibung/core';
 import type { Db } from './db.js';
 
-export const STAMMDATEN_ARTEN: StammdatenArt[] = ['preisliste', 'betriebsmittel', 'lieferant', 'bauelement', 'lohntafel', 'k3satz'];
+export const STAMMDATEN_ARTEN: StammdatenArt[] = ['preisliste', 'betriebsmittel', 'lieferant', 'bauelement', 'lohntafel', 'k3satz', 'preisindex'];
 
 export interface StammdatenDokument { id: string; mandantId?: string; [k: string]: unknown }
 

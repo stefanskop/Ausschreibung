@@ -6,6 +6,7 @@ import { zusammenstellung } from './calc.js';
 import { abrechnungsstand } from './abrechnung.js';
 import { allePositionen } from './lv-ops.js';
 import { newId, type Leistungsverzeichnis, type Position } from './model.js';
+import type { Vergabeeinheitsbezug } from './vergabeeinheiten.js';
 import { betrag, divRound, fromScaled, normalizeDecimal, toScaled } from './util/decimal.js';
 import { positionsSchluessel } from './vergabe.js';
 
@@ -84,6 +85,12 @@ export interface LvKennzahlen {
   abgerechnet?: string;
   /** Auftrags-LV: Ausschreibungs-LV, aus dem es entstanden ist */
   ausschreibungId?: string;
+  /** Auftrags-LV aus einer Teilvergabe: beauftragte Leistungsgruppen */
+  auftragLgs?: string[];
+  /** Ausschreibungs-LV einer Vergabeeinheit: Gesamt-LV und übernommene Leistungsgruppen */
+  vergabeeinheit?: Vergabeeinheitsbezug;
+  /** Ausschreibungs-LV: berechnete Summe je Leistungsgruppe */
+  berechnetJeLg?: Record<string, string>;
 }
 
 export function lvKennzahlen(lv: Leistungsverzeichnis): LvKennzahlen {
@@ -93,8 +100,14 @@ export function lvKennzahlen(lv: Leistungsverzeichnis): LvKennzahlen {
     art: lv.art,
     kostengruppe: lv.kostengruppe,
     ausschreibungId: lv.ausschreibungId,
+    ...(lv.auftragLgs ? { auftragLgs: lv.auftragLgs } : {}),
+    ...(lv.vergabeeinheit ? { vergabeeinheit: lv.vergabeeinheit } : {}),
   };
-  if (lv.art === 'ausschreibungs-lv') k.berechnet = zusammenstellung(lv).leistungssumme;
+  if (lv.art === 'ausschreibungs-lv') {
+    const z = zusammenstellung(lv);
+    k.berechnet = z.leistungssumme;
+    k.berechnetJeLg = Object.fromEntries(z.leistungsgruppen.map((l) => [l.nr, l.summe]));
+  }
   if (lv.art === 'angebots-lv') {
     const a = abrechnungsstand(lv);
     k.auftrag = a.auftragssumme;
@@ -126,8 +139,26 @@ export interface Kostenverfolgung {
 }
 
 /**
- * Kostenverfolgung je Hauptkostengruppe. Ein Ausschreibungs-LV, aus dem bereits
- * ein Auftrags-LV derselben Kostengruppe entstanden ist, wird nur mit dem Auftrag gezählt.
+ * Noch nicht vergebene Kostenberechnung eines Ausschreibungs-LV. Leistungsgruppen, die beauftragt oder als
+ * Vergabeeinheit in ein eigenes LV übernommen sind, zählen dort und werden hier abgezogen.
+ */
+export function offeneKostenberechnung(l: LvKennzahlen, lvs: LvKennzahlen[]): string {
+  if (l.art !== 'ausschreibungs-lv') return '0.00';
+  const erledigt = new Set<string>();
+  for (const x of lvs) {
+    if (x.ausschreibungId === l.id) {
+      if (!x.auftragLgs) return '0.00';
+      x.auftragLgs.forEach((nr) => erledigt.add(nr));
+    }
+    if (x.vergabeeinheit?.gesamtLvId === l.id) x.vergabeeinheit.lgs.forEach((nr) => erledigt.add(nr));
+  }
+  if (!erledigt.size || !l.berechnetJeLg) return l.berechnet ?? '0.00';
+  return fromScaled(Object.entries(l.berechnetJeLg).reduce((s, [nr, b]) => s + (erledigt.has(nr) ? 0n : toScaled(b, 2)), 0n), 2);
+}
+
+/**
+ * Kostenverfolgung je Hauptkostengruppe. Ein Ausschreibungs-LV, aus dem bereits Auftrags-LVs
+ * entstanden sind, zählt nur noch mit den nicht vergebenen Leistungsgruppen.
  */
 export function kostenverfolgung(plan: Kostenplan, lvs: LvKennzahlen[]): Kostenverfolgung {
   const z = (x: string) => toScaled(x, 2);
@@ -136,9 +167,7 @@ export function kostenverfolgung(plan: Kostenplan, lvs: LvKennzahlen[]): Kostenv
     const eigene = lvs.filter((l) => hauptgruppe(l.kostengruppe) === kg);
     const auftrag = eigene.reduce((s, l) => s + z(l.auftrag ?? '0'), 0n);
     const abgerechnet = eigene.reduce((s, l) => s + z(l.abgerechnet ?? '0'), 0n);
-    const vergebeneAusschreibungen = new Set(lvs.map((l) => l.ausschreibungId).filter(Boolean));
-    const offen = eigene.filter((l) => l.art === 'ausschreibungs-lv' && !vergebeneAusschreibungen.has(l.id));
-    const berechnet = offen.reduce((s, l) => s + z(l.berechnet ?? '0'), 0n);
+    const berechnet = eigene.reduce((s, l) => s + z(offeneKostenberechnung(l, lvs)), 0n);
     // Prognose: Aufträge + Kostenberechnung noch nicht vergebener LVs; ohne LVs gilt das Budget
     const prognose = eigene.length === 0 ? budget : auftrag + berechnet;
     return { kg, titel, budget, berechnet, auftrag, abgerechnet, prognose, lvs: eigene };
@@ -245,13 +274,39 @@ export function kostenEintraegeAusZeilen(zeilen: unknown[][]): { eintraege: Kost
 }
 
 // ---------------------------------------------------------------------------
-// Preisdatenbank
+// Preisdatenbank (Preisspeicher)
+
+/** Auswahl und Umrechnung der Vergleichspreise */
+export interface PreisspeicherEinstellung {
+  /** Stammdaten-ID des Preisindex; ohne Index werden die Preise unverändert verglichen */
+  indexId?: string;
+  /** Preisstand, auf den umgerechnet wird (JJJJ-MM-TT, Standard heute) */
+  stichtag?: string;
+  /** Nur Preise, die am Stichtag höchstens so viele Jahre alt sind */
+  maxAlterJahre?: string;
+  /** Nur Preise aus diesen Projekten (leer = alle) */
+  projektIds?: string[];
+  /** Nur Auftragspreise oder nur Angebotspreise */
+  herkunft?: 'auftrag' | 'angebot';
+}
+
+export interface PreisdatenbankOptionen extends Omit<PreisspeicherEinstellung, 'indexId'> {
+  /** Indexwerte je Monat (JJJJ-MM) */
+  index?: Record<string, string>;
+}
 
 export interface Preisbeobachtung {
+  /** Einheitspreis, bei Umrechnung zum Preisstand des Stichtags */
   ep: string;
   /** Herkunft, z.B. „Angebot Alpha Bau, LV 01 Baumeisterarbeiten“ */
   quelle: string;
   datum?: string;
+  projektId?: string;
+  /** Umgerechnet: ursprünglicher Einheitspreis und Faktor */
+  epOriginal?: string;
+  faktor?: string;
+  /** Index gewählt, aber nicht umrechenbar (Datum oder Indexwert fehlt) */
+  nichtUmgerechnet?: boolean;
 }
 
 export interface Preisstatistik {
@@ -263,6 +318,11 @@ export interface Preisstatistik {
   median: string;
   mittel: string;
   max: string;
+  /** Jüngster datierter Preis */
+  neuester?: string;
+  /** Preise ohne Umrechnung, obwohl ein Index gewählt ist */
+  nichtUmgerechnet?: number;
+  /** Jüngste zuerst, höchstens 50 */
   werte: Preisbeobachtung[];
 }
 
@@ -277,31 +337,65 @@ export function preisSchluessel(nr: string, p: Position): string {
   return `z:${sw}|${eh}`;
 }
 
+/** Indexwert eines Monats, sonst der letzte davor veröffentlichte (Quartalsindizes, noch fehlende Monate) */
+export function indexwert(index: Record<string, string>, monat: string): string | undefined {
+  const m = Object.keys(index).filter((x) => x <= monat && toScaled(index[x], 4) > 0n).sort().at(-1);
+  return m ? index[m] : undefined;
+}
+
+/** Faktor zur Umrechnung eines Preises vom Monat `von` auf den Monat `auf` (6 Nachkommastellen) */
+export function preisstandFaktor(index: Record<string, string>, von: string | undefined, auf: string): string | undefined {
+  const basis = von && indexwert(index, von), ziel = indexwert(index, auf);
+  return basis && ziel ? fromScaled(divRound(toScaled(ziel, 4) * 1_000_000n, toScaled(basis, 4)), 6) : undefined;
+}
+
+const istDatum = (d?: string) => (d && /^\d{4}-\d{2}/.test(d) ? d : undefined);
+
+/** Preisstand eines Auftrags-LV: gespeichertes Angebotsdatum, sonst Preisbasis der Preisgleitung, Auftragsdatum oder Eingang der Angebote */
+export function preisstandVon(lv: Leistungsverzeichnis, ausschreibung?: Leistungsverzeichnis): string | undefined {
+  return istDatum(lv.preisstand) ?? istDatum(lv.abrechnung?.preisgleitung?.basisMonat) ?? istDatum(lv.abrechnung?.rechnungsangaben?.auftragsdatum)
+    ?? ausschreibung?.vergabe?.angebote.map((a) => istDatum(a.eingelangtAm)).filter((d) => !!d).sort().at(-1);
+}
+
 export type Preisdatenbank = Map<string, Preisstatistik>;
 
-export function preisdatenbank(lvs: Leistungsverzeichnis[]): Preisdatenbank {
+export function preisdatenbank(lvs: Leistungsverzeichnis[], o: PreisdatenbankOptionen = {}): Preisdatenbank {
+  const stichtag = istDatum(o.stichtag) ?? new Date().toISOString().slice(0, 10);
+  const jahre = Number(normalizeDecimal(o.maxAlterJahre) ?? 0);
+  // Grenze monatsgenau: ältere Preise und (bei gesetzter Grenze) Preise ohne Datum bleiben draußen
+  const abMonat = jahre > 0 ? (() => { const m = Number(stichtag.slice(0, 4)) * 12 + Number(stichtag.slice(5, 7)) - 1 - Math.round(jahre * 12); return `${Math.floor(m / 12)}-${String((m % 12) + 1).padStart(2, '0')}`; })() : undefined;
+  const alle = new Map(lvs.map((l) => [l.id, l]));
   const roh = new Map<string, { stichwort: string; einheit?: string; werte: Preisbeobachtung[] }>();
   const add = (key: string, p: Position, w: Preisbeobachtung) => {
+    if (abMonat && (!w.datum || w.datum.slice(0, 7) < abMonat)) return;
+    if (o.index) {
+      const f = preisstandFaktor(o.index, w.datum?.slice(0, 7), stichtag.slice(0, 7));
+      if (f) { w.epOriginal = w.ep; w.faktor = f; w.ep = fromScaled(divRound(toScaled(w.ep, 2) * toScaled(f, 6), 1_000_000n), 2); }
+      else w.nichtUmgerechnet = true;
+    }
     const e = roh.get(key) ?? { stichwort: p.stichwort ?? `${p.stichwortKurz ?? ''} ${p.stichwortLuecke ?? ''}`.trim(), einheit: p.einheit, werte: [] };
     e.werte.push(w);
     roh.set(key, e);
   };
   for (const lv of lvs) {
+    if (o.projektIds?.length && !o.projektIds.includes(lv.projektId ?? '')) continue;
     const lvName = [lv.kenndaten.lvCode, lv.kenndaten.lvBezeichnung].filter(Boolean).join(' ');
+    const projekt = lv.projektId ? { projektId: lv.projektId } : {};
+    const auftragsstand = lv.art === 'angebots-lv' ? preisstandVon(lv, lv.ausschreibungId ? alle.get(lv.ausschreibungId) : undefined) : undefined;
     for (const k of allePositionen(lv)) {
       if (k.pos.einheit === undefined) continue;
       const key = preisSchluessel(k.nr, k.pos);
-      if (lv.art === 'angebots-lv' && k.pos.einheitspreis) {
-        add(key, k.pos, { ep: normalizeDecimal(k.pos.einheitspreis)!, quelle: `Auftrag ${lvName}` });
+      if (lv.art === 'angebots-lv' && k.pos.einheitspreis && o.herkunft !== 'angebot') {
+        add(key, k.pos, { ep: normalizeDecimal(k.pos.einheitspreis)!, quelle: `Auftrag ${lvName}`, ...(auftragsstand ? { datum: auftragsstand } : {}), ...projekt });
       }
-      if (lv.vergabe) {
+      if (lv.vergabe && o.herkunft !== 'auftrag') {
         const ps = positionsSchluessel(k.nr, k.pos.mfv);
         for (const a of lv.vergabe.angebote) {
           if (a.ausgeschieden) continue;
           const ep = a.preise[ps]?.ep;
           if (ep === undefined || toScaled(ep, 2) === 0n) continue;
-          const b = lv.vergabe.bieter.find((x) => x.id === a.bieterId)?.name ?? 'Bieter';
-          add(key, k.pos, { ep: normalizeDecimal(ep)!, quelle: `Angebot ${b}, ${lvName}`, datum: a.eingelangtAm });
+          const b = lv.vergabe.bieter.find((x) => x.id === a.bieterId);
+          add(key, k.pos, { ep: normalizeDecimal(ep)!, quelle: `Angebot ${b?.name ?? 'Bieter'}, ${lvName}`, datum: istDatum(b?.angebotsdatum) ?? a.eingelangtAm, ...projekt });
         }
       }
     }
@@ -311,11 +405,15 @@ export function preisdatenbank(lvs: Leistungsverzeichnis[]): Preisdatenbank {
     const xs = e.werte.map((w) => toScaled(w.ep, 2)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     const m = Math.floor(xs.length / 2);
     const med = xs.length % 2 ? xs[m]! : (xs[m - 1]! + xs[m]!) / 2n;
+    const werte = [...e.werte].sort((a, b) => (b.datum ?? '').localeCompare(a.datum ?? ''));
+    const nichtUmgerechnet = e.werte.filter((w) => w.nichtUmgerechnet).length;
     db.set(key, {
       schluessel: key, stichwort: e.stichwort, einheit: e.einheit, anzahl: xs.length,
       min: fromScaled(xs[0]!, 2), max: fromScaled(xs.at(-1)!, 2), median: fromScaled(med, 2),
       mittel: fromScaled(xs.reduce((a, b) => a + b, 0n) / BigInt(xs.length), 2),
-      werte: e.werte.slice(0, 50),
+      ...(werte[0]?.datum ? { neuester: werte[0].ep } : {}),
+      ...(nichtUmgerechnet ? { nichtUmgerechnet } : {}),
+      werte: werte.slice(0, 50),
     });
   }
   return db;
