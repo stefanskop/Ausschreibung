@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  allePositionen, bimFiltern, bimMengenarten, bimMengeVorschlag, bimRegelAnwenden, bimRegelZeilenEntfernen, bimZuordnungen,
-  ifcLesen, ifcLesenMitNetz, importOnlv, neueBimRegel, rechnungAnlegen, rechnungsMenge,
+  allePositionen, bimFehlendeBauteile, bimFiltern, bimMengenarten, bimMengeVorschlag, bimRegelAnwenden, bimRegelZeilenEntfernen, bimSortieren, bimZuordnungen,
+  ifcLesen, ifcLesenMitNetz, importOnlv, neueBimRegel, rechnungAnlegen, rechnungsMenge, type BimElement,
 } from '../src/index.js';
 import { stepText } from '../src/bim/step.js';
 import { exportBimXlsx } from '../src/export/bim.js';
@@ -53,6 +53,30 @@ describe('IFC einlesen', () => {
 
   it('lehnt fremde Dateien ab', () => {
     expect(() => ifcLesen('<xml/>', 'x.ifc')).toThrow('Keine IFC-Datei');
+  });
+});
+
+describe('Bauteile wählen und sortieren', () => {
+  it('beschränkt eine Regel auf einzeln gewählte Bauteile', () => {
+    const m = modell();
+    const lv = importOnlv(readFileSync(new URL('./fixtures/beispiel.onlv', import.meta.url), 'utf8'));
+    const p = [...allePositionen(lv)].find((k) => k.pos.einheit !== undefined)!;
+    const filter = { bauteile: ['2Wall00000000000000002', 'gibt-es-nicht'] };
+    const r = neueBimRegel(m.id, p.nr + (p.pos.mfv ?? ''), filter, 'Volumen', 'element');
+    expect(bimFiltern(m.elemente, filter).map((e) => e.name)).toEqual(['Wand-002']);
+    expect(bimRegelAnwenden(lv, m, r)).toEqual({ zeilen: 1, summe: '2.800' });
+    expect([...bimZuordnungen(m, [r]).keys()]).toEqual(['2Wall00000000000000002']);
+    expect(bimFehlendeBauteile(m, filter)).toBe(1);
+    expect(bimFehlendeBauteile(m, { klassen: ['IfcWall'] })).toBe(0);
+  });
+
+  it('sortiert Texte alphabetisch, Zahlen nach Größe und leere Werte ans Ende', () => {
+    const el = (name: string | undefined, n?: number): BimElement => ({ gid: `${name}`, klasse: 'IfcWall', name, mengen: n === undefined ? {} : { V: { wert: n, art: 'volumen' as const } }, eigenschaften: {} });
+    const l = [el('Wand 10', 2), el(undefined, 1), el('wand 9', 10), el('Überzug'), el('Träger', 3)];
+    expect(bimSortieren(l, (e) => e.name).map((e) => e.name)).toEqual(['Träger', 'Überzug', 'wand 9', 'Wand 10', undefined]);
+    expect(bimSortieren(l, (e) => e.name, true).map((e) => e.name)).toEqual(['Wand 10', 'wand 9', 'Überzug', 'Träger', undefined]);
+    expect(bimSortieren(l, (e) => e.mengen['V']?.wert).map((e) => e.mengen['V']?.wert)).toEqual([1, 2, 3, 10, undefined]);
+    expect(l[0]!.name).toBe('Wand 10');
   });
 });
 

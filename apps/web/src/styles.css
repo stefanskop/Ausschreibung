@@ -249,6 +249,19 @@ input.var-name { width: 100%; }
 .bim-filter label.inline { flex-direction: row; align-items: center; gap: 6px; }
 .bim-liste { min-width: 0; }
 .bim-liste .table-wrap { max-height: 46vh; overflow: auto; margin: 8px 0; border: 1px solid #e5e7eb; background: #fff; }
+/* separate statt collapse: sonst scheinen in Safari Zeilen am Rand der fixierten Kopfzeile durch */
+.grid.bim-tabelle { border-collapse: separate; border-spacing: 0; border: none; }
+.grid.bim-tabelle th { background-color: #ebebeb; padding: 0; white-space: nowrap; }
+.grid.bim-tabelle th + th { border-left: none; }
+.grid.bim-tabelle tbody tr { cursor: pointer; }
+.grid.bim-tabelle tbody tr:hover { background: #f1f6fc; }
+.grid.bim-tabelle .bim-haken { width: 28px; padding: 3px 6px; text-align: center; }
+.grid.bim-tabelle .bim-haken input { margin: 0; vertical-align: middle; cursor: pointer; }
+.bim-sort { width: 100%; border: none; background: none; padding: 3px 6px; font: inherit; color: inherit; text-align: inherit; cursor: pointer; }
+.bim-sort:hover { background: #dbe8f7; }
+.bim-pfeil { display: inline-block; width: 12px; margin-left: 4px; font-size: 9px; color: var(--accent); }
+.bim-auswahl { gap: 8px; min-height: 28px; margin-top: 6px; flex-wrap: wrap; }
+.bim-liste .bim-wahl { margin-top: 8px; }
 .bim-regel { background: #fff; border: 1px solid #e5e7eb; border-radius: 2px; padding: 10px 12px; }
 .bim-regel h4 { margin: 0 0 8px; }
 .bim-regeln { margin-top: 18px; }

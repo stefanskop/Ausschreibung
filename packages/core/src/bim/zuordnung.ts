@@ -19,6 +19,8 @@ export interface BimFilter {
   name?: string;
   /** Eigenschaft „Pset.Name“ mit Wert (Teiltext) */
   eigenschaft?: { name: string; wert: string };
+  /** Einzeln gewählte Bauteile (IFC GlobalIds) */
+  bauteile?: string[];
 }
 
 export type BimGruppierung = 'element' | 'geschoss' | 'typ' | 'summe';
@@ -55,11 +57,34 @@ export interface LvBim {
 const enthaelt = (wert: string | undefined, suche: string | undefined) => !suche?.trim() || (wert ?? '').toLowerCase().includes(suche.trim().toLowerCase());
 
 export function bimFiltern(elemente: BimElement[], f: BimFilter): BimElement[] {
+  const gids = f.bauteile?.length ? new Set(f.bauteile) : undefined;
   return elemente.filter((e) =>
-    (!f.klassen?.length || f.klassen.includes(grundKlasse(e.klasse)))
+    (!gids || gids.has(e.gid))
+    && (!f.klassen?.length || f.klassen.includes(grundKlasse(e.klasse)))
     && (!f.geschosse?.length || f.geschosse.includes(e.geschoss ?? ''))
     && enthaelt(e.typ, f.typ) && enthaelt(e.material, f.material) && enthaelt(e.name, f.name)
     && (!f.eigenschaft?.name || enthaelt(e.eigenschaften[f.eigenschaft.name], f.eigenschaft.wert || undefined) && e.eigenschaften[f.eigenschaft.name] !== undefined));
+}
+
+/** Einzeln gewählte Bauteile einer Regel, die es im Modell nicht (mehr) gibt, z.B. nach einem neuen Modellstand */
+export function bimFehlendeBauteile(modell: BimModell, f: BimFilter): number {
+  if (!f.bauteile?.length) return 0;
+  const da = new Set(modell.elemente.map((e) => e.gid));
+  return f.bauteile.filter((g) => !da.has(g)).length;
+}
+
+/**
+ * Sortiert Bauteile nach einem Wert: Texte alphabetisch mit Zahlen nach ihrem Wert („Wand 9“ vor „Wand 10“),
+ * Zahlen der Größe nach. Bauteile ohne Wert stehen immer am Ende, gleiche behalten ihre Reihenfolge.
+ */
+export function bimSortieren(elemente: BimElement[], wert: (e: BimElement) => string | number | undefined, absteigend = false): BimElement[] {
+  const text = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
+  const r = absteigend ? -1 : 1;
+  return elemente.map((e) => ({ e, w: wert(e) })).sort((a, b) => {
+    const la = a.w === undefined || a.w === '', lb = b.w === undefined || b.w === '';
+    if (la || lb) return Number(la) - Number(lb);
+    return r * (typeof a.w === 'number' && typeof b.w === 'number' ? a.w - b.w : text.compare(String(a.w), String(b.w)));
+  }).map((x) => x.e);
 }
 
 export interface MengenInfo { name: string; art: MengenArt; einheit: string; anzahl: number }
