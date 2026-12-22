@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  allePositionen, bimAbrechnungsgrad, bimAufgemessen, bimElementEntfernen, bimElementStand, bimFiltern, bimOhneZuordnung, bimMengenarten, bimMengeVorschlag, bimRegelAnwenden, bimRegelZeilenEntfernen, bimZuordnungen,
+  allePositionen, bimAbrechnungsgrad, bimAufgemessen, bimElementEntfernen, bimElementStand, bimFehlendeBauteile, bimFiltern, bimOhneZuordnung, bimMengenarten, bimMengeVorschlag, bimRegelAnwenden, bimRegelZeilenEntfernen, bimSortieren, bimZuordnungen,
   formatDecimal, grundKlasse, KLASSEN_TEXT, neueBimRegel, positionsSchluessel,
-  type BimFilter, type BimGruppierung, type BimModell, type BimRegel, type Leistungsverzeichnis,
+  type BimElement, type BimFilter, type BimGruppierung, type BimModell, type BimRegel, type Leistungsverzeichnis,
 } from '@ausschreibung/core';
 import { api } from './api';
 import { Bim3d } from './Bim3d';
@@ -18,7 +18,10 @@ interface Props {
 const GRUPPIERUNG: Record<BimGruppierung, string> = { element: 'je Bauteil', geschoss: 'je Geschoß', typ: 'je Typ', summe: 'eine Summe' };
 type Bereich = 'position' | 'element' | 'abrechnen';
 const KEINE: ReadonlySet<string> = new Set();
-const ANZEIGE_MAX = 400;
+/** Zeilen werden beim Scrollen schrittweise nachgeladen */
+const ANZEIGE_SCHRITT = 400;
+type Spalte = 'bauteil' | 'name' | 'typ' | 'geschoss' | 'material' | 'menge' | 'position' | 'grad';
+const ZAHL_SPALTEN: ReadonlySet<Spalte> = new Set<Spalte>(['menge', 'grad']);
 const f3 = (x: number) => formatDecimal(String(Math.round(x * 1000) / 1000), 3);
 const klassenText = (k: string) => `${KLASSEN_TEXT[k] ?? k.replace(/^Ifc/, '')}`;
 
@@ -30,8 +33,38 @@ function filterText(f: BimFilter): string {
   if (f.material) t.push(`Material „${f.material}“`);
   if (f.name) t.push(`Name „${f.name}“`);
   if (f.eigenschaft?.name) t.push(`${f.eigenschaft.name}${f.eigenschaft.wert ? ` = „${f.eigenschaft.wert}“` : ''}`);
+  if (f.bauteile?.length) t.push(f.bauteile.length === 1 ? '1 einzeln gewähltes Bauteil' : `${f.bauteile.length} einzeln gewählte Bauteile`);
   return t.join(' · ') || 'alle Bauteile';
 }
+
+interface ZeileProps {
+  e: BimElement;
+  gewaehlt: boolean;
+  menge: string;
+  positionen?: string;
+  /** Abgerechneter Anteil; null = noch nichts, undefined = Spalte ausgeblendet */
+  grad?: number | null;
+  onKlick: (gid: string, bereich: boolean) => void;
+}
+
+/** Zeile der Bauteilliste; memo, damit beim Anhaken nur die betroffenen Zeilen neu gezeichnet werden */
+const BauteilZeile = memo(function BauteilZeile({ e, gewaehlt, menge, positionen, grad, onKlick }: ZeileProps) {
+  const m = e.mengen[menge];
+  return (
+    <tr title={e.gid} className={gewaehlt ? 'sel' : undefined} onMouseDown={(ev) => { if (ev.shiftKey) ev.preventDefault(); }} onClick={(ev) => onKlick(e.gid, ev.shiftKey)}>
+      {/* Der Klick (auch die Leertaste) wird von der Zeile behandelt */}
+      <td className="bim-haken"><input type="checkbox" checked={gewaehlt} readOnly aria-label={`${klassenText(grundKlasse(e.klasse))} ${e.name ?? ''} wählen`} /></td>
+      <td>{klassenText(grundKlasse(e.klasse))}</td>
+      <td>{e.name}</td>
+      <td>{e.typ}</td>
+      <td>{e.geschoss}</td>
+      <td>{e.material}</td>
+      <td className="num">{m ? f3(m.wert) : '–'}</td>
+      <td className="mono small">{positionen}</td>
+      {grad !== undefined && <td className="num">{grad === null ? '' : `${formatDecimal(String(grad), 0)} %`}</td>}
+    </tr>
+  );
+});
 
 /** BIM: IFC-Modelle einlesen, Bauteile filtern und Mengen Positionen zuordnen */
 export function Bim({ lv, schreibrecht, mutate, meldung }: Props) {
@@ -51,16 +84,22 @@ export function Bim({ lv, schreibrecht, mutate, meldung }: Props) {
   /** Im Auftrags-LV bleiben die beauftragten Mengen unverändert; nur Regeln für Rechnungen werden neu gerechnet */
   const aenderbar = (r: BimRegel) => !istAuftrag || !!r.rechnungId;
   const [auswahl, setAuswahl] = useState<ReadonlySet<string>>(KEINE);
-  const [mehrere, setMehrere] = useState(false);
+  const [nurGewaehlte, setNurGewaehlte] = useState(false);
+  const [sortierung, setSortierung] = useState<{ spalte: Spalte; absteigend: boolean } | null>(null);
+  const [anzahlSichtbar, setAnzahlSichtbar] = useState(ANZEIGE_SCHRITT);
+  const tabelleRef = useRef<HTMLDivElement>(null);
+  /** Zuletzt angeklicktes Bauteil: Beginn eines Bereichs mit Umschalt+Klick */
+  const ankerRef = useRef<string | undefined>(undefined);
   const [bereich, setBereich] = useState<Bereich>(istAuftrag ? 'abrechnen' : 'position');
   const [abrPosition, setAbrPosition] = useState('');
   const dateiRef = useRef<HTMLInputElement>(null);
+  const auswahlLeeren = () => { ankerRef.current = undefined; setAuswahl(KEINE); };
 
   useEffect(() => {
     if (!modellId) { setModell(null); return; }
     let ab = false;
     setLaedt(true);
-    setAuswahl(KEINE);
+    auswahlLeeren();
     api.bimModell(lv.id, modellId)
       .then((m) => { if (!ab) setModell(m); })
       .catch((e) => meldung(`Modell konnte nicht geladen werden: ${(e as Error).message}`, true))
@@ -80,17 +119,29 @@ export function Bim({ lv, schreibrecht, mutate, meldung }: Props) {
   const geschosse = useMemo(() => [...new Set(elemente.map((e) => e.geschoss ?? ''))].filter(Boolean), [elemente]);
   const eigenschaftNamen = useMemo(() => [...new Set(elemente.flatMap((e) => Object.keys(e.eigenschaften)))].sort(), [elemente]);
   const gefiltert = useMemo(() => bimFiltern(elemente, filter), [elemente, filter]);
-  const arten = useMemo(() => bimMengenarten(gefiltert), [gefiltert]);
   const gefiltertIds = useMemo(() => new Set(gefiltert.map((e) => e.gid)), [gefiltert]);
   const filterAktiv = gefiltert.length < elemente.length;
   const gewaehlt = auswahl.size === 1 ? elemente.find((e) => auswahl.has(e.gid)) : undefined;
-  const waehlen = (gid: string | undefined, mehrfach: boolean) => setAuswahl((alt) => {
-    if (!gid) return mehrfach || mehrere ? alt : KEINE;
-    if (!mehrfach && !mehrere) return alt.size === 1 && alt.has(gid) ? KEINE : new Set([gid]);
+  const auswahlElemente = useMemo(() => (auswahl.size ? elemente.filter((e) => auswahl.has(e.gid)) : []), [elemente, auswahl]);
+  const ausgeblendet = auswahlElemente.filter((e) => !gefiltertIds.has(e.gid)).length;
+  const alleGewaehlt = gefiltert.length > 0 && gefiltert.every((e) => auswahl.has(e.gid));
+  /** Angehakte Bauteile gehen vor; ohne Haken gilt der Filter */
+  const betroffen = auswahl.size ? auswahlElemente : gefiltert;
+  // Entspricht die Auswahl genau dem Filter, wird der Filter gespeichert: Er erfasst auch neue Bauteile im nächsten Modellstand
+  const einzeln = auswahl.size > 0 && !(alleGewaehlt && !ausgeblendet);
+  const regelFilter = useMemo<BimFilter>(() => (einzeln ? { bauteile: [...auswahl] } : filter), [einzeln, auswahl, filter]);
+  const arten = useMemo(() => bimMengenarten(ausgeblendet ? elemente.filter((e) => gefiltertIds.has(e.gid) || auswahl.has(e.gid)) : gefiltert), [elemente, gefiltert, gefiltertIds, auswahl, ausgeblendet]);
+  const gleicheTypen = useMemo(() => {
+    const typen = new Set(auswahlElemente.map((e) => e.typ).filter(Boolean));
+    return typen.size ? gefiltert.filter((e) => typen.has(e.typ) && !auswahl.has(e.gid)) : [];
+  }, [auswahlElemente, gefiltert, auswahl]);
+
+  const mehrereWaehlen = (els: BimElement[], an: boolean) => setAuswahl((alt) => {
     const neu = new Set(alt);
-    if (!neu.delete(gid)) neu.add(gid);
+    for (const e of els) if (an) neu.add(e.gid); else neu.delete(e.gid);
     return neu;
   });
+  const umschalten = (gid: string) => { ankerRef.current = gid; setAuswahl((alt) => { const neu = new Set(alt); if (!neu.delete(gid)) neu.add(gid); return neu; }); };
   const aufgemessen = useMemo(() => (istAuftrag ? bimAufgemessen(lv) : new Map()) as ReturnType<typeof bimAufgemessen>, [lv, istAuftrag]);
   const grad = useMemo(() => bimAbrechnungsgrad(aufgemessen, abrPosition || undefined), [aufgemessen, abrPosition]);
   const elementStand = useMemo(() => bimElementStand(lv, modell ?? undefined), [lv, modell]);
@@ -104,10 +155,41 @@ export function Bim({ lv, schreibrecht, mutate, meldung }: Props) {
   }, [modell, regeln, zugeordnetIds]);
   const pos = positionen.find((p) => p.key === position);
   const mengeAktiv = arten.some((a) => a.name === menge) ? menge : bimMengeVorschlag(arten, pos?.einheit) ?? arten[0]?.name ?? '';
-  const mitMenge = gefiltert.filter((e) => e.mengen[mengeAktiv]).length;
-  const summe = gefiltert.reduce((s, e) => s + (e.mengen[mengeAktiv]?.wert ?? 0), 0);
+  const mitMenge = betroffen.filter((e) => e.mengen[mengeAktiv]).length;
+  const summe = betroffen.reduce((s, e) => s + (e.mengen[mengeAktiv]?.wert ?? 0), 0);
   const art = arten.find((a) => a.name === mengeAktiv);
   const rechnungen = lv.abrechnung?.rechnungen ?? [];
+
+  const spalten: [Spalte, string][] = [
+    ['bauteil', 'Bauteil'], ['name', 'Name'], ['typ', 'Typ'], ['geschoss', 'Geschoß'], ['material', 'Material'], ['menge', mengeAktiv], ['position', 'Position'],
+    ...(istAuftrag ? [['grad', 'Abgerechnet'] as [Spalte, string]] : []),
+  ];
+  const liste = useMemo(() => {
+    const basis = nurGewaehlte && auswahl.size ? auswahlElemente : gefiltert;
+    if (!sortierung) return basis;
+    const wert: Record<Spalte, (e: BimElement) => string | number | undefined> = {
+      bauteil: (e) => klassenText(grundKlasse(e.klasse)), name: (e) => e.name, typ: (e) => e.typ, geschoss: (e) => e.geschoss, material: (e) => e.material,
+      menge: (e) => e.mengen[mengeAktiv]?.wert, position: (e) => zuordnung.get(e.gid)?.join(', '), grad: (e) => grad.get(e.gid),
+    };
+    return bimSortieren(basis, wert[sortierung.spalte], sortierung.absteigend);
+    // Die Auswahl zählt nur bei „Nur gewählte zeigen“, sonst würde jeder Haken neu sortieren
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gefiltert, nurGewaehlte ? auswahlElemente : null, nurGewaehlte, sortierung, mengeAktiv, zuordnung, grad]);
+  const listeGewaehlt = liste.length > 0 && liste.every((e) => auswahl.has(e.gid));
+  const sortieren = (spalte: Spalte) => setSortierung((alt) => (alt?.spalte !== spalte ? { spalte, absteigend: false } : alt.absteigend ? null : { spalte, absteigend: true }));
+  // Neue Reihenfolge oder anderer Filter: Liste wieder von oben
+  useEffect(() => { setAnzahlSichtbar(ANZEIGE_SCHRITT); if (tabelleRef.current) tabelleRef.current.scrollTop = 0; }, [filter, sortierung, nurGewaehlte, modell]);
+  useEffect(() => { if (!auswahl.size) setNurGewaehlte(false); }, [auswahl]);
+
+  const klickRef = useRef<(gid: string, bereich: boolean) => void>(() => undefined);
+  klickRef.current = (gid, bereich) => {
+    const von = bereich ? liste.findIndex((e) => e.gid === ankerRef.current) : -1;
+    if (von < 0) { umschalten(gid); return; }
+    const bis = liste.findIndex((e) => e.gid === gid);
+    mehrereWaehlen(liste.slice(Math.min(von, bis), Math.max(von, bis) + 1), !auswahl.has(gid));
+    ankerRef.current = gid;
+  };
+  const zeileKlick = useCallback((gid: string, bereich: boolean) => klickRef.current(gid, bereich), []);
 
   const toggle = (liste: string[] | undefined, wert: string) => {
     const l = liste ?? [];
@@ -131,7 +213,7 @@ export function Bim({ lv, schreibrecht, mutate, meldung }: Props) {
         }
       });
       setModellId(info.id);
-      meldung(`IFC-Modell „${file.name}“ eingelesen: ${info.anzahlElemente} Bauteile.${umhaengen ? ` Regeln übertragen${istAuftrag ? '.' : ', Mengen neu übernommen.'}` : ''}`);
+      meldung(`IFC-Modell „${file.name}“ eingelesen: ${info.anzahlElemente} Bauteile.${umhaengen ? ` Regeln übertragen${istAuftrag ? '.' : ', Mengen neu übernommen.'}${neuModell ? fehlendText(neuModell, regeln) : ''}` : ''}`);
     } catch (e) {
       meldung((e as Error).message, true);
     } finally {
@@ -154,7 +236,7 @@ export function Bim({ lv, schreibrecht, mutate, meldung }: Props) {
 
   const regelAnlegen = () => {
     if (!modell || !pos || !mengeAktiv) return;
-    const r: BimRegel = { ...neueBimRegel(modell.id, pos.key, structuredClone(filter), mengeAktiv, gruppierung), faktor: faktor.trim() || undefined, rechnungId: ziel || undefined };
+    const r: BimRegel = { ...neueBimRegel(modell.id, pos.key, structuredClone(regelFilter), mengeAktiv, gruppierung), faktor: faktor.trim() || undefined, rechnungId: ziel || undefined };
     let ergebnis: { zeilen: number; summe: string } | undefined;
     try {
       mutate((d) => {
@@ -163,16 +245,22 @@ export function Bim({ lv, schreibrecht, mutate, meldung }: Props) {
         ergebnis = bimRegelAnwenden(d, modell, r);
       });
       if (ergebnis) meldung(`${ergebnis.zeilen} Zeile(n) mit ${formatDecimal(ergebnis.summe, 3)} ${art?.einheit ?? ''} in Position ${pos.key} übernommen.`);
+      auswahlLeeren();
     } catch (e) {
       meldung((e as Error).message, true);
     }
   };
 
+  const fehlendText = (m: BimModell, rs: BimRegel[]) => {
+    const n = rs.reduce((s, r) => s + bimFehlendeBauteile(m, r.filter), 0);
+    return n ? ` Achtung: ${n} einzeln gewählte${n === 1 ? 's Bauteil gibt' : ' Bauteile gibt'} es in diesem Modellstand nicht mehr.` : '';
+  };
+
   const neuUebernehmen = (ids?: string[]) => {
     if (!modell) return;
-    const betroffen = regeln.filter((r) => r.modellId === modell.id && aenderbar(r) && (!ids || ids.includes(r.id)));
-    mutate((d) => { for (const r of d.bim?.regeln ?? []) if (betroffen.some((b) => b.id === r.id)) bimRegelAnwenden(d, modell, r); });
-    meldung(`${betroffen.length} Regel(n) neu übernommen.`);
+    const zuRechnen = regeln.filter((r) => r.modellId === modell.id && aenderbar(r) && (!ids || ids.includes(r.id)));
+    mutate((d) => { for (const r of d.bim?.regeln ?? []) if (zuRechnen.some((b) => b.id === r.id)) bimRegelAnwenden(d, modell, r); });
+    meldung(`${zuRechnen.length} Regel(n) neu übernommen.${fehlendText(modell, zuRechnen)}`);
   };
 
   const regelEntfernen = (id: string) => mutate((d) => {
@@ -239,8 +327,58 @@ export function Bim({ lv, schreibrecht, mutate, meldung }: Props) {
 
           <section className="bim-liste">
             {zeige3d && modellId && (
-              <Bim3d lvId={lv.id} modellId={modellId} hervorgehoben={gefiltertIds} filterAktiv={filterAktiv} zugeordnet={zugeordnetIds} ausgewaehlt={auswahl} onWahl={waehlen} abgerechnet={istAuftrag ? grad : undefined} />
+              <Bim3d lvId={lv.id} modellId={modellId} hervorgehoben={gefiltertIds} filterAktiv={filterAktiv} zugeordnet={zugeordnetIds} ausgewaehlt={auswahl} onWahl={umschalten} abgerechnet={istAuftrag ? grad : undefined} />
             )}
+            <div className="row center">
+              <button className={`btn small${zeige3d ? ' active' : ''}`} onClick={() => setZeige3d(!zeige3d)}>{zeige3d ? '3D-Ansicht ausblenden' : '3D-Ansicht'}</button>
+              <strong>{gefiltert.length} von {elemente.length} Bauteilen</strong>
+              
+              <span className="spacer" />
+              <label className="inline">Menge
+                <select value={mengeAktiv} onChange={(e) => setMenge(e.target.value)}>
+                  {arten.map((a) => <option key={a.name} value={a.name}>{a.name} ({a.einheit}){a.anzahl < gefiltert.length + ausgeblendet ? ` – ${a.anzahl} Bauteile` : ''}</option>)}
+                </select>
+              </label>
+              <span>{auswahl.size ? 'Summe der Auswahl' : 'Summe'} <strong>{f3(summe)} {art?.einheit}</strong>{mitMenge < betroffen.length && <span className="muted small"> ({mitMenge} von {betroffen.length} mit dieser Menge)</span>}</span>
+            </div>
+            <div className="row center bim-auswahl">
+              <button className="btn small" disabled={!gefiltert.length || alleGewaehlt} onClick={() => mehrereWaehlen(gefiltert, true)}>{filterAktiv ? 'Alle gefilterten' : 'Alle'} anhaken ({gefiltert.length})</button>
+              {auswahl.size > 0 && <>
+                <strong>{auswahl.size} gewählt</strong>
+                {ausgeblendet > 0 && !nurGewaehlte && <span className="small muted">(davon {ausgeblendet} durch den Filter ausgeblendet)</span>}
+                <button className="btn small" title="Alle gefilterten Bauteile mit demselben Typ wie die gewählten anhaken" disabled={!gleicheTypen.length} onClick={() => mehrereWaehlen(gleicheTypen, true)}>Gleiche Typen dazu{gleicheTypen.length ? ` (${gleicheTypen.length})` : ''}</button>
+                <button className={`btn small${nurGewaehlte ? ' active' : ''}`} aria-pressed={nurGewaehlte} onClick={() => setNurGewaehlte(!nurGewaehlte)}>Nur gewählte zeigen</button>
+                <button className="btn small" onClick={auswahlLeeren}>Auswahl aufheben</button>
+              </>}
+              {!auswahl.size && <span className="small muted">Zeile anklicken zum Anhaken, Umschalt+Klick für einen Bereich</span>}
+              <span className="spacer" />
+              {istAuftrag && <span className="small muted">{[...grad.values()].filter((x) => x >= 100).length} von {elemente.length} Bauteilen abgerechnet{abrPosition ? ` (Position ${abrPosition})` : ''}</span>}
+            </div>
+            <div className="table-wrap" ref={tabelleRef} onScroll={(ev) => {
+              const t = ev.currentTarget;
+              if (anzahlSichtbar < liste.length && t.scrollTop + t.clientHeight > t.scrollHeight - 600) setAnzahlSichtbar(anzahlSichtbar + ANZEIGE_SCHRITT);
+            }}>
+              <table className="grid bim-tabelle">
+                <thead><tr>
+                  <th className="bim-haken"><input type="checkbox" aria-label="Alle angezeigten Bauteile anhaken" title="Alle angezeigten anhaken oder abwählen" disabled={!liste.length} checked={listeGewaehlt} ref={(x) => { if (x) x.indeterminate = !listeGewaehlt && liste.some((e) => auswahl.has(e.gid)); }} onChange={() => mehrereWaehlen(liste, !listeGewaehlt)} /></th>
+                  {spalten.map(([key, titel]) => {
+                    const aktiv = sortierung?.spalte === key;
+                    return (
+                      <th key={key} className={ZAHL_SPALTEN.has(key) ? 'num' : undefined} aria-sort={aktiv ? (sortierung.absteigend ? 'descending' : 'ascending') : undefined}>
+                        <button type="button" className="bim-sort" title={!aktiv ? 'Aufsteigend sortieren' : sortierung.absteigend ? 'Reihenfolge des Modells' : 'Absteigend sortieren'} onClick={() => sortieren(key)}>
+                          {titel}<span className="bim-pfeil" aria-hidden="true">{aktiv ? (sortierung.absteigend ? '▼' : '▲') : ''}</span>
+                        </button>
+                      </th>
+                    );
+                  })}
+                </tr></thead>
+                <tbody>
+                  {liste.slice(0, anzahlSichtbar).map((e) => (
+                    <BauteilZeile key={e.gid} e={e} gewaehlt={auswahl.has(e.gid)} menge={mengeAktiv} positionen={zuordnung.get(e.gid)?.join(', ')} grad={istAuftrag ? grad.get(e.gid) ?? null : undefined} onKlick={zeileKlick} />
+                  ))}
+                </tbody>
+              </table>
+            </div>
             {gewaehlt && (
               <div className="bim-wahl">
                 <strong>{klassenText(grundKlasse(gewaehlt.klasse))}{gewaehlt.name ? ` „${gewaehlt.name}“` : ''}</strong>
@@ -248,48 +386,9 @@ export function Bim({ lv, schreibrecht, mutate, meldung }: Props) {
                 {zuordnung.get(gewaehlt.gid) && <span className="mono small"> · Pos. {zuordnung.get(gewaehlt.gid)!.join(', ')}</span>}
                 <div className="small muted">{Object.entries(gewaehlt.mengen).map(([k, m]) => `${k} ${f3(m.wert)}`).join(' · ')}</div>
                 {aufgemessen.get(gewaehlt.gid)?.map((x) => <div key={x.zeileId} className="small">Abgerechnet in Aufmaßblatt {x.blattNr}, Position <span className="mono">{x.position}</span>: {formatDecimal(x.anteil, 0)} %{x.geprueft ? ' (geprüft)' : ''}</div>)}
-                <button className="btn small" onClick={() => setAuswahl(KEINE)}>×</button>
+                <button className="btn small" onClick={auswahlLeeren}>×</button>
               </div>
             )}
-            <div className="row center">
-              <label className="inline small"><input type="checkbox" checked={mehrere} onChange={(e) => setMehrere(e.target.checked)} /> Mehrere wählen</label>
-              <button className="btn small" disabled={!gefiltert.length} onClick={() => setAuswahl(gefiltertIds)}>Alle gefilterten wählen</button>
-              {auswahl.size > 0 && <><span className="small"><strong>{auswahl.size}</strong> gewählt</span><button className="btn small" onClick={() => setAuswahl(KEINE)}>Auswahl aufheben</button></>}
-              <span className="spacer" />
-              {istAuftrag && <span className="small muted">{[...grad.values()].filter((x) => x >= 100).length} von {elemente.length} Bauteilen abgerechnet{abrPosition ? ` (Position ${abrPosition})` : ''}</span>}
-            </div>
-            <div className="row center">
-              <button className={`btn small${zeige3d ? ' active' : ''}`} onClick={() => setZeige3d(!zeige3d)}>{zeige3d ? '3D-Ansicht ausblenden' : '3D-Ansicht'}</button>
-              <strong>{gefiltert.length} von {elemente.length} Bauteilen</strong>
-              {mitMenge < gefiltert.length && <span className="muted small">({mitMenge} mit dieser Menge)</span>}
-              <span className="spacer" />
-              <label className="inline">Menge
-                <select value={mengeAktiv} onChange={(e) => setMenge(e.target.value)}>
-                  {arten.map((a) => <option key={a.name} value={a.name}>{a.name} ({a.einheit}){a.anzahl < gefiltert.length ? ` – ${a.anzahl} Bauteile` : ''}</option>)}
-                </select>
-              </label>
-              <span>Summe <strong>{f3(summe)} {art?.einheit}</strong></span>
-            </div>
-            <div className="table-wrap">
-              <table className="grid">
-                <thead><tr><th>Bauteil</th><th>Name</th><th>Typ</th><th>Geschoß</th><th>Material</th><th className="num">{mengeAktiv}</th><th>Position</th>{istAuftrag && <th className="num">Abgerechnet</th>}</tr></thead>
-                <tbody>
-                  {gefiltert.slice(0, ANZEIGE_MAX).map((e) => (
-                    <tr key={e.gid} title={e.gid} className={auswahl.has(e.gid) ? 'selected' : ''} onClick={(ev) => waehlen(e.gid, ev.ctrlKey || ev.shiftKey || ev.metaKey)}>
-                      <td>{klassenText(grundKlasse(e.klasse))}</td>
-                      <td>{e.name}</td>
-                      <td>{e.typ}</td>
-                      <td>{e.geschoss}</td>
-                      <td>{e.material}</td>
-                      <td className="num">{e.mengen[mengeAktiv] ? f3(e.mengen[mengeAktiv]!.wert) : '–'}</td>
-                      <td className="mono small">{zuordnung.get(e.gid)?.join(', ')}</td>
-                      {istAuftrag && <td className="num">{grad.has(e.gid) ? `${formatDecimal(String(grad.get(e.gid)), 0)} %` : ''}</td>}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {gefiltert.length > ANZEIGE_MAX && <p className="muted small">Es werden die ersten {ANZEIGE_MAX} Bauteile angezeigt. Summe und Übernahme gelten für alle {gefiltert.length}.</p>}
-            </div>
 
             {schreibrecht && (
               <div className="bim-regel">
@@ -298,8 +397,8 @@ export function Bim({ lv, schreibrecht, mutate, meldung }: Props) {
                   {!istAuftrag && <button className={`btn small${bereich === 'element' ? ' active' : ''}`} onClick={() => setBereich('element')}>Bauelement zuordnen</button>}
                   <button className={`btn small${bereich === 'position' ? ' active' : ''}`} onClick={() => setBereich('position')}>Mengen in Position übernehmen</button>
                 </div>
-                {bereich === 'element' && <BimElementForm lv={lv} modell={modell} mutate={mutate} meldung={meldung} filter={filter} filterText={filterText(filter)} gefiltert={gefiltert} gruppierungen={GRUPPIERUNG} />}
-                {bereich === 'abrechnen' && <BimAbrechnungForm lv={lv} modell={modell} mutate={mutate} meldung={meldung} auswahl={auswahl} position={abrPosition} onPosition={setAbrPosition} onErledigt={() => setAuswahl(KEINE)} />}
+                {bereich === 'element' && <BimElementForm lv={lv} modell={modell} mutate={mutate} meldung={meldung} filter={regelFilter} filterText={filterText(regelFilter)} gefiltert={betroffen} gruppierungen={GRUPPIERUNG} onErledigt={auswahlLeeren} />}
+                {bereich === 'abrechnen' && <BimAbrechnungForm lv={lv} modell={modell} mutate={mutate} meldung={meldung} auswahl={auswahl} position={abrPosition} onPosition={setAbrPosition} onErledigt={auswahlLeeren} />}
                 {bereich === 'position' && <>
                 <div className="row">
                   <label>Position
@@ -326,10 +425,13 @@ export function Bim({ lv, schreibrecht, mutate, meldung }: Props) {
                 {pos && art && pos.einheit && !einheitPasst(pos.einheit, art.einheit) && (
                   <p className="warn small">Achtung: Die Position hat die Einheit „{pos.einheit}“, die gewählte Menge ist in {art.einheit}.</p>
                 )}
+                <p className="small">{auswahl.size
+                  ? <>Übernommen {auswahl.size === 1 ? 'wird' : 'werden'} <strong>{auswahl.size === 1 ? 'das angehakte Bauteil' : `die ${auswahl.size} angehakten Bauteile`}</strong>.</>
+                  : <>Nichts angehakt: Übernommen werden <strong>alle {gefiltert.length} {filterAktiv ? 'gefilterten ' : ''}Bauteile</strong>.</>}{mengeAktiv && mitMenge < betroffen.length && ` ${betroffen.length - mitMenge} davon ohne „${mengeAktiv}“ ${betroffen.length - mitMenge === 1 ? 'wird' : 'werden'} ausgelassen.`}</p>
                 <button className="btn primary" disabled={!pos || !mengeAktiv || !mitMenge} onClick={regelAnlegen}>
                   {mitMenge} {mitMenge === 1 ? 'Bauteil' : 'Bauteile'} ({f3(summe)} {art?.einheit}) übernehmen
                 </button>
-                <p className="muted small">Die Auswahl wird als Regel gespeichert. Nach einem neuen Modellstand können alle Regeln mit einem Klick neu übernommen werden.</p>
+                <p className="muted small">{einzeln ? 'Die angehakten Bauteile werden als Regel gespeichert. Ein neuer Modellstand aktualisiert ihre Mengen; neue Bauteile kommen nur über einen Filter automatisch dazu.' : 'Der Filter wird als Regel gespeichert. Nach einem neuen Modellstand können alle Regeln mit einem Klick neu übernommen werden.'}</p>
                 </>}
               </div>
             )}
@@ -381,7 +483,7 @@ export function Bim({ lv, schreibrecht, mutate, meldung }: Props) {
                 return (
                   <tr key={r.id}>
                     <td className="mono" title={p?.text}>{r.position} <span className="muted">{p?.text}</span>{r.element && <span className="muted small"> ({r.element.name})</span>}</td>
-                    <td>{filterText(r.filter)}{r.modellId !== modellId && <span className="muted small"> (anderes Modell)</span>}</td>
+                    <td>{filterText(r.filter)}{modell && r.modellId === modell.id && bimFehlendeBauteile(modell, r.filter) > 0 && <span className="warn-text small"> ({bimFehlendeBauteile(modell, r.filter)} nicht mehr im Modell)</span>}{r.modellId !== modellId && <span className="muted small"> (anderes Modell)</span>}</td>
                     <td>{r.menge}{r.faktor ? ` × ${r.faktor}` : ''}</td>
                     <td>{GRUPPIERUNG[r.gruppierung]}</td>
                     <td>{re ? `Ausmaß ${re.art === 'schluss' ? 'SR' : `${re.nr}. TR`}` : 'LV'}</td>

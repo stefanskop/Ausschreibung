@@ -16,7 +16,7 @@ interface Props {
 const mengeText = (n: number) => `${n} ${n === 1 ? 'Bauteil' : 'Bauteile'}`;
 
 /** Nr. 5: gefilterte Bauteile einem Bauelement zuordnen; daraus entstehen Positionen und Mengen */
-export function BimElementForm({ lv, modell, mutate, meldung, filter, filterText, gefiltert, gruppierungen }: Props & { filter: BimFilter; filterText: string; gefiltert: BimElement[]; gruppierungen: Record<BimGruppierung, string> }) {
+export function BimElementForm({ lv, modell, mutate, meldung, filter, filterText, gefiltert, gruppierungen, onErledigt }: Props & { onErledigt: () => void; filter: BimFilter; filterText: string; gefiltert: BimElement[]; gruppierungen: Record<BimGruppierung, string> }) {
   const [elemente, setElemente] = useState<Bauelement[] | null>(null);
   const [elementId, setElementId] = useState('');
   const [menge, setMenge] = useState('');
@@ -42,6 +42,7 @@ export function BimElementForm({ lv, modell, mutate, meldung, filter, filterText
       mutate((d) => { r = bimElementZuordnen(d, modell, e, { filter, menge: mengeAktiv, faktor, gruppierung }); });
       if (r) {
         meldung(`„${e.name}“ zugeordnet: ${r.neu.length} Positionen angelegt, ${r.vorhanden.length} vorhandene verwendet.${r.ersetzt.length ? ` Die bisherige Menge von ${r.ersetzt.join(', ')} wurde durch die Menge aus dem Modell ersetzt.` : ''}`);
+        onErledigt();
       }
     } catch (err) { meldung((err as Error).message, true); }
   };
@@ -134,7 +135,7 @@ export function BimAbrechnungForm({ lv, modell, mutate, meldung, auswahl, positi
   const u = vorschau?.u;
   return (
     <>
-      <p className="muted small">Bauteile in der 3D-Ansicht oder in der Liste anklicken. Mit Strg oder „Mehrere wählen“ lassen sich mehrere Bauteile sammeln. Jede Zeile merkt sich ihr Bauteil, deshalb kann es in derselben Position nicht doppelt abgerechnet werden.</p>
+      <p className="muted small">Bauteile in der 3D-Ansicht oder in der Liste anklicken, Umschalt+Klick in der Liste wählt einen Bereich. Jede Zeile merkt sich ihr Bauteil, deshalb kann es in derselben Position nicht doppelt abgerechnet werden.</p>
       <div className="row">
         <label>Position
           <select value={position} onChange={(e) => positionWaehlen(e.target.value)}>

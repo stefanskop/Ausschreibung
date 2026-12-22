@@ -10,8 +10,8 @@ interface Props {
   /** Bauteile mit Zuordnung zu einer Position */
   zugeordnet: Set<string>;
   ausgewaehlt: ReadonlySet<string>;
-  /** Klick auf ein Bauteil; mehrfach = mit Strg, Umschalt oder Befehlstaste */
-  onWahl: (gid: string | undefined, mehrfach: boolean) => void;
+  /** Klick auf ein Bauteil */
+  onWahl: (gid: string) => void;
   /** Abgerechneter Anteil je Bauteil in Prozent (nur im Auftrags-LV) */
   abgerechnet?: ReadonlyMap<string, number>;
 }
@@ -123,7 +123,7 @@ export function Bim3d({ lvId, modellId, hervorgehoben, filterAktiv, zugeordnet, 
         ray.setFromCamera(new three.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1), kamera);
         const treffer = ray.intersectObject(mesh)[0];
         const ti = treffer?.face ? punktTeil[treffer.face.a] : -1;
-        wahlRef.current(ti !== undefined && ti >= 0 ? netz.teile[ti]!.gid : undefined, e.ctrlKey || e.shiftKey || e.metaKey);
+        if (ti !== undefined && ti >= 0) wahlRef.current(netz.teile[ti]!.gid);
       };
       renderer.domElement.addEventListener('pointerdown', unten);
       renderer.domElement.addEventListener('pointerup', oben);
@@ -176,7 +176,7 @@ export function Bim3d({ lvId, modellId, hervorgehoben, filterAktiv, zugeordnet, 
           </select>
         </label>
         <span className="spacer" />
-        <span className="muted small">Ziehen: drehen · rechte Maustaste: verschieben · Rad: zoomen · Klick: Bauteil wählen · Strg+Klick: mehrere</span>
+        <span className="muted small">Ziehen: drehen · rechte Maustaste: verschieben · Rad: zoomen · Klick: Bauteil wählen oder abwählen</span>
         <button className="btn small" onClick={() => szeneRef.current?.zuruecksetzen()}>Gesamtansicht</button>
       </div>
       <div ref={ref} className="bim3d-flaeche">{status && <p className="muted bim3d-status">{status}</p>}</div>

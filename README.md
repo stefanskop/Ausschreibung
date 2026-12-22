@@ -65,7 +65,8 @@ Läuft als **Web-Anwendung mit Server** (mehrere Benutzer gleichzeitig), später
 **Phase 7 (BIM)**
 
 - **BIM-Mengenermittlung**: IFC-Modelle (IFC 2x3, IFC 4) einlesen, Bauteile nach Klasse, Geschoß, Typ, Material und Eigenschaften filtern,
-  Mengen (aus dem Modell oder aus der Geometrie berechnet, auch je Schicht) über Regeln in Positionen oder ins Rechnungsausmaß übernehmen
+  Mengen (aus dem Modell oder aus der Geometrie berechnet, auch je Schicht) über Regeln in Positionen oder ins Rechnungsausmaß übernehmen;
+  Bauteile einzeln, als Bereich oder nach gleichem Typ anhaken, Liste per Klick auf die Spaltenüberschrift sortieren
 
 **Phase 6 (Abgleich mit dem Auer-Funktionsumfang)**
 
